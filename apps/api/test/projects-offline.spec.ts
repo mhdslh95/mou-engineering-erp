@@ -12,6 +12,8 @@ import { OrganizationService } from '../src/organization/organization.service';
 import { PartiesRepository } from '../src/parties/parties.repository';
 import { PartiesService } from '../src/parties/parties.service';
 import { legalEntityId } from '../src/common/legal-entity-id';
+import { ReferenceRepository } from '../src/reference/reference.repository';
+import { ReferenceService } from '../src/reference/reference.service';
 import { ActorHeadersGuard, WriteAccessGuard } from '../src/common/actor';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -35,18 +37,18 @@ async function setup() {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await admin.end();
     pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
     }
   } else {
     const mem = newDb();
     const { Pool } = mem.adapters.createPg();
     pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql']) {
       const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
-      // pg-mem cannot parse PL/pgSQL trigger functions; real PostgreSQL runs
+      // pg-mem cannot parse PL/pgSQL triggers and mishandles the partial primary-contact index; real PostgreSQL runs
       // the complete migration. Trigger definitions are asserted separately.
-      await pool.query(sql.split('CREATE OR REPLACE FUNCTION set_updated_at')[0].replace(/DO \$\$[\s\S]*?END \$\$;/g, '').replace(/DROP TRIGGER[\s\S]*?;/g, '').replace(/CREATE TRIGGER[\s\S]*?;/g, ''));
+      await pool.query(sql.split('CREATE OR REPLACE FUNCTION set_updated_at')[0].replace(/DO \$\$[\s\S]*?END \$\$;/g, '').replace(/DROP TRIGGER[\s\S]*?;/g, '').replace(/CREATE TRIGGER[\s\S]*?;/g, '').replace(/CREATE UNIQUE INDEX IF NOT EXISTS party_contacts_one_primary_idx[\s\S]*?;/g, ''));
     }
   }
   await pool.query(`INSERT INTO legal_entities(id,code,name_ar,name_en,country_code,base_currency)
@@ -83,7 +85,8 @@ async function setup() {
   const offline = new OfflineService(db, projects);
   const organization = new OrganizationService(new OrganizationRepository(db), db);
   const parties = new PartiesService(new PartiesRepository(db), db);
-  return { db, pool, projects, offline, organization, parties };
+  const reference = new ReferenceService(new ReferenceRepository(db), db);
+  return { db, pool, projects, offline, organization, parties, reference };
 }
 
 describe('Projects & Sites vertical with Offline foundation', () => {
@@ -398,5 +401,28 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     expect(m3).toContain('pg_constraint');
     expect(m3).toContain('legal_entity_id IS NULL');
     expect(m3).toContain('array_length(con.conkey, 1) = 1');
+  });
+
+  it('enforces one primary contact and reference-data vertical', async () => {
+    const { reference } = await setup();
+    const m5 = readFileSync(join(__dirname, '../../../database/migrations/0005_reference_data.sql'), 'utf8');
+    const m4 = readFileSync(join(__dirname, '../../../database/migrations/0004_parties_contacts.sql'), 'utf8');
+    expect(m5).toContain("WHERE is_primary AND status='active'");
+    expect(m5).toContain('tax_id is intentionally NOT unique');
+    expect(m4).not.toContain('legal_entities_code_unique_idx');
+    await reference.createCountry({ code: 'EG', nameAr: 'مصر', nameEn: 'Egypt' });
+    await expect(reference.createCountry({ code: 'EG', nameAr: 'مصر', nameEn: 'Egypt' })).rejects.toMatchObject({ status: 409 });
+    await reference.createCurrency({ code: 'EGP', nameAr: 'جنيه مصري', nameEn: 'Egyptian Pound', symbol: 'E£' });
+    await reference.createCurrency({ code: 'USD', nameAr: 'دولار', nameEn: 'US Dollar', symbol: '$' });
+    const unit = await reference.createUnit({ code: 'M3', nameAr: 'متر مكعب', nameEn: 'Cubic Meter', symbol: 'm³', category: 'volume' });
+    expect(unit.code).toBe('M3');
+    const rate = await reference.createExchangeRate({
+      legalEntityId: entityId, fromCurrency: 'USD', toCurrency: 'EGP', rate: 50.25, effectiveDate: '2026-12-21',
+    }, actor);
+    expect(rate.rate).toBe(50.25);
+    expect(await reference.listExchangeRates(otherEntityId)).toHaveLength(0);
+    await expect(reference.createExchangeRate({
+      legalEntityId: entityId, fromCurrency: 'USD', toCurrency: 'EGP', rate: 51, effectiveDate: '2026-12-21',
+    }, actor)).rejects.toMatchObject({ status: 409 });
   });
 });

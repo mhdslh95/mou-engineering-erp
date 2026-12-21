@@ -1,14 +1,9 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiHeader, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { ProjectsService } from './projects.service';
 import { ArchiveProjectDto, CreateProjectDto, CreateSiteDto, UpdateProjectDto, UpdateSiteDto } from './projects.dto';
+import { legalEntityId } from '../common/legal-entity-id';
 import { CurrentActor, WriteAccessGuard, type Actor } from '../common/actor';
-
-const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-function legalEntityId(value?: string): string {
-  if (!value || !uuidPattern.test(value)) throw new BadRequestException('legalEntityId query parameter must be a UUID');
-  return value;
-}
 
 @ApiTags('projects')
 @ApiHeader({ name: 'x-actor-id', required: false })

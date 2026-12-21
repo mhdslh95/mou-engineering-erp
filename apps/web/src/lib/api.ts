@@ -1,4 +1,4 @@
-import type { Branch, Department, LegalEntity, Party, PartyContact, OfflineOperationInput, OfflineOperationResult, Project, Site, SyncConflict } from '@mou/contracts';
+import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, OfflineOperationInput, OfflineOperationResult, Project, Site, SyncConflict } from '@mou/contracts';
 
 const baseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3000/api/v1';
 
@@ -46,6 +46,14 @@ export const api = {
   legalEntities: () => request<LegalEntity[]>('/legal-entities'),
   createLegalEntity: (body: unknown) => request<LegalEntity>('/legal-entities', { method: 'POST', body: JSON.stringify(body) }),
   createBranch: (body: unknown) => request<Branch>('/branches', { method: 'POST', body: JSON.stringify(body) }),
+  countries: () => request<Country[]>('/reference/countries'),
+  createCountry: (body: unknown) => request<Country>('/reference/countries', { method: 'POST', body: JSON.stringify(body) }),
+  currencies: () => request<Currency[]>('/reference/currencies'),
+  createCurrency: (body: unknown) => request<Currency>('/reference/currencies', { method: 'POST', body: JSON.stringify(body) }),
+  units: () => request<UnitOfMeasure[]>('/reference/units'),
+  createUnit: (body: unknown) => request<UnitOfMeasure>('/reference/units', { method: 'POST', body: JSON.stringify(body) }),
+  exchangeRates: (legalEntityId: string) => request<ExchangeRate[]>(`/reference/exchange-rates?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  createExchangeRate: (body: unknown) => request<ExchangeRate>('/reference/exchange-rates', { method: 'POST', body: JSON.stringify(body) }),
   parties: (legalEntityId: string) => request<Party[]>(`/parties?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createParty: (body: unknown) => request<Party>('/parties', { method: 'POST', body: JSON.stringify(body) }),
   partyContacts: (partyId: string, legalEntityId: string) => request<PartyContact[]>(`/parties/${partyId}/contacts?legalEntityId=${encodeURIComponent(legalEntityId)}`),

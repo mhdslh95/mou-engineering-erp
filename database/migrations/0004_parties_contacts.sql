@@ -1,4 +1,3 @@
-CREATE UNIQUE INDEX IF NOT EXISTS legal_entities_code_unique_idx ON legal_entities(code);
 CREATE TABLE IF NOT EXISTS parties (
   id uuid PRIMARY KEY,
   legal_entity_id uuid NOT NULL REFERENCES legal_entities(id),
