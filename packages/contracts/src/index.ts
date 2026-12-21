@@ -77,3 +77,9 @@ export type CatalogItemType = 'material'|'equipment_type'|'trade';
 export interface CatalogItem { id:string; legalEntityId:string; itemType:CatalogItemType; code:string; nameAr:string; nameEn:string; category:string; unitId:string|null; specification:string|null; status:OrganizationStatus; version:number; createdAt:string; updatedAt:string; }
 export interface CreateCatalogItemInput { id?:string; legalEntityId:string; itemType:CatalogItemType; code:string; nameAr:string; nameEn:string; category:string; unitId?:string|null; specification?:string|null; status?:OrganizationStatus; }
 export interface UpdateCatalogItemInput extends Partial<Omit<CreateCatalogItemInput,'id'|'code'|'legalEntityId'|'itemType'>> { legalEntityId:string; expectedVersion:number; }
+
+export interface DocumentRecord { id:string; legalEntityId:string; projectId:string|null; siteId:string|null; partyId:string|null; documentType:string; titleAr:string; titleEn:string; referenceCode:string|null; status:OrganizationStatus; version:number; createdAt:string; updatedAt:string; }
+export interface CreateDocumentInput { id?:string; legalEntityId:string; projectId?:string|null; siteId?:string|null; partyId?:string|null; documentType:string; titleAr:string; titleEn:string; referenceCode?:string|null; status?:OrganizationStatus; }
+export interface UpdateDocumentInput extends Partial<Omit<CreateDocumentInput,'id'|'legalEntityId'>> { legalEntityId:string; expectedVersion:number; }
+export interface DocumentVersion { id:string; legalEntityId:string; documentId:string; versionNumber:number; fileName:string; mimeType:string; sizeBytes:number; sha256:string; storageKey:string|null; status:OrganizationStatus; createdAt:string; }
+export interface CreateDocumentVersionInput { id?:string; legalEntityId:string; fileName:string; mimeType:string; sizeBytes:number; sha256:string; storageKey?:string|null; }
