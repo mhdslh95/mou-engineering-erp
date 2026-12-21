@@ -110,3 +110,11 @@ GitHub Actions CI runs `npm ci`, shared-contract build, typecheck, tests, and bu
 
 - Document version unique conflicts are distinguished by PostgreSQL `error.constraint` (`document_versions_version_number_unique` vs `document_versions_sha256_unique`), not by stringifying the error.
 - Workflow vertical: entity-scoped tasks optionally linked to project/site/party/document, assignee/priority/due date, controlled status transitions, optimistic version/audit, comments, and in-app notifications for assignment/status/comment with mark-read. External email/push delivery remains a later approved provider integration; no provider or resources are created.
+
+
+## Notification privacy and audit/search
+
+- Notification list/mark-read are bound to the authenticated actor ID from the server context, never a client-supplied recipient ID. Self-notifications are suppressed, and assignment plus status changes in one task update produce one merged `task.updated` notification.
+- `notifications.type` is constrained to task.assigned/task.status_changed/task.updated/task.comment.
+- Task comments are recorded in `audit_events` as `task_comment.created`.
+- Audit/Search vertical: entity-scoped audit-event list with entity/action/actor filters, and master search across projects, parties, catalog items, documents, and workflow tasks. Search requires at least two characters and does not cross legal-entity scope.

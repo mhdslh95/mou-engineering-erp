@@ -34,4 +34,4 @@ export class UpdateWorkflowTaskDto{
  @ApiPropertyOptional() @IsOptional() @IsDateString() dueAt?:string|null;
 }
 export class CreateTaskCommentDto{@ApiProperty() @IsUUID() legalEntityId!:string;@ApiProperty() @IsString() @Length(1,4000) body!:string;}
-export class MarkNotificationReadDto{@ApiProperty() @IsUUID() legalEntityId!:string;@ApiProperty() @IsString() recipientId!:string;}
+export class MarkNotificationReadDto{@ApiProperty() @IsUUID() legalEntityId!:string;}
