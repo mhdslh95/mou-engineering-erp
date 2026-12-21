@@ -1,15 +1,33 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable, createParamDecorator } from '@nestjs/common';
-export interface Request { header(name: string): string | undefined; }
-export interface Actor { id: string; role: 'admin' | 'project_manager' | 'viewer'; }
-
-export function isProductionLike(env = process.env.NODE_ENV): boolean {
-  return env === 'production' || env === 'staging';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, SetMetadata, createParamDecorator } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import type { PermissionKey } from '@mou/contracts';
+import { isUuid } from './legal-entity-id';
+import { DatabaseService } from '../database/database.service';
+export interface Request {
+  header(name: string): string | undefined;
+  query?: Record<string, unknown>;
+  body?: Record<string, unknown>;
+  params?: Record<string, unknown>;
+  actor?: Actor;
+}
+export interface Actor { id: string; role: string; profileId?: string; permissionUsed?: string; }
+export const PERMISSION_KEY = 'required_permission';
+export const RequirePermission = (permission: PermissionKey | '__identity__') => SetMetadata(PERMISSION_KEY, permission);
+export function permissionBootstrapEnabled(env = process.env): boolean {
+  return env.ALLOW_PERMISSION_BOOTSTRAP === 'true' && !isProductionLike(env.NODE_ENV);
+}
+export function isProductionLike(...args: [env?: string | undefined]): boolean {
+  const env = args.length ? args[0] : process.env.NODE_ENV;
+  return !['development', 'test'].includes(env ?? '');
 }
 export function actorFromRequest(req: Request): Actor {
+  if (req.actor) return req.actor;
   if (isProductionLike()) return { id: 'unauthenticated', role: 'viewer' };
-  const roleHeader = String(req.header('x-actor-role') ?? 'viewer');
-  const role = roleHeader === 'admin' || roleHeader === 'project_manager' ? roleHeader : 'viewer';
-  return { id: String(req.header('x-actor-id') ?? 'local-viewer'), role };
+  // Development identity assertion only: x-actor-id selects a user_profiles row.
+  // Authorization never comes from a client role header; PermissionGuard derives it
+  // from active role_assignments. Production must replace this assertion with a
+  // verified session/SSO principal before enabling these endpoints.
+  return { id: String(req.header('x-actor-id') ?? 'local-viewer'), role: 'viewer' };
 }
 export const CurrentActor = createParamDecorator((_data: unknown, ctx: ExecutionContext): Actor =>
   actorFromRequest(ctx.switchToHttp().getRequest<Request>()));
@@ -19,17 +37,86 @@ export class ActorHeadersGuard implements CanActivate {
   canActivate(ctx: ExecutionContext): boolean {
     if (!isProductionLike()) return true;
     const req = ctx.switchToHttp().getRequest<Request>();
-    if (req.header('x-actor-id') || req.header('x-actor-role')) {
-      throw new ForbiddenException('Temporary actor headers are disabled outside development');
+    if (req.header('x-actor-id')) {
+      throw new ForbiddenException('Development identity assertion is disabled outside development');
     }
     return true;
   }
 }
+
+type Row = Record<string, unknown>;
 @Injectable()
-export class WriteAccessGuard implements CanActivate {
-  canActivate(ctx: ExecutionContext): boolean {
-    const actor = actorFromRequest(ctx.switchToHttp().getRequest<Request>());
-    if (actor.role === 'viewer') throw new ForbiddenException('Viewer role cannot modify projects or sites');
+export class PermissionGuard implements CanActivate {
+  constructor(private readonly reflector: Reflector, private readonly db: DatabaseService) {}
+  async canActivate(ctx: ExecutionContext): Promise<boolean> {
+    const permission = this.reflector.getAllAndOverride<PermissionKey | '__identity__'>(PERMISSION_KEY, [ctx.getHandler(), ctx.getClass()]);
+    if (!permission) return true;
+    const req = ctx.switchToHttp().getRequest<Request>();
+    const actor = actorFromRequest(req);
+    const entities = this.entities(req);
+    if (!entities.length) {
+      const allowed = await this.allowedGlobal(actor.id, permission);
+      if (!allowed) throw new ForbiddenException(`Permission denied: ${permission}`);
+      req.actor = { ...actor, permissionUsed: permission, role: `permission:${permission}` };
+      return true;
+    }
+    for (const entity of entities) {
+      const result = await this.allowedForEntity(actor.id, entity, permission, req);
+      if (!result.allowed) throw new ForbiddenException(`Permission denied: ${permission}`);
+      req.actor = { ...actor, profileId: result.profileId, permissionUsed: permission, role: result.profileId ? `profile:${result.profileId}` : `permission:${permission}` };
+    }
     return true;
+  }
+  private entities(req: Request): string[] {
+    const values: unknown[] = [req.query?.legalEntityId, req.body?.legalEntityId];
+    const operations = req.body?.operations;
+    if (Array.isArray(operations)) for (const op of operations) values.push((op as Record<string, unknown>)?.legalEntityId, ((op as Record<string, unknown>)?.payload as Record<string, unknown>)?.legalEntityId);
+    return [...new Set(values.filter(isUuid))];
+  }
+  private async allowedGlobal(actorId: string, permission: string) {
+    const { rows } = await this.db.query<Row>(`
+      SELECT
+        (SELECT COUNT(*) FROM user_profiles WHERE status='active') AS profiles,
+        EXISTS(SELECT 1 FROM user_profiles WHERE actor_id=$1 AND status='active') AS profile_ok,
+        EXISTS(
+          SELECT 1 FROM user_profiles up
+          JOIN role_assignments a ON a.legal_entity_id=up.legal_entity_id AND a.actor_id=up.actor_id AND a.status='active'
+          JOIN roles r ON r.id=a.role_id AND r.status='active'
+          JOIN role_permissions rp ON rp.role_id=r.id AND rp.permission_key=$2
+          WHERE up.actor_id=$1 AND up.status='active'
+        ) AS permission_ok`, [actorId, permission]);
+    if (Number(rows[0].profiles) === 0) return permissionBootstrapEnabled();
+    return permission === '__identity__' ? Boolean(rows[0].profile_ok) : Boolean(rows[0].permission_ok);
+  }
+  private async allowedForEntity(actorId: string, entity: string, permission: string, req: Request) {
+    const projectId = typeof req.body?.projectId === 'string' ? req.body.projectId : typeof req.query?.projectId === 'string' ? req.query.projectId : null;
+    const siteId = typeof req.body?.siteId === 'string' ? req.body.siteId : typeof req.query?.siteId === 'string' ? req.query.siteId : null;
+    const { rows } = await this.db.query<Row>(`
+      SELECT
+        (SELECT COUNT(*) FROM user_profiles WHERE legal_entity_id=$1 AND status='active') AS profiles,
+        (SELECT id FROM user_profiles WHERE legal_entity_id=$1 AND actor_id=$2 AND status='active') AS profile_id,
+        EXISTS(
+          SELECT 1 FROM user_profiles up
+          JOIN role_assignments a ON a.legal_entity_id=up.legal_entity_id AND a.actor_id=up.actor_id AND a.status='active'
+          JOIN roles r ON r.id=a.role_id AND r.status='active'
+          JOIN role_permissions rp ON rp.role_id=r.id AND rp.permission_key=$3
+          WHERE up.legal_entity_id=$1 AND up.actor_id=$2 AND up.status='active'
+            AND (a.project_id IS NULL OR a.project_id=$4)
+            AND (a.site_id IS NULL OR a.site_id=$5)
+        ) AS permission_ok,
+        EXISTS(
+          SELECT 1 FROM role_assignments a
+          JOIN roles r ON r.id=a.role_id AND r.status='active'
+          JOIN role_permissions rp ON rp.role_id=r.id AND rp.permission_key='roles.manage'
+          WHERE a.legal_entity_id=$1 AND a.actor_id=$2 AND a.status='active'
+        ) AS is_admin`,
+      [entity, actorId, permission, projectId, siteId]);
+    const row = rows[0];
+    if (Number(row.profiles) === 0) return { allowed: permissionBootstrapEnabled(), profileId: undefined, isAdmin: false };
+    return {
+      allowed: permission === '__identity__' ? Boolean(row.profile_id) : Boolean(row.permission_ok),
+      profileId: row.profile_id ? String(row.profile_id) : undefined,
+      isAdmin: Boolean(row.is_admin),
+    };
   }
 }

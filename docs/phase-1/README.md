@@ -140,3 +140,26 @@ GitHub Actions CI runs `npm ci`, shared-contract build, typecheck, tests, and bu
 - All list/unified searches share `escapeLike`/`containsPattern` and `ILIKE ... ESCAPE '!'`.
 - Audit pagination computes `COUNT(*)` only on the first page (`offset=0`); later pages return `total: null` for the client to retain the first-page total.
 - User Profiles vertical: entity-scoped actor profile optionally linked to an employee, unique actor/employee per entity, version/archive/audit, DTO validation, and Arabic RTL UI. Credentials/session remain a later identity integration; no secrets are stored.
+
+
+## Permission enforcement and cost centers
+
+**Important history:** Roles/permissions/user profiles in PR #12 were data structures only and were **not enforced** until this PR. This PR registers `PermissionGuard` globally in `AppModule`, annotates controllers with the required permission, resolves the actor through an active `user_profiles` row, and derives authorization solely from active `role_assignments`. The client no longer sends `x-actor-role`, and no server code trusts a client-supplied role.
+
+Development still uses `x-actor-id` only as an identity assertion selecting the profile; it is not production authentication. Staging/production reject that assertion, so a verified session/SSO principal must replace it before production enablement. Bootstrap is fail-closed by default: an entity/global scope with no active user profiles is denied unless `ALLOW_PERMISSION_BOOTSTRAP=true` is explicitly set in a non-production-like environment. The flag is ignored in staging/production and must be turned off immediately after creating the initial administrator profile/role. `permissions/check` uses the resolved actor identity, never a client-supplied actor ID.
+
+Archiving a role with active assignments is blocked with HTTP 409 and `activeAssignments` count.
+
+Cost Centers vertical: entity-scoped cost centers optionally linked to a project/department, unique code, scope validation, version/archive/audit, DTO validation, permission enforcement, and Arabic RTL UI.
+
+
+
+## Numbering rules
+
+Entity-scoped numbering rules by document type and optional project, with prefix/padding/next value/reset-period metadata, one active rule per scope/type, version/archive/audit, DTO validation, permission enforcement, Arabic RTL UI, and atomic generation (`UPDATE ... next_value=next_value+1 RETURNING`) so concurrent callers cannot receive the same number. Reset-period execution is metadata only until scheduled period-close rules are approved.
+
+
+Permission guard notes: entity IDs are validated with the strict shared UUID helper before database queries. Audit `actor_role` records the resolved `profile:<profileId>` when available, otherwise `permission:<permissionUsed>`, instead of a guessed admin/project-manager/viewer role. `HealthController` intentionally has no permission requirement so liveness checks remain public. `GET /legal-entities` is not yet filtered by the actor's authorized entities; that filtering must be added when real identity/session is built. `POST /notifications/:id/read` intentionally requires `tasks.read` (not `tasks.write`) because marking one's own notification read is a personal inbox action, still bound to the resolved actor.
+
+
+Audit contract: `audit_events.actor_role` is not a role name. New permission-enforced writes store `profile:<uuid>` when the actor resolves to a user profile, otherwise `permission:<key>` for the permission used (for example `permission:projects.write`). Consumers must parse the prefix and must not treat the value as `admin`, `project_manager`, or `viewer`. Environment safety is fail-closed: only `NODE_ENV=development` or `NODE_ENV=test` are non-production-like; missing, `prod`, `qa`, `staging`, `production`, and every other value are production-like, disabling the development identity assertion and permission bootstrap flag.

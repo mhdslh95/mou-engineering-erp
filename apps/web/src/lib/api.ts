@@ -1,4 +1,4 @@
-import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditPage, SearchResult, Employee, Role, RoleAssignment, UserProfile, OfflineOperationInput, OfflineOperationResult, Project, Site, SyncConflict } from '@mou/contracts';
+import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditPage, SearchResult, Employee, Role, RoleAssignment, UserProfile, CostCenter, NumberingRule, OfflineOperationInput, OfflineOperationResult, Project, Site, SyncConflict } from '@mou/contracts';
 
 const baseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3000/api/v1';
 
@@ -32,7 +32,6 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     headers: {
       'Content-Type': 'application/json',
       'x-actor-id': 'local-manager',
-      'x-actor-role': 'project_manager',
       ...(init?.headers ?? {}),
     },
   });
@@ -51,6 +50,10 @@ export const api = {
   updateTask: (id: string, body: unknown) => request<WorkflowTask>(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   notifications: (legalEntityId: string) => request<AppNotification[]>(`/notifications?legalEntityId=${encodeURIComponent(legalEntityId)}&unreadOnly=true`),
   auditEvents: (legalEntityId: string) => request<AuditPage>(`/audit-events?legalEntityId=${encodeURIComponent(legalEntityId)}&limit=30&offset=0`),
+  numberingRules: (legalEntityId: string) => request<NumberingRule[]>(`/numbering-rules?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  createNumberingRule: (body: unknown) => request<NumberingRule>('/numbering-rules', { method: 'POST', body: JSON.stringify(body) }),
+  costCenters: (legalEntityId: string) => request<CostCenter[]>(`/cost-centers?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  createCostCenter: (body: unknown) => request<CostCenter>('/cost-centers', { method: 'POST', body: JSON.stringify(body) }),
   userProfiles: (legalEntityId: string) => request<UserProfile[]>(`/user-profiles?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createUserProfile: (body: unknown) => request<UserProfile>('/user-profiles', { method: 'POST', body: JSON.stringify(body) }),
   roles: (legalEntityId: string) => request<Role[]>(`/roles?legalEntityId=${encodeURIComponent(legalEntityId)}`),

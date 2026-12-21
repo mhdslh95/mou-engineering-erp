@@ -111,3 +111,13 @@ export interface PermissionCheck{allowed:boolean;actorId:string;permission:Permi
 export interface UserProfile{id:string;legalEntityId:string;actorId:string;employeeId:string|null;displayNameAr:string;displayNameEn:string;email:string|null;status:OrganizationStatus;version:number;createdAt:string;updatedAt:string;}
 export interface CreateUserProfileInput{id?:string;legalEntityId:string;actorId:string;employeeId?:string|null;displayNameAr:string;displayNameEn:string;email?:string|null;status?:OrganizationStatus;}
 export interface UpdateUserProfileInput extends Partial<Omit<CreateUserProfileInput,'id'|'legalEntityId'|'actorId'>>{legalEntityId:string;expectedVersion:number;}
+
+export interface CostCenter{id:string;legalEntityId:string;projectId:string|null;departmentId:string|null;code:string;nameAr:string;nameEn:string;status:OrganizationStatus;version:number;createdAt:string;updatedAt:string;}
+export interface CreateCostCenterInput{id?:string;legalEntityId:string;projectId?:string|null;departmentId?:string|null;code:string;nameAr:string;nameEn:string;status?:OrganizationStatus;}
+export interface UpdateCostCenterInput extends Partial<Omit<CreateCostCenterInput,'id'|'legalEntityId'>>{legalEntityId:string;expectedVersion:number;}
+
+export type NumberingDocumentType='project'|'document'|'task'|'purchase_request'|'invoice'|'journal_entry'|'generic';
+export interface NumberingRule{id:string;legalEntityId:string;projectId:string|null;documentType:NumberingDocumentType;prefix:string;padding:number;nextValue:number;resetPeriod:'never'|'yearly'|'monthly';status:OrganizationStatus;version:number;createdAt:string;updatedAt:string;}
+export interface CreateNumberingRuleInput{id?:string;legalEntityId:string;projectId?:string|null;documentType:NumberingDocumentType;prefix:string;padding?:number;nextValue?:number;resetPeriod?:'never'|'yearly'|'monthly';status?:OrganizationStatus;}
+export interface UpdateNumberingRuleInput extends Partial<Omit<CreateNumberingRuleInput,'id'|'legalEntityId'|'nextValue'>>{legalEntityId:string;expectedVersion:number;}
+export interface GeneratedNumber{ruleId:string;value:number;formatted:string;}
