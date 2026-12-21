@@ -119,6 +119,9 @@ export class PermissionGuard implements CanActivate {
   private async allowedForEntity(actorId: string, entity: string, permission: string, req: Request) {
     const projectId = typeof req.body?.projectId === 'string' ? req.body.projectId : typeof req.query?.projectId === 'string' ? req.query.projectId : null;
     const siteId = typeof req.body?.siteId === 'string' ? req.body.siteId : typeof req.query?.siteId === 'string' ? req.query.siteId : null;
+    const branchId = typeof req.body?.branchId === 'string' ? req.body.branchId : typeof req.query?.branchId === 'string' ? req.query.branchId : null;
+    const departmentId = typeof req.body?.departmentId === 'string' ? req.body.departmentId : typeof req.query?.departmentId === 'string' ? req.query.departmentId : null;
+    const costCenterId = typeof req.body?.costCenterId === 'string' ? req.body.costCenterId : typeof req.query?.costCenterId === 'string' ? req.query.costCenterId : null;
     const { rows } = await this.db.query<Row>(`
       SELECT
         (SELECT COUNT(*) FROM user_profiles WHERE legal_entity_id=$1 AND status='active') AS profiles,
@@ -131,18 +134,31 @@ export class PermissionGuard implements CanActivate {
           WHERE up.legal_entity_id=$1 AND up.actor_id=$2 AND up.status='active'
             AND (a.project_id IS NULL OR a.project_id=$4)
             AND (a.site_id IS NULL OR a.site_id=$5)
+            AND (a.branch_id IS NULL OR a.branch_id=$6)
+            AND (a.department_id IS NULL OR a.department_id=$7)
+            AND (a.cost_center_id IS NULL OR a.cost_center_id=$8)
         ) AS permission_ok,
+        EXISTS(
+          SELECT 1 FROM permission_delegations d
+          WHERE d.legal_entity_id=$1 AND d.to_actor_id=$2 AND d.permission_key=$3 AND d.status='active'
+            AND d.starts_at<=now() AND (d.ends_at IS NULL OR d.ends_at>now())
+            AND (d.project_id IS NULL OR d.project_id=$4)
+            AND (d.site_id IS NULL OR d.site_id=$5)
+            AND (d.branch_id IS NULL OR d.branch_id=$6)
+            AND (d.department_id IS NULL OR d.department_id=$7)
+            AND (d.cost_center_id IS NULL OR d.cost_center_id=$8)
+        ) AS delegated_ok,
         EXISTS(
           SELECT 1 FROM role_assignments a
           JOIN roles r ON r.id=a.role_id AND r.status='active'
           JOIN role_permissions rp ON rp.role_id=r.id AND rp.permission_key='roles.manage'
           WHERE a.legal_entity_id=$1 AND a.actor_id=$2 AND a.status='active'
         ) AS is_admin`,
-      [entity, actorId, permission, projectId, siteId]);
+      [entity, actorId, permission, projectId, siteId, branchId, departmentId, costCenterId]);
     const row = rows[0];
     if (Number(row.profiles) === 0) return { allowed: permissionBootstrapEnabled(), profileId: undefined, isAdmin: false };
     return {
-      allowed: permission === '__identity__' ? Boolean(row.profile_id) : Boolean(row.permission_ok),
+      allowed: permission === '__identity__' ? Boolean(row.profile_id) : Boolean(row.permission_ok) || Boolean(row.delegated_ok),
       profileId: row.profile_id ? String(row.profile_id) : undefined,
       isAdmin: Boolean(row.is_admin),
     };
