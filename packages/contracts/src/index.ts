@@ -58,3 +58,12 @@ export interface UpdatePartyInput extends Partial<Omit<CreatePartyInput,'id'|'co
 export interface PartyContact { id:string; legalEntityId:string; partyId:string; name:string; jobTitle:string|null; email:string|null; phone:string|null; isPrimary:boolean; status:OrganizationStatus; version:number; createdAt:string; updatedAt:string; }
 export interface CreatePartyContactInput { id?:string; legalEntityId:string; partyId:string; name:string; jobTitle?:string|null; email?:string|null; phone?:string|null; isPrimary?:boolean; status?:OrganizationStatus; }
 export interface UpdatePartyContactInput extends Partial<Omit<CreatePartyContactInput,'id'|'legalEntityId'|'partyId'>> { legalEntityId:string; partyId:string; expectedVersion:number; }
+
+export interface Country { code:string; nameAr:string; nameEn:string; status:OrganizationStatus; version:number; createdAt:string; updatedAt:string; }
+export interface Currency { code:string; nameAr:string; nameEn:string; symbol:string|null; decimalPlaces:number; status:OrganizationStatus; version:number; createdAt:string; updatedAt:string; }
+export interface UnitOfMeasure { id:string; code:string; nameAr:string; nameEn:string; symbol:string; category:string; status:OrganizationStatus; version:number; createdAt:string; updatedAt:string; }
+export interface ExchangeRate { id:string; legalEntityId:string; fromCurrency:string; toCurrency:string; rate:number; effectiveDate:string; source:string; status:OrganizationStatus; version:number; createdAt:string; updatedAt:string; }
+export interface CreateCountryInput { code:string; nameAr:string; nameEn:string; status?:OrganizationStatus; }
+export interface CreateCurrencyInput { code:string; nameAr:string; nameEn:string; symbol?:string|null; decimalPlaces?:number; status?:OrganizationStatus; }
+export interface CreateUnitInput { id?:string; code:string; nameAr:string; nameEn:string; symbol:string; category:string; status?:OrganizationStatus; }
+export interface CreateExchangeRateInput { id?:string; legalEntityId:string; fromCurrency:string; toCurrency:string; rate:number; effectiveDate:string; source?:string; status?:OrganizationStatus; }

@@ -4,12 +4,13 @@ import { ActorHeadersGuard } from './common/actor';
 import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './health/health.module';
 import { OfflineModule } from './offline/offline.module';
+import { ReferenceModule } from './reference/reference.module';
 import { PartiesModule } from './parties/parties.module';
 import { OrganizationModule } from './organization/organization.module';
 import { ProjectsModule } from './projects/projects.module';
 
 @Module({
-  imports: [DatabaseModule, HealthModule, OrganizationModule, PartiesModule, ProjectsModule, OfflineModule],
+  imports: [DatabaseModule, HealthModule, OrganizationModule, PartiesModule, ReferenceModule, ProjectsModule, OfflineModule],
   providers: [{ provide: APP_GUARD, useClass: ActorHeadersGuard }],
 })
 export class AppModule {}

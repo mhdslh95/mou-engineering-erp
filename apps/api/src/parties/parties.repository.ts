@@ -7,16 +7,20 @@ type Row=Record<string,unknown>; const iso=(v:unknown)=>v instanceof Date?v.toIS
 @Injectable() export class PartiesRepository {
  constructor(private readonly db:DatabaseService){}
  private q(c?:Queryable){return c??this.db;}
- private async roles(partyId:string,c?:Queryable):Promise<PartyRole[]>{const{rows}=await this.q(c).query<Row>('SELECT role FROM party_roles WHERE party_id=$1 ORDER BY role',[partyId]);return rows.map(r=>r.role as PartyRole);}
- private async mapParty(r:Row,c?:Queryable):Promise<Party>{return{id:String(r.id),legalEntityId:String(r.legal_entity_id),code:String(r.code),partyType:r.party_type as Party['partyType'],nameAr:String(r.name_ar),nameEn:String(r.name_en),taxId:r.tax_id?String(r.tax_id):null,roles:await this.roles(String(r.id),c),status:r.status as Party['status'],version:Number(r.version),createdAt:iso(r.created_at),updatedAt:iso(r.updated_at)};}
+ private mapParty(r:Row):Party{
+  const rawRoles = typeof r.roles === 'string' ? JSON.parse(r.roles) : (r.roles ?? []);
+  return{id:String(r.id),legalEntityId:String(r.legal_entity_id),code:String(r.code),partyType:r.party_type as Party['partyType'],nameAr:String(r.name_ar),nameEn:String(r.name_en),taxId:r.tax_id?String(r.tax_id):null,roles:(rawRoles as PartyRole[]).filter(Boolean).sort(),status:r.status as Party['status'],version:Number(r.version),createdAt:iso(r.created_at),updatedAt:iso(r.updated_at)};
+ }
+ private partySelect = `SELECT p.id,p.legal_entity_id,p.code,p.party_type,p.name_ar,p.name_en,p.tax_id,p.status,p.version,p.created_at,p.updated_at, json_agg(pr.role) AS roles
+   FROM parties p LEFT JOIN party_roles pr ON pr.party_id = p.id`;
  private mapContact(r:Row):PartyContact{return{id:String(r.id),legalEntityId:String(r.legal_entity_id),partyId:String(r.party_id),name:String(r.name),jobTitle:r.job_title?String(r.job_title):null,email:r.email?String(r.email):null,phone:r.phone?String(r.phone):null,isPrimary:Boolean(r.is_primary),status:r.status as PartyContact['status'],version:Number(r.version),createdAt:iso(r.created_at),updatedAt:iso(r.updated_at)};}
- async listParties(entity:string,search=''){const{rows}=await this.db.query<Row>(`SELECT * FROM parties WHERE legal_entity_id=$1 AND ($2='' OR code ILIKE '%'||$2||'%' OR name_ar ILIKE '%'||$2||'%' OR name_en ILIKE '%'||$2||'%') ORDER BY code`,[entity,search]);return Promise.all(rows.map(r=>this.mapParty(r)));}
- async getParty(id:string,entity:string,c?:Queryable){const{rows}=await this.q(c).query<Row>('SELECT * FROM parties WHERE id=$1 AND legal_entity_id=$2',[id,entity]);return rows[0]?this.mapParty(rows[0],c):null;}
+ async listParties(entity:string,search=''){const{rows}=await this.db.query<Row>(`${this.partySelect} WHERE p.legal_entity_id=$1 AND ($2='' OR p.code ILIKE '%'||$2||'%' OR p.name_ar ILIKE '%'||$2||'%' OR p.name_en ILIKE '%'||$2||'%') GROUP BY p.id,p.legal_entity_id,p.code,p.party_type,p.name_ar,p.name_en,p.tax_id,p.status,p.version,p.created_at,p.updated_at ORDER BY p.code`,[entity,search]);return rows.map(r=>this.mapParty(r));}
+ async getParty(id:string,entity:string,c?:Queryable){const{rows}=await this.q(c).query<Row>(`${this.partySelect} WHERE p.id=$1 AND p.legal_entity_id=$2 GROUP BY p.id,p.legal_entity_id,p.code,p.party_type,p.name_ar,p.name_en,p.tax_id,p.status,p.version,p.created_at,p.updated_at`,[id,entity]);return rows[0]?this.mapParty(rows[0]):null;}
  async createParty(input:CreatePartyInput,actor:Actor,c?:Queryable){
   const{rows}=await this.q(c).query<Row>(`INSERT INTO parties(id,legal_entity_id,code,party_type,name_ar,name_en,tax_id,status,created_by,updated_by)
    SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$9 WHERE EXISTS(SELECT 1 FROM legal_entities WHERE id=$2) RETURNING *`,
    [input.id??randomUUID(),input.legalEntityId,input.code,input.partyType,input.nameAr,input.nameEn,input.taxId??null,input.status??'active',actor.id]);
-  if(!rows[0])return null; const party=await this.mapParty(rows[0],c); await this.replaceRoles(party.id,input.roles,c); return this.getParty(party.id,input.legalEntityId,c);
+  if(!rows[0])return null; const partyId=String(rows[0].id); await this.replaceRoles(partyId,input.roles,c); return this.getParty(partyId,input.legalEntityId,c);
  }
  async updateParty(id:string,input:UpdatePartyInput,actor:Actor,c?:Queryable){
   const{rows}=await this.q(c).query<Row>(`UPDATE parties SET party_type=COALESCE($2,party_type),name_ar=COALESCE($3,name_ar),name_en=COALESCE($4,name_en),tax_id=$5,status=COALESCE($6,status),version=version+1,updated_by=$7,updated_at=now()
@@ -24,7 +28,7 @@ type Row=Record<string,unknown>; const iso=(v:unknown)=>v instanceof Date?v.toIS
   if(!rows[0])return null; if(input.roles)await this.replaceRoles(id,input.roles,c); return this.getParty(id,input.legalEntityId,c);
  }
  private async replaceRoles(partyId:string,roles:PartyRole[],c?:Queryable){await this.q(c).query('DELETE FROM party_roles WHERE party_id=$1',[partyId]);for(const role of [...new Set(roles)])await this.q(c).query('INSERT INTO party_roles(party_id,role) VALUES($1,$2)',[partyId,role]);}
- async listContacts(partyId:string,entity:string){const{rows}=await this.db.query<Row>('SELECT * FROM party_contacts WHERE party_id=$1 AND legal_entity_id=$2 ORDER BY name',[partyId,entity]);return rows.map(r=>this.mapContact(r)).sort((a,b)=>Number(b.isPrimary)-Number(a.isPrimary)||a.name.localeCompare(b.name));}
+ async listContacts(partyId:string,entity:string){const{rows}=await this.db.query<Row>('SELECT id,legal_entity_id,party_id,name,job_title,email,phone,is_primary,status,version,created_at,updated_at FROM party_contacts WHERE party_id=$1 AND legal_entity_id=$2 ORDER BY name',[partyId,entity]);return rows.map(r=>this.mapContact(r)).sort((a,b)=>Number(b.isPrimary)-Number(a.isPrimary)||a.name.localeCompare(b.name));}
  async getContact(id:string,partyId:string,entity:string,c?:Queryable){const{rows}=await this.q(c).query<Row>('SELECT * FROM party_contacts WHERE id=$1 AND party_id=$2 AND legal_entity_id=$3',[id,partyId,entity]);return rows[0]?this.mapContact(rows[0]):null;}
  async createContact(input:CreatePartyContactInput,actor:Actor,c?:Queryable){
   if(input.isPrimary)await this.q(c).query('UPDATE party_contacts SET is_primary=false WHERE party_id=$1 AND legal_entity_id=$2',[input.partyId,input.legalEntityId]);

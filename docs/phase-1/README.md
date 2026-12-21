@@ -75,3 +75,13 @@ GitHub Actions CI runs `npm ci`, shared-contract build, typecheck, tests, and bu
 - A legal entity with branches, departments, or projects cannot be archived; the API returns HTTP 409 with dependency counts until Mo approves another policy.
 - Migration 0003 finds legacy single-column unique constraints on `offline_operations.idempotency_key` through `pg_constraint` instead of relying only on a fixed constraint name.
 - Legacy offline rows with `legal_entity_id IS NULL` are not protected by the composite unique index because PostgreSQL treats NULLs as distinct; backfill or clean them before relying on uniqueness for those rows.
+
+
+## Reference data and review fixes
+
+- PostgreSQL partial unique index guarantees one active primary contact per party: `party_contacts(party_id) WHERE is_primary AND status='active'`.
+- Removed duplicate `legal_entities_code_unique_idx` from migration 0004; migration 0005 drops it on databases that already applied the earlier draft, and the down migration intentionally does not recreate it because `legal_entities.code` already has UNIQUE from 0001.
+- `listParties`/`getParty` aggregate roles with `json_agg` in one query instead of N+1 role queries.
+- `legalEntityId` UUID validation is centralized in `apps/api/src/common/legal-entity-id.ts` and used by Projects, Organization, Offline, Parties, and Reference controllers.
+- **tax_id decision:** `parties.tax_id` is intentionally not unique. The same real-world party may appear under multiple legal entities/roles, identifiers differ by country, and imported/legacy values may repeat. It is indexed for lookup and duplicate review, but duplicate tax_id alone does not block creation.
+- Reference Data vertical: countries, currencies, units of measure, and legal-entity-scoped exchange rates with effective dates, duplicate 409 handling, audit for exchange rates, DTO validation, and Arabic RTL UI.

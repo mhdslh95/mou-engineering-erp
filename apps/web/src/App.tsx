@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Building2, CloudOff, FolderKanban, MapPin, Moon, Plus, RefreshCw, Search, Sun, Wifi, type LucideIcon } from 'lucide-react';
-import type { Branch, Department, LegalEntity, Party, PartyContact, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
+import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
 import { api, isHttpError } from './lib/api';
 import { enqueue, loadQueue, removeOperations } from './lib/offline-queue';
 import { Button } from './components/ui/button';
@@ -21,6 +21,10 @@ export default function App() {
   const [parties, setParties] = useState<Party[]>([]);
   const [selectedParty, setSelectedParty] = useState<Party | null>(null);
   const [partyContacts, setPartyContacts] = useState<PartyContact[]>([]);
+  const [countries, setCountries] = useState<Country[]>([]);
+  const [currencies, setCurrencies] = useState<Currency[]>([]);
+  const [units, setUnits] = useState<UnitOfMeasure[]>([]);
+  const [exchangeRates, setExchangeRates] = useState<ExchangeRate[]>([]);
   const [selected, setSelected] = useState<Project | null>(null);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
@@ -32,6 +36,7 @@ export default function App() {
   const [selectedEntityId, setSelectedEntityId] = useState('');
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const [projectForm, setProjectForm] = useState<{ code: string; nameAr: string; nameEn: string; currency: string; managerName: string; status: ProjectStatus }>({ code: '', nameAr: '', nameEn: '', currency: 'EGP', managerName: '', status: 'planned' });
+  const [referenceForm, setReferenceForm] = useState({ countryCode: '', countryAr: '', countryEn: '', currencyCode: '', currencyAr: '', currencyEn: '', unitCode: '', unitAr: '', unitEn: '', unitSymbol: '', unitCategory: 'quantity', fromCurrency: 'USD', toCurrency: 'EGP', rate: '', effectiveDate: '' });
   const [partyForm, setPartyForm] = useState({ code: '', nameAr: '', nameEn: '', partyType: 'company', role: 'client' });
   const [contactForm, setContactForm] = useState({ name: '', jobTitle: '', email: '', phone: '' });
   const [entityForm, setEntityForm] = useState({ code: '', nameAr: '', nameEn: '', countryCode: 'EG', baseCurrency: 'EGP' });
@@ -47,10 +52,10 @@ export default function App() {
       const entityId = entityRows.some(e => e.id === selectedEntityId) ? selectedEntityId : entityRows[0]?.id ?? '';
       if (entityId !== selectedEntityId) setSelectedEntityId(entityId);
       if (!entityId) { setProjects([]); setBranches([]); setDepartments([]); setParties([]); setSelectedParty(null); setPartyContacts([]); setConflicts([]); setSelected(null); setSites([]); return; }
-      const [projectRows, branchRows, departmentRows, partyRows, conflictRows] = await Promise.all([
-        api.projects(entityId, search), api.branches(entityId), api.departments(entityId), api.parties(entityId), api.conflicts(entityId),
+      const [projectRows, branchRows, departmentRows, partyRows, conflictRows, countryRows, currencyRows, unitRows, rateRows] = await Promise.all([
+        api.projects(entityId, search), api.branches(entityId), api.departments(entityId), api.parties(entityId), api.conflicts(entityId), api.countries(), api.currencies(), api.units(), api.exchangeRates(entityId),
       ]);
-      setProjects(projectRows); setBranches(branchRows); setDepartments(departmentRows); setParties(partyRows); setConflicts(conflictRows);
+      setProjects(projectRows); setBranches(branchRows); setDepartments(departmentRows); setParties(partyRows); setConflicts(conflictRows); setCountries(countryRows); setCurrencies(currencyRows); setUnits(unitRows); setExchangeRates(rateRows);
       if (!branchRows.some(b => b.id === selectedBranchId)) setSelectedBranchId(branchRows[0]?.id ?? '');
       const current = selected ? projectRows.find(p => p.id === selected.id) ?? null : projectRows[0] ?? null;
       setSelected(current);
@@ -188,6 +193,17 @@ export default function App() {
       setContactForm({ name: '', jobTitle: '', email: '', phone: '' }); setNotice('تمت إضافة جهة الاتصال.');
       setPartyContacts(await api.partyContacts(selectedParty.id, selectedParty.legalEntityId));
     } catch (err) { setError(isHttpError(err) ? `رفض الخادم إضافة جهة الاتصال (${err.status}): ${err.message}` : 'تعذر إضافة جهة الاتصال لانقطاع الاتصال.'); }
+  }
+
+  async function submitReference(event: FormEvent) {
+    event.preventDefault();
+    try {
+      if (referenceForm.countryCode) await api.createCountry({ code: referenceForm.countryCode, nameAr: referenceForm.countryAr, nameEn: referenceForm.countryEn });
+      if (referenceForm.currencyCode) await api.createCurrency({ code: referenceForm.currencyCode, nameAr: referenceForm.currencyAr, nameEn: referenceForm.currencyEn });
+      if (referenceForm.unitCode) await api.createUnit({ code: referenceForm.unitCode, nameAr: referenceForm.unitAr, nameEn: referenceForm.unitEn, symbol: referenceForm.unitSymbol, category: referenceForm.unitCategory });
+      if (referenceForm.rate && selectedEntityId) await api.createExchangeRate({ legalEntityId: selectedEntityId, fromCurrency: referenceForm.fromCurrency, toCurrency: referenceForm.toCurrency, rate: Number(referenceForm.rate), effectiveDate: referenceForm.effectiveDate });
+      setNotice('تم حفظ البيانات المرجعية.'); await refresh();
+    } catch (err) { setError(isHttpError(err) ? `رفض الخادم البيانات المرجعية (${err.status}): ${err.message}` : 'تعذر حفظ البيانات المرجعية لانقطاع الاتصال.'); }
   }
 
   return (
@@ -378,6 +394,43 @@ export default function App() {
             <div className="mt-4 grid gap-2">{partyContacts.map(contact=><div key={contact.id} className="rounded-lg border p-3 text-sm">
               {contact.name}{contact.jobTitle ? ` · ${contact.jobTitle}` : ''} {contact.isPrimary && <Badge>أساسية</Badge>}
               <div className="text-muted-foreground">{contact.email ?? ''} {contact.phone ?? ''}</div></div>)}</div>
+          </CardContent></Card>
+        </section>
+        <section className="grid gap-5 lg:grid-cols-2">
+          <Card><CardHeader><CardTitle>بيانات مرجعية</CardTitle></CardHeader><CardContent>
+            <form className="grid gap-3" onSubmit={submitReference}>
+              <div className="grid grid-cols-3 gap-3">
+                <Input maxLength={2} placeholder="EG" value={referenceForm.countryCode} onChange={e=>setReferenceForm({...referenceForm,countryCode:e.target.value.toUpperCase()})} />
+                <Input placeholder="الدولة بالعربية" value={referenceForm.countryAr} onChange={e=>setReferenceForm({...referenceForm,countryAr:e.target.value})} />
+                <Input placeholder="Country" value={referenceForm.countryEn} onChange={e=>setReferenceForm({...referenceForm,countryEn:e.target.value})} />
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <Input maxLength={3} placeholder="EGP" value={referenceForm.currencyCode} onChange={e=>setReferenceForm({...referenceForm,currencyCode:e.target.value.toUpperCase()})} />
+                <Input placeholder="العملة بالعربية" value={referenceForm.currencyAr} onChange={e=>setReferenceForm({...referenceForm,currencyAr:e.target.value})} />
+                <Input placeholder="Currency" value={referenceForm.currencyEn} onChange={e=>setReferenceForm({...referenceForm,currencyEn:e.target.value})} />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <Input placeholder="كود الوحدة" value={referenceForm.unitCode} onChange={e=>setReferenceForm({...referenceForm,unitCode:e.target.value})} />
+                <Input placeholder="الرمز" value={referenceForm.unitSymbol} onChange={e=>setReferenceForm({...referenceForm,unitSymbol:e.target.value})} />
+                <Input placeholder="الوحدة بالعربية" value={referenceForm.unitAr} onChange={e=>setReferenceForm({...referenceForm,unitAr:e.target.value})} />
+                <Input placeholder="Unit" value={referenceForm.unitEn} onChange={e=>setReferenceForm({...referenceForm,unitEn:e.target.value})} />
+              </div>
+              <div className="grid grid-cols-4 gap-3">
+                <Input maxLength={3} value={referenceForm.fromCurrency} onChange={e=>setReferenceForm({...referenceForm,fromCurrency:e.target.value.toUpperCase()})} />
+                <Input maxLength={3} value={referenceForm.toCurrency} onChange={e=>setReferenceForm({...referenceForm,toCurrency:e.target.value.toUpperCase()})} />
+                <Input type="number" step="0.0001" placeholder="السعر" value={referenceForm.rate} onChange={e=>setReferenceForm({...referenceForm,rate:e.target.value})} />
+                <Input type="date" value={referenceForm.effectiveDate} onChange={e=>setReferenceForm({...referenceForm,effectiveDate:e.target.value})} />
+              </div>
+              <Button type="submit"><Plus />حفظ مرجعي</Button>
+            </form>
+          </CardContent></Card>
+          <Card><CardHeader><CardTitle>المرجعيات الحالية</CardTitle></CardHeader><CardContent>
+            <div className="grid gap-3 text-sm">
+              <div><strong>الدول:</strong> {countries.map(c=>`${c.nameAr} (${c.code})`).join('، ') || 'لا يوجد'}</div>
+              <div><strong>العملات:</strong> {currencies.map(c=>`${c.nameAr} (${c.code})`).join('، ') || 'لا يوجد'}</div>
+              <div><strong>الوحدات:</strong> {units.map(u=>`${u.nameAr} (${u.symbol})`).join('، ') || 'لا يوجد'}</div>
+              <div><strong>أسعار الصرف:</strong> {exchangeRates.map(r=>`${r.fromCurrency}/${r.toCurrency} ${r.rate} @ ${r.effectiveDate}`).join('، ') || 'لا يوجد'}</div>
+            </div>
           </CardContent></Card>
         </section>
       </main>
