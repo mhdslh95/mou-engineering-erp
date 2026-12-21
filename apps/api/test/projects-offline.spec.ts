@@ -17,7 +17,7 @@ import { ReferenceService } from '../src/reference/reference.service';
 import { CreateExchangeRateDto } from '../src/reference/reference.dto';
 import { CatalogRepository } from '../src/catalog/catalog.repository';
 import { CatalogService } from '../src/catalog/catalog.service';
-import { AuthService, totpCode } from '../src/auth/auth.service';
+import { AuthService, decryptSecret, totpCode } from '../src/auth/auth.service';
 import { DocumentsRepository } from '../src/documents/documents.repository';
 import { DocumentsService } from '../src/documents/documents.service';
 import { WorkflowRepository } from '../src/workflow/workflow.repository';
@@ -58,14 +58,14 @@ async function setup() {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await admin.end();
     pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
     }
   } else {
     const mem = newDb();
     const { Pool } = mem.adapters.createPg();
     pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql']) {
       const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
       // pg-mem cannot parse PL/pgSQL triggers and mishandles the partial primary-contact index; real PostgreSQL runs
       // the complete migration. Trigger definitions are asserted separately.
@@ -772,11 +772,11 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     expect(await auth.resolveAccessToken(refreshed.accessToken)).toBeNull();
     const login2 = await auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'StrongPass123', deviceId: 'device-2' });
     const enrollment = await auth.enrollTotp(user.id);
-    const verified = await auth.verifyTotpEnrollment(user.id, totpCode(enrollment.secret));
+    const enrollmentCode = totpCode(enrollment.secret);
+    const verified = await auth.verifyTotpEnrollment(user.id, enrollmentCode);
     expect(verified.recoveryCodes).toHaveLength(8);
     await expect(auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'StrongPass123', deviceId: 'device-3' })).rejects.toMatchObject({ status: 401 });
-    const loginTotp = await auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'StrongPass123', deviceId: 'device-3', totpCode: totpCode(enrollment.secret) });
-    expect(loginTotp.accessToken).toBeTruthy();
+    await expect(auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'StrongPass123', deviceId: 'device-3', totpCode: enrollmentCode })).rejects.toMatchObject({ status: 401 });
     const loginRecovery = await auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'StrongPass123', deviceId: 'device-4', recoveryCode: verified.recoveryCodes[0] });
     expect(loginRecovery.accessToken).toBeTruthy();
     await auth.changePassword(user.id, 'StrongPass123', 'NewStrongPass456');
@@ -785,8 +785,29 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     await auth.forgotPassword(entityId, 'admin@example.com');
     const outbox = await pool.query(`SELECT payload FROM auth_outbox WHERE kind='password_reset' ORDER BY created_at DESC LIMIT 1`);
     const payload = typeof outbox.rows[0].payload === 'string' ? JSON.parse(outbox.rows[0].payload) : outbox.rows[0].payload;
-    await auth.resetPassword(payload.resetToken, 'ResetStrongPass789');
-    const login3 = await auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'ResetStrongPass789', deviceId: 'device-5', totpCode: totpCode(enrollment.secret) });
+    expect(payload.resetToken).toBeUndefined();
+    await auth.resetPassword(decryptSecret(payload.resetTokenEncrypted), 'ResetStrongPass789');
+    const login3 = await auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'ResetStrongPass789', deviceId: 'device-5', recoveryCode: verified.recoveryCodes[1] });
     expect(login3.accessToken).toBeTruthy();
+  }, 60000);
+
+  it('denies full session to admin without TOTP and enforces Bearer scope in PermissionGuard', async () => {
+    const { auth, pool, db } = await setup();
+    await pool.query(`INSERT INTO user_profiles(id,legal_entity_id,actor_id,display_name_ar,display_name_en,status,created_by,updated_by) VALUES('00000000-0000-4000-8000-000000000101'::uuid,$1,'boss','مدير','Boss','active','test','test')`, [entityId]);
+    await pool.query(`INSERT INTO roles(id,legal_entity_id,code,name_ar,name_en,status,created_by,updated_by) VALUES('00000000-0000-4000-8000-000000000102'::uuid,$1,'ADMIN','مدير','Admin','active','test','test')`, [entityId]);
+    await pool.query(`INSERT INTO role_permissions(role_id,permission_key) VALUES('00000000-0000-4000-8000-000000000102'::uuid,'roles.manage')`);
+    await pool.query(`INSERT INTO role_assignments(id,legal_entity_id,role_id,actor_id,status,created_by) VALUES('00000000-0000-4000-8000-000000000103'::uuid,$1,'00000000-0000-4000-8000-000000000102'::uuid,'boss','active','test')`, [entityId]);
+    const boss = await auth.createUser({ legalEntityId: entityId, actorId: 'boss', email: 'boss@example.com', password: 'StrongPass123' });
+    const login = await auth.login({ legalEntityId: entityId, email: 'boss@example.com', password: 'StrongPass123', deviceId: 'boss-device' });
+    expect(login.scope).toBe('totp_enrolment');
+    expect(login.totpEnrollmentRequired).toBe(true);
+    const guard = new PermissionGuard({ getAllAndOverride: () => 'master_data.read' } as never, db);
+    const ctx = { getHandler: () => ({}), getClass: () => ({}), switchToHttp: () => ({ getRequest: () => ({
+      header: (n: string) => n === 'authorization' ? `Bearer ${login.accessToken}` : undefined,
+      query: { legalEntityId: entityId }, body: {}, originalUrl: '/api/v1/parties',
+    }) }) } as never;
+    await expect(guard.canActivate(ctx)).rejects.toMatchObject({ status: 403 });
+    await auth.verifyTotpEnrollment(boss.id, totpCode((login as { totpSecret: string }).totpSecret));
+    expect((await auth.resolveAccessToken(login.accessToken))?.scope).toBe('full');
   }, 60000);
 });

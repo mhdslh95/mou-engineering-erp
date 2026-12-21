@@ -6,3 +6,4 @@ export class ChangePasswordDto { @IsString() currentPassword!: string; @IsString
 export class ForgotPasswordDto { @IsUUID() legalEntityId!: string; @IsEmail() email!: string; }
 export class ResetPasswordDto { @IsString() resetToken!: string; @IsString() @MinLength(12) newPassword!: string; }
 export class VerifyTotpDto { @IsString() code!: string; }
+export class EnrollTotpDto { @IsOptional() @IsString() currentPassword?: string; }
