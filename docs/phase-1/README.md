@@ -118,3 +118,10 @@ GitHub Actions CI runs `npm ci`, shared-contract build, typecheck, tests, and bu
 - `notifications.type` is constrained to task.assigned/task.status_changed/task.updated/task.comment.
 - Task comments are recorded in `audit_events` as `task_comment.created`.
 - Audit/Search vertical: entity-scoped audit-event list with entity/action/actor filters, and master search across projects, parties, catalog items, documents, and workflow tasks. Search requires at least two characters and does not cross legal-entity scope.
+
+
+## Audit pagination, safe search, and employees
+
+- Audit events support from/to date filters and offset pagination (`limit` capped at 100, `offset`, `total`) instead of a fixed LIMIT.
+- Master search escapes `!`, `%`, and `_` in user input and uses `ILIKE ... ESCAPE '!'`, so wildcard-only searches do not return everything. Sites and employees are included in unified search.
+- Employees vertical: entity-scoped basic employee master data with optional branch/department scope validation, unique code, job title/contact, version/archive/audit, DTO validation, and Arabic RTL UI. Payroll/HR lifecycle remains Phase 4.

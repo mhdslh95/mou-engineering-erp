@@ -94,3 +94,8 @@ export interface AppNotification{id:string;legalEntityId:string;recipientId:stri
 
 export interface AuditEvent{id:string;legalEntityId:string|null;actorId:string;actorRole:string;action:string;entityType:string;entityId:string;createdAt:string;}
 export interface SearchResult{type:string;id:string;code:string|null;titleAr:string;titleEn:string;status:string|null;}
+
+export interface AuditPage{items:AuditEvent[];total:number;limit:number;offset:number;}
+export interface Employee{id:string;legalEntityId:string;branchId:string|null;departmentId:string|null;code:string;nameAr:string;nameEn:string;jobTitle:string|null;email:string|null;phone:string|null;status:OrganizationStatus;version:number;createdAt:string;updatedAt:string;}
+export interface CreateEmployeeInput{id?:string;legalEntityId:string;branchId?:string|null;departmentId?:string|null;code:string;nameAr:string;nameEn:string;jobTitle?:string|null;email?:string|null;phone?:string|null;status?:OrganizationStatus;}
+export interface UpdateEmployeeInput extends Partial<Omit<CreateEmployeeInput,'id'|'legalEntityId'>>{legalEntityId:string;expectedVersion:number;}
