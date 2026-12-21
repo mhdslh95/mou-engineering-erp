@@ -172,3 +172,10 @@ Deferred, not implemented yet: a dedicated permission for number generation; an 
 ## Exchange-rate logical validation
 
 Exchange rates are sanity-checked before financial use: rate must be within [0.000001, 1000000]; a new/updated rate deviating more than 25% from the latest active same-pair rate or the inverse-pair implied rate is rejected with HTTP 409 (`exchange_rate_outlier`) unless the caller resends with `confirmOutlier=true` after human review. Correction policy remains archive + create-new.
+
+
+## Exchange-rate outlier audit, backdating, and audit export
+
+Confirmed outliers are audited with distinct actions `exchange_rate.created_outlier` / `exchange_rate.updated_outlier`; the snapshot carries `outlier: {confirmOutlier, deviation, referenceLabel, referenceValue}` so the exception path is traceable. Deviation is checked against the nearest active same-pair and inverse-pair rates both before and after the effective date, closing the backdating anchor hole. Exactly 25.0% deviation passes (rejection is strictly `> 0.25`).
+
+Audit export: `GET /audit-events/export.csv` requires `audit.read`, is legal-entity scoped (plus global rows), supports the same filters as the audit list, caps at 1000 rows, and returns CSV with quoted/escaped fields.
