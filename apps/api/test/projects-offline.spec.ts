@@ -9,6 +9,9 @@ import { ProjectsService } from '../src/projects/projects.service';
 import { OfflineService } from '../src/offline/offline.service';
 import { OrganizationRepository } from '../src/organization/organization.repository';
 import { OrganizationService } from '../src/organization/organization.service';
+import { PartiesRepository } from '../src/parties/parties.repository';
+import { PartiesService } from '../src/parties/parties.service';
+import { legalEntityId } from '../src/common/legal-entity-id';
 import { ActorHeadersGuard, WriteAccessGuard } from '../src/common/actor';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -32,14 +35,14 @@ async function setup() {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await admin.end();
     pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
     }
   } else {
     const mem = newDb();
     const { Pool } = mem.adapters.createPg();
     pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql']) {
       const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
       // pg-mem cannot parse PL/pgSQL trigger functions; real PostgreSQL runs
       // the complete migration. Trigger definitions are asserted separately.
@@ -79,7 +82,8 @@ async function setup() {
   const projects = new ProjectsService(repo, db);
   const offline = new OfflineService(db, projects);
   const organization = new OrganizationService(new OrganizationRepository(db), db);
-  return { db, pool, projects, offline, organization };
+  const parties = new PartiesService(new PartiesRepository(db), db);
+  return { db, pool, projects, offline, organization, parties };
 }
 
 describe('Projects & Sites vertical with Offline foundation', () => {
@@ -340,5 +344,59 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     const m3 = readFileSync(join(__dirname, '../../../database/migrations/0003_organization_and_idempotency_scope.sql'), 'utf8');
     expect(m2).toContain('duplicate operation_id rows');
     expect(m3).toContain('offline_operations(legal_entity_id, idempotency_key)');
+  });
+
+  it('validates legalEntityId query values as UUIDs', () => {
+    expect(() => legalEntityId('abc')).toThrow('legalEntityId must be a UUID');
+    expect(legalEntityId(entityId)).toBe(entityId);
+  });
+
+  it('returns 409 for duplicate organization codes', async () => {
+    const { organization } = await setup();
+    await expect(organization.createLegalEntity({ code: 'DEMO', nameAr: 'مكرر', nameEn: 'Duplicate', countryCode: 'EG', baseCurrency: 'EGP' }, actor))
+      .rejects.toMatchObject({ status: 409, message: expect.stringContaining('Legal entity code already exists') });
+    const branch = await organization.createBranch({ legalEntityId: entityId, code: 'DUP', nameAr: 'فرع', nameEn: 'Branch' }, actor);
+    expect(branch.code).toBe('DUP');
+    await expect(organization.createBranch({ legalEntityId: entityId, code: 'DUP', nameAr: 'فرع', nameEn: 'Branch' }, actor))
+      .rejects.toMatchObject({ status: 409, message: expect.stringContaining('Branch code already exists') });
+    await organization.createDepartment({ legalEntityId: entityId, code: 'DUPD', nameAr: 'إدارة', nameEn: 'Dept' }, actor);
+    await expect(organization.createDepartment({ legalEntityId: entityId, code: 'DUPD', nameAr: 'إدارة', nameEn: 'Dept' }, actor))
+      .rejects.toMatchObject({ status: 409, message: expect.stringContaining('Department code already exists') });
+  });
+
+  it('blocks archiving a legal entity with dependencies', async () => {
+    const { organization } = await setup();
+    await organization.createBranch({ legalEntityId: entityId, code: 'DEP', nameAr: 'فرع', nameEn: 'Branch' }, actor);
+    await expect(organization.archiveLegalEntity(entityId, 1, actor))
+      .rejects.toMatchObject({ status: 409, message: expect.stringContaining('cannot be archived') });
+  });
+
+  it('runs parties and contacts vertically with roles, scope, primary contact, and audit', async () => {
+    const { parties, pool } = await setup();
+    const party = await parties.createParty({
+      legalEntityId: entityId, code: 'CLIENT-1', partyType: 'company', nameAr: 'عميل', nameEn: 'Client',
+      roles: ['client', 'partner'],
+    }, actor);
+    expect(party.roles).toEqual(['client', 'partner']);
+    expect(await parties.listParties(otherEntityId)).toHaveLength(0);
+    await expect(parties.createParty({
+      legalEntityId: entityId, code: 'CLIENT-1', partyType: 'company', nameAr: 'عميل', nameEn: 'Client', roles: ['client'],
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    const first = await parties.createContact({ legalEntityId: entityId, partyId: party.id, name: 'First', email: 'first@example.com', isPrimary: true }, actor);
+    const second = await parties.createContact({ legalEntityId: entityId, partyId: party.id, name: 'Second', isPrimary: true }, actor);
+    const contacts = await parties.listContacts(party.id, entityId);
+    expect(contacts.find(c => c.id === first.id)?.isPrimary).toBe(false);
+    expect(contacts.find(c => c.id === second.id)?.isPrimary).toBe(true);
+    const archived = await parties.archiveContact(second.id, party.id, entityId, second.version, actor);
+    expect(archived.status).toBe('archived');
+    const audits = await pool.query("SELECT count(*)::int AS count FROM audit_events WHERE entity_type IN ('party','party_contact')");
+    expect(Number(audits.rows[0].count)).toBeGreaterThanOrEqual(4);
+  });
+
+  it('drops legacy idempotency constraints through pg_constraint and documents NULL scope', () => {
+    const m3 = readFileSync(join(__dirname, '../../../database/migrations/0003_organization_and_idempotency_scope.sql'), 'utf8');
+    expect(m3).toContain('pg_constraint');
+    expect(m3).toContain('legal_entity_id IS NULL');
+    expect(m3).toContain('array_length(con.conkey, 1) = 1');
   });
 });

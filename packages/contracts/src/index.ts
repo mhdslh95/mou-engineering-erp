@@ -49,3 +49,12 @@ export interface SyncConflict {
   serverSnapshot: Record<string, unknown>; status: 'open' | 'resolved_keep_server' | 'resolved_apply_client';
   createdAt: string; resolvedAt: string | null;
 }
+
+export type PartyType = 'company' | 'person';
+export type PartyRole = 'client'|'consultant'|'contractor'|'subcontractor'|'supplier'|'partner'|'government'|'other';
+export interface Party { id:string; legalEntityId:string; code:string; partyType:PartyType; nameAr:string; nameEn:string; taxId:string|null; roles:PartyRole[]; status:OrganizationStatus; version:number; createdAt:string; updatedAt:string; }
+export interface CreatePartyInput { id?:string; legalEntityId:string; code:string; partyType:PartyType; nameAr:string; nameEn:string; taxId?:string|null; roles:PartyRole[]; status?:OrganizationStatus; }
+export interface UpdatePartyInput extends Partial<Omit<CreatePartyInput,'id'|'code'|'legalEntityId'>> { legalEntityId:string; expectedVersion:number; }
+export interface PartyContact { id:string; legalEntityId:string; partyId:string; name:string; jobTitle:string|null; email:string|null; phone:string|null; isPrimary:boolean; status:OrganizationStatus; version:number; createdAt:string; updatedAt:string; }
+export interface CreatePartyContactInput { id?:string; legalEntityId:string; partyId:string; name:string; jobTitle?:string|null; email?:string|null; phone?:string|null; isPrimary?:boolean; status?:OrganizationStatus; }
+export interface UpdatePartyContactInput extends Partial<Omit<CreatePartyContactInput,'id'|'legalEntityId'|'partyId'>> { legalEntityId:string; partyId:string; expectedVersion:number; }

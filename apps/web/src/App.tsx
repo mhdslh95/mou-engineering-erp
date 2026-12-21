@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Building2, CloudOff, FolderKanban, MapPin, Moon, Plus, RefreshCw, Search, Sun, Wifi, type LucideIcon } from 'lucide-react';
-import type { Branch, Department, LegalEntity, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
+import type { Branch, Department, LegalEntity, Party, PartyContact, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
 import { api, isHttpError } from './lib/api';
 import { enqueue, loadQueue, removeOperations } from './lib/offline-queue';
 import { Button } from './components/ui/button';
@@ -18,6 +18,9 @@ export default function App() {
   const [entities, setEntities] = useState<LegalEntity[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
+  const [parties, setParties] = useState<Party[]>([]);
+  const [selectedParty, setSelectedParty] = useState<Party | null>(null);
+  const [partyContacts, setPartyContacts] = useState<PartyContact[]>([]);
   const [selected, setSelected] = useState<Project | null>(null);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
@@ -29,6 +32,8 @@ export default function App() {
   const [selectedEntityId, setSelectedEntityId] = useState('');
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const [projectForm, setProjectForm] = useState<{ code: string; nameAr: string; nameEn: string; currency: string; managerName: string; status: ProjectStatus }>({ code: '', nameAr: '', nameEn: '', currency: 'EGP', managerName: '', status: 'planned' });
+  const [partyForm, setPartyForm] = useState({ code: '', nameAr: '', nameEn: '', partyType: 'company', role: 'client' });
+  const [contactForm, setContactForm] = useState({ name: '', jobTitle: '', email: '', phone: '' });
   const [entityForm, setEntityForm] = useState({ code: '', nameAr: '', nameEn: '', countryCode: 'EG', baseCurrency: 'EGP' });
   const [branchForm, setBranchForm] = useState({ code: '', nameAr: '', nameEn: '' });
   const [departmentForm, setDepartmentForm] = useState({ code: '', nameAr: '', nameEn: '' });
@@ -41,11 +46,11 @@ export default function App() {
       setEntities(entityRows);
       const entityId = entityRows.some(e => e.id === selectedEntityId) ? selectedEntityId : entityRows[0]?.id ?? '';
       if (entityId !== selectedEntityId) setSelectedEntityId(entityId);
-      if (!entityId) { setProjects([]); setBranches([]); setDepartments([]); setConflicts([]); setSelected(null); setSites([]); return; }
-      const [projectRows, branchRows, departmentRows, conflictRows] = await Promise.all([
-        api.projects(entityId, search), api.branches(entityId), api.departments(entityId), api.conflicts(entityId),
+      if (!entityId) { setProjects([]); setBranches([]); setDepartments([]); setParties([]); setSelectedParty(null); setPartyContacts([]); setConflicts([]); setSelected(null); setSites([]); return; }
+      const [projectRows, branchRows, departmentRows, partyRows, conflictRows] = await Promise.all([
+        api.projects(entityId, search), api.branches(entityId), api.departments(entityId), api.parties(entityId), api.conflicts(entityId),
       ]);
-      setProjects(projectRows); setBranches(branchRows); setDepartments(departmentRows); setConflicts(conflictRows);
+      setProjects(projectRows); setBranches(branchRows); setDepartments(departmentRows); setParties(partyRows); setConflicts(conflictRows);
       if (!branchRows.some(b => b.id === selectedBranchId)) setSelectedBranchId(branchRows[0]?.id ?? '');
       const current = selected ? projectRows.find(p => p.id === selected.id) ?? null : projectRows[0] ?? null;
       setSelected(current);
@@ -161,6 +166,28 @@ export default function App() {
       await api.createDepartment({ legalEntityId: selectedEntityId, branchId: selectedBranchId || null, ...departmentForm });
       setDepartmentForm({ code: '', nameAr: '', nameEn: '' }); setNotice('تم إنشاء الإدارة.'); await refresh();
     } catch (err) { setError(isHttpError(err) ? `رفض الخادم إنشاء الإدارة (${err.status}): ${err.message}` : 'تعذر إنشاء الإدارة لانقطاع الاتصال.'); }
+  }
+
+  async function submitParty(event: FormEvent) {
+    event.preventDefault(); if (!selectedEntityId) return;
+    try {
+      const party = await api.createParty({ legalEntityId: selectedEntityId, code: partyForm.code, nameAr: partyForm.nameAr, nameEn: partyForm.nameEn, partyType: partyForm.partyType, roles: [partyForm.role] });
+      setSelectedParty(party); setPartyContacts([]); setPartyForm({ code: '', nameAr: '', nameEn: '', partyType: 'company', role: 'client' });
+      setNotice('تم إنشاء الطرف.'); await refresh();
+    } catch (err) { setError(isHttpError(err) ? `رفض الخادم إنشاء الطرف (${err.status}): ${err.message}` : 'تعذر إنشاء الطرف لانقطاع الاتصال.'); }
+  }
+  async function chooseParty(party: Party) {
+    setSelectedParty(party);
+    try { setPartyContacts(await api.partyContacts(party.id, party.legalEntityId)); }
+    catch (err) { setError(isHttpError(err) ? `تعذر تحميل جهات الاتصال (${err.status}): ${err.message}` : 'تعذر تحميل جهات الاتصال.'); }
+  }
+  async function submitContact(event: FormEvent) {
+    event.preventDefault(); if (!selectedParty) return;
+    try {
+      await api.createPartyContact(selectedParty.id, { legalEntityId: selectedParty.legalEntityId, ...contactForm, isPrimary: partyContacts.length === 0 });
+      setContactForm({ name: '', jobTitle: '', email: '', phone: '' }); setNotice('تمت إضافة جهة الاتصال.');
+      setPartyContacts(await api.partyContacts(selectedParty.id, selectedParty.legalEntityId));
+    } catch (err) { setError(isHttpError(err) ? `رفض الخادم إضافة جهة الاتصال (${err.status}): ${err.message}` : 'تعذر إضافة جهة الاتصال لانقطاع الاتصال.'); }
   }
 
   return (
@@ -317,6 +344,40 @@ export default function App() {
             </form>
             <div className="mt-4 grid gap-2">{departments.map(department=><div key={department.id} className="flex items-center justify-between rounded-lg border p-3 text-sm">
               <span>{department.nameAr} · {department.code}</span><Badge>{department.status === 'active' ? 'نشط' : 'مؤرشف'}</Badge></div>)}</div>
+          </CardContent></Card>
+        </section>
+        <section className="grid gap-5 lg:grid-cols-2">
+          <Card><CardHeader><CardTitle>الأطراف</CardTitle></CardHeader><CardContent>
+            <form className="grid gap-3" onSubmit={submitParty}>
+              <Input required placeholder="الكود" value={partyForm.code} onChange={e=>setPartyForm({...partyForm,code:e.target.value})} />
+              <Input required placeholder="الاسم بالعربية" value={partyForm.nameAr} onChange={e=>setPartyForm({...partyForm,nameAr:e.target.value})} />
+              <Input required placeholder="Name in English" value={partyForm.nameEn} onChange={e=>setPartyForm({...partyForm,nameEn:e.target.value})} />
+              <div className="grid grid-cols-2 gap-3">
+                <select className="h-10 rounded-md border bg-background px-3" value={partyForm.partyType} onChange={e=>setPartyForm({...partyForm,partyType:e.target.value})}>
+                  <option value="company">شركة</option><option value="person">شخص</option>
+                </select>
+                <select className="h-10 rounded-md border bg-background px-3" value={partyForm.role} onChange={e=>setPartyForm({...partyForm,role:e.target.value})}>
+                  <option value="client">عميل</option><option value="consultant">استشاري</option><option value="contractor">مقاول</option>
+                  <option value="subcontractor">مقاول باطن</option><option value="supplier">مورد</option><option value="partner">شريك</option>
+                  <option value="government">جهة حكومية</option><option value="other">أخرى</option>
+                </select>
+              </div>
+              <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء طرف</Button>
+            </form>
+            <div className="mt-4 grid gap-2">{parties.map(party=><button key={party.id} type="button" onClick={()=>void chooseParty(party)} className="rounded-lg border p-3 text-right text-sm hover:bg-accent">
+              {party.nameAr} · {party.code} <Badge>{party.roles.join(', ')}</Badge></button>)}</div>
+          </CardContent></Card>
+          <Card><CardHeader><CardTitle>جهات اتصال {selectedParty ? selectedParty.nameAr : ''}</CardTitle></CardHeader><CardContent>
+            <form className="grid gap-3" onSubmit={submitContact}>
+              <Input required placeholder="الاسم" value={contactForm.name} onChange={e=>setContactForm({...contactForm,name:e.target.value})} />
+              <Input placeholder="المسمى الوظيفي" value={contactForm.jobTitle} onChange={e=>setContactForm({...contactForm,jobTitle:e.target.value})} />
+              <Input type="email" placeholder="البريد الإلكتروني" value={contactForm.email} onChange={e=>setContactForm({...contactForm,email:e.target.value})} />
+              <Input placeholder="الهاتف" value={contactForm.phone} onChange={e=>setContactForm({...contactForm,phone:e.target.value})} />
+              <Button type="submit" disabled={!selectedParty}><Plus />إضافة جهة اتصال</Button>
+            </form>
+            <div className="mt-4 grid gap-2">{partyContacts.map(contact=><div key={contact.id} className="rounded-lg border p-3 text-sm">
+              {contact.name}{contact.jobTitle ? ` · ${contact.jobTitle}` : ''} {contact.isPrimary && <Badge>أساسية</Badge>}
+              <div className="text-muted-foreground">{contact.email ?? ''} {contact.phone ?? ''}</div></div>)}</div>
           </CardContent></Card>
         </section>
       </main>

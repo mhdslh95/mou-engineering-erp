@@ -65,3 +65,13 @@ GitHub Actions CI runs `npm ci`, shared-contract build, typecheck, tests, and bu
 - Before applying the `sync_conflicts(operation_id)` unique index to a database that may contain legacy duplicates, run:
   `SELECT operation_id, count(*) FROM sync_conflicts GROUP BY operation_id HAVING count(*) > 1;`
   Deliberately resolve/merge duplicates first (keep the open or latest reviewed conflict; preserve the rest in audit notes). Migrations 0002/0003 include a preflight check that fails with an actionable message if duplicates remain.
+
+
+## Parties, contacts, and review fixes
+
+- Parties & Contacts vertical slice: parties scoped by legal entity, company/person type, multiple roles, tax ID, optimistic versions, archive, audit, contacts with a single primary contact maintained transactionally, DTO validation, and Arabic RTL UI.
+- All `legalEntityId` query parameters are UUID-validated before database access; malformed values return HTTP 400 instead of 500.
+- Duplicate codes for legal entities, branches, departments, and parties return HTTP 409 with a clear message.
+- A legal entity with branches, departments, or projects cannot be archived; the API returns HTTP 409 with dependency counts until Mo approves another policy.
+- Migration 0003 finds legacy single-column unique constraints on `offline_operations.idempotency_key` through `pg_constraint` instead of relying only on a fixed constraint name.
+- Legacy offline rows with `legal_entity_id IS NULL` are not protected by the composite unique index because PostgreSQL treats NULLs as distinct; backfill or clean them before relying on uniqueness for those rows.

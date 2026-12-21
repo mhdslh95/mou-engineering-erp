@@ -26,6 +26,13 @@ export class OrganizationRepository {
       WHERE id=$1 AND version=$7 RETURNING *`,[id,input.nameAr??null,input.nameEn??null,input.countryCode??null,input.baseCurrency??null,input.status??null,input.expectedVersion]);
     return rows[0]?mapLegalEntity(rows[0]):null;
   }
+  async legalEntityDependencyCounts(id:string,client?:Queryable) {
+    const {rows}=await this.q(client).query<Row>(`SELECT
+      (SELECT count(*) FROM branches WHERE legal_entity_id=$1) AS branches,
+      (SELECT count(*) FROM departments WHERE legal_entity_id=$1) AS departments,
+      (SELECT count(*) FROM projects WHERE legal_entity_id=$1) AS projects`,[id]);
+    return { branches:Number(rows[0].branches), departments:Number(rows[0].departments), projects:Number(rows[0].projects) };
+  }
   async listBranches(legalEntityId:string) { const {rows}=await this.db.query<Row>('SELECT * FROM branches WHERE legal_entity_id=$1 ORDER BY code',[legalEntityId]); return rows.map(mapBranch); }
   async getBranch(id:string,legalEntityId:string,client?:Queryable) { const {rows}=await this.q(client).query<Row>('SELECT * FROM branches WHERE id=$1 AND legal_entity_id=$2',[id,legalEntityId]); return rows[0]?mapBranch(rows[0]):null; }
   async createBranch(input:CreateBranchInput,client?:Queryable) {

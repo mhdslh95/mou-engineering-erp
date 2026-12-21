@@ -1,6 +1,24 @@
 -- Idempotency is scoped to a legal entity, not global across entities.
-ALTER TABLE offline_operations
-  DROP CONSTRAINT IF EXISTS offline_operations_idempotency_key_key;
+-- Legacy rows with legal_entity_id IS NULL are NOT protected by the composite
+-- unique index: PostgreSQL treats NULLs as distinct, so duplicate keys can
+-- coexist among NULL-scope rows until they are backfilled or cleaned.
+DO $$
+DECLARE constraint_name text;
+BEGIN
+  FOR constraint_name IN
+    SELECT con.conname
+    FROM pg_constraint con
+    JOIN pg_class rel ON rel.oid = con.conrelid
+    JOIN pg_attribute att ON att.attrelid = rel.oid AND att.attnum = ANY(con.conkey)
+    WHERE rel.relname = 'offline_operations'
+      AND con.contype = 'u'
+      AND array_length(con.conkey, 1) = 1
+      AND att.attname = 'idempotency_key'
+  LOOP
+    EXECUTE format('ALTER TABLE offline_operations DROP CONSTRAINT %I', constraint_name);
+  END LOOP;
+END $$;
+ALTER TABLE offline_operations DROP CONSTRAINT IF EXISTS offline_operations_idempotency_key_key;
 CREATE UNIQUE INDEX IF NOT EXISTS offline_operations_entity_idempotency_unique_idx
   ON offline_operations(legal_entity_id, idempotency_key);
 
