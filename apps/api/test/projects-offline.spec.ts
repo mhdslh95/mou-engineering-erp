@@ -24,13 +24,15 @@ import { AuditSearchRepository } from '../src/audit-search/audit-search.reposito
 import { EmployeesRepository } from '../src/employees/employees.repository';
 import { RolesRepository } from '../src/roles/roles.repository';
 import { UserProfilesRepository } from '../src/user-profiles/user-profiles.repository';
+import { CostCentersRepository } from '../src/cost-centers/cost-centers.repository';
+import { CostCentersService } from '../src/cost-centers/cost-centers.service';
 import { UserProfilesService } from '../src/user-profiles/user-profiles.service';
 import { RolesService } from '../src/roles/roles.service';
 import { EmployeesService } from '../src/employees/employees.service';
 import { AuditSearchService } from '../src/audit-search/audit-search.service';
 import { WorkflowService } from '../src/workflow/workflow.service';
 import { seedDemo } from '../src/database/seed-demo';
-import { ActorHeadersGuard, WriteAccessGuard } from '../src/common/actor';
+import { ActorHeadersGuard, PermissionGuard } from '../src/common/actor';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { SyncOfflineOperationsDto } from '../src/offline/offline.dto';
@@ -53,14 +55,14 @@ async function setup() {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await admin.end();
     pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
     }
   } else {
     const mem = newDb();
     const { Pool } = mem.adapters.createPg();
     pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql']) {
       const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
       // pg-mem cannot parse PL/pgSQL triggers and mishandles the partial primary-contact index; real PostgreSQL runs
       // the complete migration. Trigger definitions are asserted separately.
@@ -116,7 +118,8 @@ async function setup() {
   const employees = new EmployeesService(new EmployeesRepository(db), db);
   const roles = new RolesService(new RolesRepository(db), db);
   const userProfiles = new UserProfilesService(new UserProfilesRepository(db), db);
-  return { db, pool, projects, offline, organization, parties, reference, catalog, documents, workflow, auditSearch, employees, roles, userProfiles };
+  const costCenters = new CostCentersService(new CostCentersRepository(db), db);
+  return { db, pool, projects, offline, organization, parties, reference, catalog, documents, workflow, auditSearch, employees, roles, userProfiles, costCenters };
 }
 
 describe('Projects & Sites vertical with Offline foundation', () => {
@@ -171,10 +174,20 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     expect((await projects.getProject(project.id, entityId)).managerName).toBe('Offline Manager');
   });
 
-  it('blocks viewer writes at the server guard', () => {
-    const guard = new WriteAccessGuard();
-    const ctx = { switchToHttp: () => ({ getRequest: () => ({ header: (n: string) => n === 'x-actor-role' ? 'viewer' : 'v1' }) }) } as never;
-    expect(() => guard.canActivate(ctx)).toThrow('Viewer role cannot modify');
+  it('enforces PermissionGuard from user profile assignments, not role headers', async () => {
+    const { roles, userProfiles, db } = await setup();
+    const role = await roles.create({ legalEntityId: entityId, code: 'READER', nameAr: 'قارئ', nameEn: 'Reader', permissions: ['projects.read'] }, actor);
+    await userProfiles.create({ legalEntityId: entityId, actorId: 'reader-1', displayNameAr: 'قارئ', displayNameEn: 'Reader' }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: role.id, actorId: 'reader-1' }, actor);
+    const makeGuard = (permission: string) => new PermissionGuard(
+      { getAllAndOverride: () => permission } as never, db as never);
+    const ctx = { getHandler: () => null, getClass: () => null,
+      switchToHttp: () => ({ getRequest: () => ({
+        header: (n: string) => n === 'x-actor-id' ? 'reader-1' : 'admin',
+        query: { legalEntityId: entityId }, body: {}, params: {},
+      }) }) } as never;
+    await expect(makeGuard('projects.read').canActivate(ctx)).resolves.toBe(true);
+    await expect(makeGuard('projects.write').canActivate(ctx)).rejects.toThrow('Permission denied');
   });
 
   it('validates offline DTO type and batch size', async () => {
@@ -302,7 +315,7 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     process.env.NODE_ENV = 'production';
     try {
       const guard = new ActorHeadersGuard();
-      const ctx = { switchToHttp: () => ({ getRequest: () => ({ header: (n: string) => n === 'x-actor-role' ? 'admin' : undefined }) }) } as never;
+      const ctx = { switchToHttp: () => ({ getRequest: () => ({ header: (n: string) => n === 'x-actor-id' ? 'admin' : undefined }) }) } as never;
       expect(() => guard.canActivate(ctx)).toThrow('disabled outside development');
     } finally {
       if (previous === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previous;
@@ -641,5 +654,23 @@ describe('Projects & Sites vertical with Offline foundation', () => {
       legalEntityId: entityId, actorId: 'user-9', displayNameAr: 'مكرر', displayNameEn: 'Duplicate',
     }, actor)).rejects.toMatchObject({ status: 409 });
     expect((await userProfiles.archive(profile.id, entityId, 1, actor)).status).toBe('archived');
+  });
+
+  it('blocks archiving a role with active assignments and runs cost centers', async () => {
+    const { roles, costCenters, projects } = await setup();
+    const role = await roles.create({ legalEntityId: entityId, code: 'USED', nameAr: 'مستخدم', nameEn: 'Used', permissions: ['tasks.read'] }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: role.id, actorId: 'user-1' }, actor);
+    await expect(roles.archive(role.id, entityId, 1, actor)).rejects.toMatchObject({
+      status: 409, response: { activeAssignments: 1 },
+    });
+    const project = await projects.createProject({ code: 'CC-P', nameAr: 'مشروع', nameEn: 'Project', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const center = await costCenters.create({
+      legalEntityId: entityId, projectId: project.id, code: 'CC-100',
+      nameAr: 'مركز تكلفة', nameEn: 'Cost Center',
+    }, actor);
+    await expect(costCenters.create({
+      legalEntityId: entityId, code: 'CC-100', nameAr: 'مكرر', nameEn: 'Duplicate',
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    expect((await costCenters.archive(center.id, entityId, 1, actor)).status).toBe('archived');
   });
 });

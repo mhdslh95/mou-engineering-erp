@@ -3,41 +3,40 @@ import { ApiHeader, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { ProjectsService } from './projects.service';
 import { ArchiveProjectDto, CreateProjectDto, CreateSiteDto, UpdateProjectDto, UpdateSiteDto } from './projects.dto';
 import { legalEntityId } from '../common/legal-entity-id';
-import { CurrentActor, WriteAccessGuard, type Actor } from '../common/actor';
+import {CurrentActor, type Actor, RequirePermission } from '../common/actor';
 
 @ApiTags('projects')
 @ApiHeader({ name: 'x-actor-id', required: false })
-@ApiHeader({ name: 'x-actor-role', required: false, description: 'admin | project_manager | viewer (temporary local actor until identity module)' })
 @Controller()
 export class ProjectsController {
   constructor(private readonly service: ProjectsService) {}
-  @Get('projects') @ApiQuery({ name: 'legalEntityId', required: true })
+  @RequirePermission('projects.read') @Get('projects') @ApiQuery({ name: 'legalEntityId', required: true })
   projects(@Query('legalEntityId') entity?: string, @Query('search') search?: string, @Query('status') status?: string) {
     return this.service.listProjects(legalEntityId(entity), search, status);
   }
-  @Get('projects/:id') @ApiQuery({ name: 'legalEntityId', required: true })
+  @RequirePermission('projects.read') @Get('projects/:id') @ApiQuery({ name: 'legalEntityId', required: true })
   project(@Param('id', ParseUUIDPipe) id: string, @Query('legalEntityId') entity?: string) {
     return this.service.getProject(id, legalEntityId(entity));
   }
-  @Post('projects') @UseGuards(WriteAccessGuard)
+  @RequirePermission('projects.write') @Post('projects')
   createProject(@Body() dto: CreateProjectDto, @CurrentActor() actor: Actor) { return this.service.createProject(dto, actor); }
-  @Patch('projects/:id') @UseGuards(WriteAccessGuard)
+  @RequirePermission('projects.write') @Patch('projects/:id')
   updateProject(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateProjectDto, @CurrentActor() actor: Actor) {
     return this.service.updateProject(id, dto, actor);
   }
-  @Post('projects/:id/archive') @UseGuards(WriteAccessGuard)
+  @RequirePermission('projects.write') @Post('projects/:id/archive')
   archiveProject(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ArchiveProjectDto, @CurrentActor() actor: Actor) {
     return this.service.archiveProject(id, dto.legalEntityId, dto.expectedVersion, actor);
   }
-  @Get('projects/:id/sites') @ApiQuery({ name: 'legalEntityId', required: true })
+  @RequirePermission('projects.read') @Get('projects/:id/sites') @ApiQuery({ name: 'legalEntityId', required: true })
   sites(@Param('id', ParseUUIDPipe) id: string, @Query('legalEntityId') entity?: string) {
     return this.service.listSites(id, legalEntityId(entity));
   }
-  @Post('projects/:id/sites') @UseGuards(WriteAccessGuard)
+  @RequirePermission('projects.write') @Post('projects/:id/sites')
   createSite(@Param('id', ParseUUIDPipe) id: string, @Body() dto: CreateSiteDto, @CurrentActor() actor: Actor) {
     return this.service.createSite({ ...dto, projectId: id }, actor);
   }
-  @Patch('sites/:id') @UseGuards(WriteAccessGuard)
+  @RequirePermission('projects.write') @Patch('sites/:id')
   updateSite(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateSiteDto, @CurrentActor() actor: Actor) {
     return this.service.updateSite(id, dto, actor);
   }

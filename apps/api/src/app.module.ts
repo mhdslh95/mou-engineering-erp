@@ -1,9 +1,10 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
-import { ActorHeadersGuard } from './common/actor';
+import { ActorHeadersGuard, PermissionGuard } from './common/actor';
 import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './health/health.module';
 import { OfflineModule } from './offline/offline.module';
+import { CostCentersModule } from './cost-centers/cost-centers.module';
 import { UserProfilesModule } from './user-profiles/user-profiles.module';
 import { RolesModule } from './roles/roles.module';
 import { EmployeesModule } from './employees/employees.module';
@@ -17,7 +18,7 @@ import { OrganizationModule } from './organization/organization.module';
 import { ProjectsModule } from './projects/projects.module';
 
 @Module({
-  imports: [DatabaseModule, HealthModule, OrganizationModule, PartiesModule, ReferenceModule, CatalogModule, DocumentsModule, WorkflowModule, AuditSearchModule, EmployeesModule, RolesModule, UserProfilesModule, ProjectsModule, OfflineModule],
-  providers: [{ provide: APP_GUARD, useClass: ActorHeadersGuard }],
+  imports: [DatabaseModule, HealthModule, OrganizationModule, PartiesModule, ReferenceModule, CatalogModule, DocumentsModule, WorkflowModule, AuditSearchModule, EmployeesModule, RolesModule, UserProfilesModule, CostCentersModule, ProjectsModule, OfflineModule],
+  providers: [{ provide: APP_GUARD, useClass: ActorHeadersGuard }, { provide: APP_GUARD, useClass: PermissionGuard }],
 })
 export class AppModule {}

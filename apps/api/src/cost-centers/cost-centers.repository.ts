@@ -1,0 +1,18 @@
+import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'crypto';
+import type { CostCenter, CreateCostCenterInput, UpdateCostCenterInput } from '@mou/contracts';
+import { DatabaseService, Queryable } from '../database/database.service';
+import { containsPattern } from '../common/search';
+import type { Actor } from '../common/actor';
+type Row=Record<string,unknown>;const iso=(v:unknown)=>v instanceof Date?v.toISOString():String(v);
+@Injectable() export class CostCentersRepository{
+ constructor(private readonly db:DatabaseService){}
+ private q(c?:Queryable){return c??this.db;}
+ private map(r:Row):CostCenter{return{id:String(r.id),legalEntityId:String(r.legal_entity_id),projectId:r.project_id?String(r.project_id):null,departmentId:r.department_id?String(r.department_id):null,code:String(r.code),nameAr:String(r.name_ar),nameEn:String(r.name_en),status:r.status as CostCenter['status'],version:Number(r.version),createdAt:iso(r.created_at),updatedAt:iso(r.updated_at)};}
+ async validateScope(input:{legalEntityId:string;projectId?:string|null;departmentId?:string|null},c?:Queryable){const{rows}=await this.q(c).query<Row>(`SELECT EXISTS(SELECT 1 FROM legal_entities WHERE id=$1) entity_ok,($2::uuid IS NULL OR EXISTS(SELECT 1 FROM projects WHERE id=$2 AND legal_entity_id=$1)) project_ok,($3::uuid IS NULL OR EXISTS(SELECT 1 FROM departments WHERE id=$3 AND legal_entity_id=$1)) department_ok`,[input.legalEntityId,input.projectId??null,input.departmentId??null]);return Boolean(rows[0].entity_ok&&rows[0].project_ok&&rows[0].department_ok);}
+ async list(entity:string,search=''){const{rows}=await this.db.query<Row>(`SELECT * FROM cost_centers WHERE legal_entity_id=$1 AND ($2='' OR code ILIKE $3 ESCAPE '!' OR name_ar ILIKE $3 ESCAPE '!' OR name_en ILIKE $3 ESCAPE '!') ORDER BY code`,[entity,search,containsPattern(search)]);return rows.map(r=>this.map(r));}
+ async get(id:string,entity:string,c?:Queryable){const{rows}=await this.q(c).query<Row>('SELECT * FROM cost_centers WHERE id=$1 AND legal_entity_id=$2',[id,entity]);return rows[0]?this.map(rows[0]):null;}
+ async create(input:CreateCostCenterInput,actor:Actor,c?:Queryable){if(!await this.validateScope(input,c))return null;const{rows}=await this.q(c).query<Row>(`INSERT INTO cost_centers(id,legal_entity_id,project_id,department_id,code,name_ar,name_en,status,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) RETURNING *`,[input.id??randomUUID(),input.legalEntityId,input.projectId??null,input.departmentId??null,input.code,input.nameAr,input.nameEn,input.status??'active',actor.id]);return this.map(rows[0]);}
+ async update(id:string,input:UpdateCostCenterInput,actor:Actor,c?:Queryable){if(!await this.validateScope(input,c))return 'invalid-scope' as const;const{rows}=await this.q(c).query<Row>(`UPDATE cost_centers SET project_id=$2,department_id=$3,code=COALESCE($4,code),name_ar=COALESCE($5,name_ar),name_en=COALESCE($6,name_en),status=COALESCE($7,status),version=version+1,updated_by=$8,updated_at=now() WHERE id=$1 AND legal_entity_id=$9 AND version=$10 RETURNING *`,[id,input.projectId??null,input.departmentId??null,input.code??null,input.nameAr??null,input.nameEn??null,input.status??null,actor.id,input.legalEntityId,input.expectedVersion]);return rows[0]?this.map(rows[0]):null;}
+ async audit(actor:Actor,entity:string,action:string,id:string,before:unknown,after:unknown,c?:Queryable){await this.q(c).query(`INSERT INTO audit_events(id,legal_entity_id,actor_id,actor_role,action,entity_type,entity_id,before_snapshot,after_snapshot) VALUES($1,$2,$3,$4,$5,'cost_center',$6,$7,$8)`,[randomUUID(),entity,actor.id,actor.role,action,id,before?JSON.stringify(before):null,JSON.stringify(after)]);}
+}
