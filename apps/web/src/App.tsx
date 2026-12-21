@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Building2, CloudOff, FolderKanban, MapPin, Moon, Plus, RefreshCw, Search, Sun, Wifi, type LucideIcon } from 'lucide-react';
-import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditEvent, SearchResult, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
+import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditEvent, SearchResult, Employee, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
 import { api, isHttpError } from './lib/api';
 import { enqueue, loadQueue, removeOperations } from './lib/offline-queue';
 import { Button } from './components/ui/button';
@@ -27,6 +27,7 @@ export default function App() {
   const [exchangeRates, setExchangeRates] = useState<ExchangeRate[]>([]);
   const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([]);
   const [tasks, setTasks] = useState<WorkflowTask[]>([]);
+  const [employees, setEmployees] = useState<Employee[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -45,6 +46,7 @@ export default function App() {
   const [selectedEntityId, setSelectedEntityId] = useState('');
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const [projectForm, setProjectForm] = useState<{ code: string; nameAr: string; nameEn: string; currency: string; managerName: string; status: ProjectStatus }>({ code: '', nameAr: '', nameEn: '', currency: 'EGP', managerName: '', status: 'planned' });
+  const [employeeForm, setEmployeeForm] = useState({ code: '', nameAr: '', nameEn: '', jobTitle: '', email: '' });
   const [taskForm, setTaskForm] = useState({ titleAr: '', titleEn: '', assigneeId: 'local-admin', priority: 'normal' });
   const [documentForm, setDocumentForm] = useState({ documentType: 'contract', titleAr: '', titleEn: '', referenceCode: '' });
   const [versionForm, setVersionForm] = useState({ fileName: '', mimeType: 'application/pdf', sizeBytes: '', sha256: '' });
@@ -65,10 +67,10 @@ export default function App() {
       const entityId = entityRows.some(e => e.id === selectedEntityId) ? selectedEntityId : entityRows[0]?.id ?? '';
       if (entityId !== selectedEntityId) setSelectedEntityId(entityId);
       if (!entityId) { setProjects([]); setBranches([]); setDepartments([]); setParties([]); setSelectedParty(null); setPartyContacts([]); setConflicts([]); setSelected(null); setSites([]); return; }
-      const [projectRows, branchRows, departmentRows, partyRows, conflictRows, countryRows, currencyRows, unitRows, rateRows, catalogRows, documentRows, taskRows, notificationRows, auditRows] = await Promise.all([
-        api.projects(entityId, search), api.branches(entityId), api.departments(entityId), api.parties(entityId), api.conflicts(entityId), api.countries(), api.currencies(), api.units(), api.exchangeRates(entityId), api.catalogItems(entityId), api.documents(entityId), api.tasks(entityId), api.notifications(entityId), api.auditEvents(entityId),
+      const [projectRows, branchRows, departmentRows, partyRows, conflictRows, countryRows, currencyRows, unitRows, rateRows, catalogRows, documentRows, taskRows, notificationRows, auditPage, employeeRows] = await Promise.all([
+        api.projects(entityId, search), api.branches(entityId), api.departments(entityId), api.parties(entityId), api.conflicts(entityId), api.countries(), api.currencies(), api.units(), api.exchangeRates(entityId), api.catalogItems(entityId), api.documents(entityId), api.tasks(entityId), api.notifications(entityId), api.auditEvents(entityId), api.employees(entityId),
       ]);
-      setProjects(projectRows); setBranches(branchRows); setDepartments(departmentRows); setParties(partyRows); setConflicts(conflictRows); setCountries(countryRows); setCurrencies(currencyRows); setUnits(unitRows); setExchangeRates(rateRows); setCatalogItems(catalogRows); setDocuments(documentRows); setTasks(taskRows); setNotifications(notificationRows); setAuditEvents(auditRows);
+      setProjects(projectRows); setBranches(branchRows); setDepartments(departmentRows); setParties(partyRows); setConflicts(conflictRows); setCountries(countryRows); setCurrencies(currencyRows); setUnits(unitRows); setExchangeRates(rateRows); setCatalogItems(catalogRows); setDocuments(documentRows); setTasks(taskRows); setNotifications(notificationRows); setAuditEvents(auditPage.items); setEmployees(employeeRows);
       if (!branchRows.some(b => b.id === selectedBranchId)) setSelectedBranchId(branchRows[0]?.id ?? '');
       const current = selected ? projectRows.find(p => p.id === selected.id) ?? null : projectRows[0] ?? null;
       setSelected(current);
@@ -228,6 +230,13 @@ export default function App() {
     } catch (err) { setError(isHttpError(err) ? `رفض الخادم بند الكتالوج (${err.status}): ${err.message}` : 'تعذر إنشاء بند الكتالوج لانقطاع الاتصال.'); }
   }
 
+  async function submitEmployee(event: FormEvent) {
+    event.preventDefault(); if (!selectedEntityId) return;
+    try {
+      await api.createEmployee({ legalEntityId: selectedEntityId, ...employeeForm, email: employeeForm.email || null, jobTitle: employeeForm.jobTitle || null });
+      setEmployeeForm({ code: '', nameAr: '', nameEn: '', jobTitle: '', email: '' }); setNotice('تم إنشاء الموظف.'); await refresh();
+    } catch (err) { setError(isHttpError(err) ? `رفض الخادم الموظف (${err.status}): ${err.message}` : 'تعذر إنشاء الموظف.'); }
+  }
   async function submitSearch(event: FormEvent) {
     event.preventDefault(); if (!selectedEntityId) return;
     try { setSearchResults(await api.search(selectedEntityId, searchQuery)); }
@@ -574,6 +583,18 @@ export default function App() {
               {event.action} · {event.entityType} · {event.actorId}</div>)}</div>
           </CardContent></Card>
         </section>
+        <Card><CardHeader><CardTitle>الموظفون</CardTitle></CardHeader><CardContent>
+          <form className="grid gap-3 md:grid-cols-2" onSubmit={submitEmployee}>
+            <Input required placeholder="الكود" value={employeeForm.code} onChange={e=>setEmployeeForm({...employeeForm,code:e.target.value})} />
+            <Input required placeholder="الاسم بالعربية" value={employeeForm.nameAr} onChange={e=>setEmployeeForm({...employeeForm,nameAr:e.target.value})} />
+            <Input required placeholder="Name in English" value={employeeForm.nameEn} onChange={e=>setEmployeeForm({...employeeForm,nameEn:e.target.value})} />
+            <Input placeholder="المسمى الوظيفي" value={employeeForm.jobTitle} onChange={e=>setEmployeeForm({...employeeForm,jobTitle:e.target.value})} />
+            <Input type="email" placeholder="البريد الإلكتروني" value={employeeForm.email} onChange={e=>setEmployeeForm({...employeeForm,email:e.target.value})} />
+            <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء موظف</Button>
+          </form>
+          <div className="mt-4 grid gap-2">{employees.map(employee=><div key={employee.id} className="rounded-lg border p-3 text-sm">
+            {employee.code} · {employee.nameAr} {employee.jobTitle && <Badge>{employee.jobTitle}</Badge>}</div>)}</div>
+        </CardContent></Card>
       </main>
     </div>
   );

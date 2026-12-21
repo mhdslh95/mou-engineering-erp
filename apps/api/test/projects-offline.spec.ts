@@ -21,6 +21,8 @@ import { DocumentsRepository } from '../src/documents/documents.repository';
 import { DocumentsService } from '../src/documents/documents.service';
 import { WorkflowRepository } from '../src/workflow/workflow.repository';
 import { AuditSearchRepository } from '../src/audit-search/audit-search.repository';
+import { EmployeesRepository } from '../src/employees/employees.repository';
+import { EmployeesService } from '../src/employees/employees.service';
 import { AuditSearchService } from '../src/audit-search/audit-search.service';
 import { WorkflowService } from '../src/workflow/workflow.service';
 import { seedDemo } from '../src/database/seed-demo';
@@ -47,14 +49,14 @@ async function setup() {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await admin.end();
     pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
     }
   } else {
     const mem = newDb();
     const { Pool } = mem.adapters.createPg();
     pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql']) {
       const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
       // pg-mem cannot parse PL/pgSQL triggers and mishandles the partial primary-contact index; real PostgreSQL runs
       // the complete migration. Trigger definitions are asserted separately.
@@ -63,17 +65,24 @@ async function setup() {
   }
   await pool.query(`INSERT INTO legal_entities(id,code,name_ar,name_en,country_code,base_currency)
     VALUES($1,'DEMO','شركة','Demo','EG','EGP'),($2,'OTHER','أخرى','Other','EG','EGP')`, [entityId, otherEntityId]);
+  const translate = (text: string, params: unknown[]) => process.env.TEST_DATABASE_URL ? { text, params } : {
+    // pg-mem cannot parse ILIKE ... ESCAPE; real PostgreSQL receives the original query.
+    text: text.replace(/ ESCAPE '!'/g, ''),
+    params: params.map((param) => typeof param === 'string' ? param.replace(/!!/g, '\u0000').replace(/!%/g, '\\%').replace(/!_/g, '\\_').replace(/\u0000/g, '!') : param),
+  };
   const db = {
     configured: true,
     query: async (text: string, params: unknown[] = []) => {
-      const r = await pool.query(text, params as never[]);
+      const translated = translate(text, params);
+      const r = await pool.query(translated.text, translated.params as never[]);
       return { rows: r.rows, rowCount: r.rowCount ?? 0 };
     },
     transaction: async <T>(work: (client: Queryable) => Promise<T>) => {
       const client = await pool.connect();
       const queryable: Queryable = {
         query: async (text: string, params: unknown[] = []) => {
-          const r = await client.query(text, params as never[]);
+          const translated = translate(text, params);
+          const r = await client.query(translated.text, translated.params as never[]);
           return { rows: r.rows, rowCount: r.rowCount ?? 0 };
         },
       };
@@ -100,7 +109,8 @@ async function setup() {
   const documents = new DocumentsService(new DocumentsRepository(db), db);
   const workflow = new WorkflowService(new WorkflowRepository(db), db);
   const auditSearch = new AuditSearchService(new AuditSearchRepository(db));
-  return { db, pool, projects, offline, organization, parties, reference, catalog, documents, workflow, auditSearch };
+  const employees = new EmployeesService(new EmployeesRepository(db), db);
+  return { db, pool, projects, offline, organization, parties, reference, catalog, documents, workflow, auditSearch, employees };
 }
 
 describe('Projects & Sites vertical with Offline foundation', () => {
@@ -556,8 +566,27 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     await expect(workflow.markNotificationRead(notes[0].id, entityId, actor)).rejects.toMatchObject({ status: 404 });
     await workflow.createComment(reassigned.id, entityId, 'تعليق موثق', actor);
     const audit = await auditSearch.audit(entityId, { entityType: 'task_comment' });
-    expect(audit.some((event) => event.action === 'task_comment.created')).toBe(true);
+    expect(audit.items.some((event) => event.action === 'task_comment.created')).toBe(true);
     expect((await auditSearch.search(entityId, 'SRCH')).some((result) => result.type === 'project')).toBe(true);
     expect(await auditSearch.search(otherEntityId, 'SRCH')).toHaveLength(0);
+  });
+
+  it('paginates audit by date, escapes search wildcards, includes sites, and runs employees', async () => {
+    const { auditSearch, employees, projects } = await setup();
+    const project = await projects.createProject({ code: 'EMP-P', nameAr: 'مشروع', nameEn: 'Project', legalEntityId: entityId, currency: 'EGP' }, actor);
+    await projects.createSite({ projectId: project.id, legalEntityId: entityId, code: 'SITE-X', nameAr: 'موقع', nameEn: 'Site' }, actor);
+    expect((await auditSearch.search(entityId, 'SITE-X')).some((result) => result.type === 'site')).toBe(true);
+    expect(await auditSearch.search(entityId, '%%')).toHaveLength(0);
+    const employee = await employees.create({
+      legalEntityId: entityId, code: 'EMP-001', nameAr: 'موظف', nameEn: 'Employee', jobTitle: 'Engineer', email: 'employee@example.com',
+    }, actor);
+    await expect(employees.create({ legalEntityId: entityId, code: 'EMP-001', nameAr: 'آخر', nameEn: 'Other' }, actor))
+      .rejects.toMatchObject({ status: 409 });
+    expect((await auditSearch.search(entityId, 'EMP-001')).some((result) => result.type === 'employee')).toBe(true);
+    expect((await employees.archive(employee.id, entityId, 1, actor)).status).toBe('archived');
+    const page = await auditSearch.audit(entityId, { from: '2000-01-01', to: '2100-01-01', limit: 2, offset: 0 });
+    expect(page.items).toHaveLength(2);
+    expect(page.total).toBeGreaterThan(2);
+    expect(page.limit).toBe(2);
   });
 });

@@ -4,6 +4,7 @@ import { ActorHeadersGuard } from './common/actor';
 import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './health/health.module';
 import { OfflineModule } from './offline/offline.module';
+import { EmployeesModule } from './employees/employees.module';
 import { AuditSearchModule } from './audit-search/audit-search.module';
 import { WorkflowModule } from './workflow/workflow.module';
 import { DocumentsModule } from './documents/documents.module';
@@ -14,7 +15,7 @@ import { OrganizationModule } from './organization/organization.module';
 import { ProjectsModule } from './projects/projects.module';
 
 @Module({
-  imports: [DatabaseModule, HealthModule, OrganizationModule, PartiesModule, ReferenceModule, CatalogModule, DocumentsModule, WorkflowModule, AuditSearchModule, ProjectsModule, OfflineModule],
+  imports: [DatabaseModule, HealthModule, OrganizationModule, PartiesModule, ReferenceModule, CatalogModule, DocumentsModule, WorkflowModule, AuditSearchModule, EmployeesModule, ProjectsModule, OfflineModule],
   providers: [{ provide: APP_GUARD, useClass: ActorHeadersGuard }],
 })
 export class AppModule {}
