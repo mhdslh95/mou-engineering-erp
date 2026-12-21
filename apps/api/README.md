@@ -1,3 +1,3 @@
-# API Application
+# API
 
-Reserved for the future NestJS modular-monolith backend. No Phase 1 implementation is authorized until the Phase 0 report is approved.
+NestJS modular-monolith API for MOu Engineering ERP. First module: projects, sites, audit, and offline sync. See `docs/phase-1/README.md`.

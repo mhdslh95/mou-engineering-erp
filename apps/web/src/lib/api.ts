@@ -1,0 +1,60 @@
+import type { Branch, LegalEntity, OfflineOperationInput, OfflineOperationResult, Project, Site, SyncConflict } from '@mou/contracts';
+
+const baseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3000/api/v1';
+
+export class HttpError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+    this.name = 'HttpError';
+  }
+}
+
+export function isHttpError(error: unknown): error is HttpError {
+  return error instanceof HttpError;
+}
+
+function errorMessage(status: number, body: string): string {
+  if (!body) return `HTTP ${status}`;
+  try {
+    const parsed = JSON.parse(body) as { message?: string | string[]; error?: string };
+    if (Array.isArray(parsed.message)) return parsed.message.join('؛ ');
+    return parsed.message ?? parsed.error ?? body;
+  } catch {
+    return body;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  // A rejected fetch means no HTTP response was received (network/offline).
+  // HTTP responses, including 400/409/500, become HttpError below.
+  const response = await fetch(`${baseUrl}${path}`, {
+    ...init,
+    headers: {
+      'Content-Type': 'application/json',
+      'x-actor-id': 'local-manager',
+      'x-actor-role': 'project_manager',
+      ...(init?.headers ?? {}),
+    },
+  });
+  if (!response.ok) {
+    throw new HttpError(response.status, errorMessage(response.status, await response.text()));
+  }
+  return response.json() as Promise<T>;
+}
+
+export const api = {
+  legalEntities: () => request<LegalEntity[]>('/legal-entities'),
+  branches: () => request<Branch[]>('/branches'),
+  projects: (search = '') => request<Project[]>(`/projects${search ? `?search=${encodeURIComponent(search)}` : ''}`),
+  createProject: (body: unknown) => request<Project>('/projects', { method: 'POST', body: JSON.stringify(body) }),
+  archiveProject: (id: string, expectedVersion: number) =>
+    request<Project>(`/projects/${id}/archive`, { method: 'POST', body: JSON.stringify({ expectedVersion }) }),
+  sites: (projectId: string) => request<Site[]>(`/projects/${projectId}/sites`),
+  createSite: (projectId: string, body: unknown) =>
+    request<Site>(`/projects/${projectId}/sites`, { method: 'POST', body: JSON.stringify(body) }),
+  sync: (operations: OfflineOperationInput[]) =>
+    request<OfflineOperationResult[]>('/offline/operations', { method: 'POST', body: JSON.stringify({ operations }) }),
+  conflicts: () => request<SyncConflict[]>('/offline/conflicts'),
+  resolveConflict: (id: string, resolution: 'keep_server' | 'apply_client') =>
+    request<SyncConflict>(`/offline/conflicts/${id}/resolve`, { method: 'POST', body: JSON.stringify({ resolution }) }),
+};

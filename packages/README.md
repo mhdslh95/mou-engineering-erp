@@ -1,3 +1,3 @@
-# Shared Packages
+# Packages
 
-Reserved for shared contracts, types, UI components, configuration, and utilities approved in later phases.
+`packages/contracts` contains shared TypeScript contracts for projects, sites, offline operations, and sync conflicts.

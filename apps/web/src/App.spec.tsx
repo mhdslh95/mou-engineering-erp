@@ -1,0 +1,14 @@
+import { render, screen } from '@testing-library/react';
+import App from './App';
+vi.mock('./lib/api', () => ({ api: {
+  projects: vi.fn().mockResolvedValue([{ id: 'p1', code: 'PRJ-1', nameAr: 'مشروع اختبار', nameEn: 'Test', legalEntityId: 'e1', branchId: null, status: 'active', currency: 'EGP', startDate: null, plannedEndDate: null, managerName: 'Manager', version: 1, createdAt: '', updatedAt: '' }]),
+  legalEntities: vi.fn().mockResolvedValue([]), branches: vi.fn().mockResolvedValue([]),
+  conflicts: vi.fn().mockResolvedValue([]), sites: vi.fn().mockResolvedValue([]),
+} }));
+describe('App', () => {
+  it('renders the projects vertical in Arabic RTL UI', async () => {
+    render(<App />);
+    expect(await screen.findByText('مشروع اختبار')).toBeInTheDocument();
+    expect(screen.getByText('مزامنة Offline')).toBeInTheDocument();
+  });
+});
