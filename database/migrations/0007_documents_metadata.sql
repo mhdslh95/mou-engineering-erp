@@ -29,8 +29,8 @@ CREATE TABLE IF NOT EXISTS document_versions (
   status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','archived')),
   created_by text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (document_id, version_number),
-  UNIQUE (document_id, sha256)
+  CONSTRAINT document_versions_version_number_unique UNIQUE (document_id, version_number),
+  CONSTRAINT document_versions_sha256_unique UNIQUE (document_id, sha256)
 );
 CREATE INDEX IF NOT EXISTS documents_scope_idx ON documents(legal_entity_id,status,document_type,created_at DESC);
 CREATE INDEX IF NOT EXISTS documents_project_idx ON documents(project_id,status);

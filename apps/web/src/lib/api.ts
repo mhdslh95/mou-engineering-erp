@@ -1,4 +1,4 @@
-import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, OfflineOperationInput, OfflineOperationResult, Project, Site, SyncConflict } from '@mou/contracts';
+import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, OfflineOperationInput, OfflineOperationResult, Project, Site, SyncConflict } from '@mou/contracts';
 
 const baseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3000/api/v1';
 
@@ -46,6 +46,10 @@ export const api = {
   legalEntities: () => request<LegalEntity[]>('/legal-entities'),
   createLegalEntity: (body: unknown) => request<LegalEntity>('/legal-entities', { method: 'POST', body: JSON.stringify(body) }),
   createBranch: (body: unknown) => request<Branch>('/branches', { method: 'POST', body: JSON.stringify(body) }),
+  tasks: (legalEntityId: string) => request<WorkflowTask[]>(`/tasks?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  createTask: (body: unknown) => request<WorkflowTask>('/tasks', { method: 'POST', body: JSON.stringify(body) }),
+  updateTask: (id: string, body: unknown) => request<WorkflowTask>(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  notifications: (legalEntityId: string, recipientId: string) => request<AppNotification[]>(`/notifications?legalEntityId=${encodeURIComponent(legalEntityId)}&recipientId=${encodeURIComponent(recipientId)}&unreadOnly=true`),
   documents: (legalEntityId: string) => request<DocumentRecord[]>(`/documents?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createDocument: (body: unknown) => request<DocumentRecord>('/documents', { method: 'POST', body: JSON.stringify(body) }),
   documentVersions: (id: string, legalEntityId: string) => request<DocumentVersion[]>(`/documents/${id}/versions?legalEntityId=${encodeURIComponent(legalEntityId)}`),

@@ -104,3 +104,9 @@ GitHub Actions CI runs `npm ci`, shared-contract build, typecheck, tests, and bu
 - Catalog `itemType` filter validates against material/equipment_type/trade and returns HTTP 400 for invalid values.
 - **Exchange-rate correction policy:** do not silently rewrite a rate that may have been used. Archive the incorrect rate and create a new corrected rate with its effective date/source; PATCH is for metadata/status correction before use, while financial correction history remains explicit.
 - Documents Metadata vertical: entity-scoped documents linked optionally to project/site/party, reference-code uniqueness, version/archive/audit, immutable document version metadata with file name/MIME/size/SHA-256/storage key, duplicate-hash 409, DTO validation, and Arabic RTL UI. Binary storage provider/upload remains a later approved integration; this slice does not create storage resources.
+
+
+## Workflow tasks and notifications
+
+- Document version unique conflicts are distinguished by PostgreSQL `error.constraint` (`document_versions_version_number_unique` vs `document_versions_sha256_unique`), not by stringifying the error.
+- Workflow vertical: entity-scoped tasks optionally linked to project/site/party/document, assignee/priority/due date, controlled status transitions, optimistic version/audit, comments, and in-app notifications for assignment/status/comment with mark-read. External email/push delivery remains a later approved provider integration; no provider or resources are created.

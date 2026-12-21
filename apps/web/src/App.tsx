@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Building2, CloudOff, FolderKanban, MapPin, Moon, Plus, RefreshCw, Search, Sun, Wifi, type LucideIcon } from 'lucide-react';
-import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
+import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
 import { api, isHttpError } from './lib/api';
 import { enqueue, loadQueue, removeOperations } from './lib/offline-queue';
 import { Button } from './components/ui/button';
@@ -26,6 +26,8 @@ export default function App() {
   const [units, setUnits] = useState<UnitOfMeasure[]>([]);
   const [exchangeRates, setExchangeRates] = useState<ExchangeRate[]>([]);
   const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([]);
+  const [tasks, setTasks] = useState<WorkflowTask[]>([]);
+  const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [selectedDocument, setSelectedDocument] = useState<DocumentRecord | null>(null);
   const [documentVersions, setDocumentVersions] = useState<DocumentVersion[]>([]);
@@ -40,6 +42,7 @@ export default function App() {
   const [selectedEntityId, setSelectedEntityId] = useState('');
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const [projectForm, setProjectForm] = useState<{ code: string; nameAr: string; nameEn: string; currency: string; managerName: string; status: ProjectStatus }>({ code: '', nameAr: '', nameEn: '', currency: 'EGP', managerName: '', status: 'planned' });
+  const [taskForm, setTaskForm] = useState({ titleAr: '', titleEn: '', assigneeId: 'local-admin', priority: 'normal' });
   const [documentForm, setDocumentForm] = useState({ documentType: 'contract', titleAr: '', titleEn: '', referenceCode: '' });
   const [versionForm, setVersionForm] = useState({ fileName: '', mimeType: 'application/pdf', sizeBytes: '', sha256: '' });
   const [catalogForm, setCatalogForm] = useState({ itemType: 'material', code: '', nameAr: '', nameEn: '', category: '', unitId: '' });
@@ -59,10 +62,10 @@ export default function App() {
       const entityId = entityRows.some(e => e.id === selectedEntityId) ? selectedEntityId : entityRows[0]?.id ?? '';
       if (entityId !== selectedEntityId) setSelectedEntityId(entityId);
       if (!entityId) { setProjects([]); setBranches([]); setDepartments([]); setParties([]); setSelectedParty(null); setPartyContacts([]); setConflicts([]); setSelected(null); setSites([]); return; }
-      const [projectRows, branchRows, departmentRows, partyRows, conflictRows, countryRows, currencyRows, unitRows, rateRows, catalogRows, documentRows] = await Promise.all([
-        api.projects(entityId, search), api.branches(entityId), api.departments(entityId), api.parties(entityId), api.conflicts(entityId), api.countries(), api.currencies(), api.units(), api.exchangeRates(entityId), api.catalogItems(entityId), api.documents(entityId),
+      const [projectRows, branchRows, departmentRows, partyRows, conflictRows, countryRows, currencyRows, unitRows, rateRows, catalogRows, documentRows, taskRows, notificationRows] = await Promise.all([
+        api.projects(entityId, search), api.branches(entityId), api.departments(entityId), api.parties(entityId), api.conflicts(entityId), api.countries(), api.currencies(), api.units(), api.exchangeRates(entityId), api.catalogItems(entityId), api.documents(entityId), api.tasks(entityId), api.notifications(entityId, "local-admin"),
       ]);
-      setProjects(projectRows); setBranches(branchRows); setDepartments(departmentRows); setParties(partyRows); setConflicts(conflictRows); setCountries(countryRows); setCurrencies(currencyRows); setUnits(unitRows); setExchangeRates(rateRows); setCatalogItems(catalogRows); setDocuments(documentRows);
+      setProjects(projectRows); setBranches(branchRows); setDepartments(departmentRows); setParties(partyRows); setConflicts(conflictRows); setCountries(countryRows); setCurrencies(currencyRows); setUnits(unitRows); setExchangeRates(rateRows); setCatalogItems(catalogRows); setDocuments(documentRows); setTasks(taskRows); setNotifications(notificationRows);
       if (!branchRows.some(b => b.id === selectedBranchId)) setSelectedBranchId(branchRows[0]?.id ?? '');
       const current = selected ? projectRows.find(p => p.id === selected.id) ?? null : projectRows[0] ?? null;
       setSelected(current);
@@ -222,6 +225,19 @@ export default function App() {
     } catch (err) { setError(isHttpError(err) ? `رفض الخادم بند الكتالوج (${err.status}): ${err.message}` : 'تعذر إنشاء بند الكتالوج لانقطاع الاتصال.'); }
   }
 
+  async function submitTask(event: FormEvent) {
+    event.preventDefault(); if (!selectedEntityId) return;
+    try {
+      await api.createTask({ legalEntityId: selectedEntityId, projectId: selected?.id ?? null, ...taskForm });
+      setTaskForm({ titleAr: '', titleEn: '', assigneeId: 'local-admin', priority: 'normal' }); setNotice('تم إنشاء المهمة.'); await refresh();
+    } catch (err) { setError(isHttpError(err) ? `رفض الخادم المهمة (${err.status}): ${err.message}` : 'تعذر إنشاء المهمة لانقطاع الاتصال.'); }
+  }
+  async function advanceTask(task: WorkflowTask) {
+    const next = task.status === 'todo' ? 'in_progress' : task.status === 'in_progress' ? 'done' : null;
+    if (!next) return;
+    try { await api.updateTask(task.id, { legalEntityId: task.legalEntityId, expectedVersion: task.version, status: next }); await refresh(); }
+    catch (err) { setError(isHttpError(err) ? `تعذر تحديث المهمة (${err.status}): ${err.message}` : 'تعذر تحديث المهمة.'); }
+  }
   async function submitDocument(event: FormEvent) {
     event.preventDefault(); if (!selectedEntityId) return;
     try {
@@ -514,6 +530,26 @@ export default function App() {
             </form>
             <div className="mt-4 grid gap-2">{documentVersions.map(version=><div key={version.id} className="rounded-lg border p-3 text-sm">
               v{version.versionNumber} · {version.fileName} · {version.sizeBytes} bytes</div>)}</div>
+          </CardContent></Card>
+        </section>
+        <section className="grid gap-5 lg:grid-cols-2">
+          <Card><CardHeader><CardTitle>مهام سير العمل</CardTitle></CardHeader><CardContent>
+            <form className="grid gap-3" onSubmit={submitTask}>
+              <Input required placeholder="عنوان المهمة بالعربية" value={taskForm.titleAr} onChange={e=>setTaskForm({...taskForm,titleAr:e.target.value})} />
+              <Input required placeholder="Task title in English" value={taskForm.titleEn} onChange={e=>setTaskForm({...taskForm,titleEn:e.target.value})} />
+              <Input required placeholder="المسؤول" value={taskForm.assigneeId} onChange={e=>setTaskForm({...taskForm,assigneeId:e.target.value})} />
+              <select className="h-10 rounded-md border bg-background px-3 text-sm" value={taskForm.priority} onChange={e=>setTaskForm({...taskForm,priority:e.target.value})}>
+                <option value="low">منخفضة</option><option value="normal">عادية</option><option value="high">عالية</option><option value="critical">حرجة</option>
+              </select>
+              <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء مهمة</Button>
+            </form>
+            <div className="mt-4 grid gap-2">{tasks.map(task=><div key={task.id} className="flex items-center justify-between rounded-lg border p-3 text-sm">
+              <span>{task.titleAr} · {task.assigneeId} <Badge>{task.status}</Badge></span>
+              {(task.status==='todo'||task.status==='in_progress') && <Button type="button" variant="outline" onClick={()=>void advanceTask(task)}>{task.status==='todo'?'بدء':'إنهاء'}</Button>}
+            </div>)}</div>
+          </CardContent></Card>
+          <Card><CardHeader><CardTitle>الإشعارات غير المقروءة</CardTitle></CardHeader><CardContent>
+            <div className="grid gap-2">{notifications.map(note=><div key={note.id} className="rounded-lg border p-3 text-sm"><strong>{note.title}</strong><div>{note.body}</div></div>)}</div>
           </CardContent></Card>
         </section>
       </main>

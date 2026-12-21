@@ -83,3 +83,11 @@ export interface CreateDocumentInput { id?:string; legalEntityId:string; project
 export interface UpdateDocumentInput extends Partial<Omit<CreateDocumentInput,'id'|'legalEntityId'>> { legalEntityId:string; expectedVersion:number; }
 export interface DocumentVersion { id:string; legalEntityId:string; documentId:string; versionNumber:number; fileName:string; mimeType:string; sizeBytes:number; sha256:string; storageKey:string|null; status:OrganizationStatus; createdAt:string; }
 export interface CreateDocumentVersionInput { id?:string; legalEntityId:string; fileName:string; mimeType:string; sizeBytes:number; sha256:string; storageKey?:string|null; }
+
+export type TaskStatus='todo'|'in_progress'|'blocked'|'done'|'cancelled';
+export type TaskPriority='low'|'normal'|'high'|'critical';
+export interface WorkflowTask{id:string;legalEntityId:string;projectId:string|null;siteId:string|null;partyId:string|null;documentId:string|null;titleAr:string;titleEn:string;description:string|null;assigneeId:string;priority:TaskPriority;status:TaskStatus;dueAt:string|null;completedAt:string|null;version:number;createdAt:string;updatedAt:string;}
+export interface CreateWorkflowTaskInput{id?:string;legalEntityId:string;projectId?:string|null;siteId?:string|null;partyId?:string|null;documentId?:string|null;titleAr:string;titleEn:string;description?:string|null;assigneeId:string;priority?:TaskPriority;status?:TaskStatus;dueAt?:string|null;}
+export interface UpdateWorkflowTaskInput extends Partial<Omit<CreateWorkflowTaskInput,'id'|'legalEntityId'>>{legalEntityId:string;expectedVersion:number;}
+export interface TaskComment{id:string;legalEntityId:string;taskId:string;body:string;createdBy:string;createdAt:string;}
+export interface AppNotification{id:string;legalEntityId:string;recipientId:string;taskId:string|null;type:string;title:string;body:string;readAt:string|null;createdAt:string;}
