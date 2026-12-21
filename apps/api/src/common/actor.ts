@@ -3,12 +3,15 @@ import { Reflector } from '@nestjs/core';
 import type { PermissionKey } from '@mou/contracts';
 import { isUuid } from './legal-entity-id';
 import { DatabaseService } from '../database/database.service';
+import { createHash } from 'crypto';
 export interface Request {
   header(name: string): string | undefined;
   query?: Record<string, unknown>;
   body?: Record<string, unknown>;
   params?: Record<string, unknown>;
   actor?: Actor;
+  url?: string;
+  originalUrl?: string;
 }
 export interface Actor { id: string; role: string; profileId?: string; permissionUsed?: string; }
 export const PERMISSION_KEY = 'required_permission';
@@ -50,9 +53,34 @@ export class PermissionGuard implements CanActivate {
   constructor(private readonly reflector: Reflector, private readonly db: DatabaseService) {}
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const permission = this.reflector.getAllAndOverride<PermissionKey | '__identity__'>(PERMISSION_KEY, [ctx.getHandler(), ctx.getClass()]);
-    if (!permission) return true;
+    if (!permission) {
+      const req0 = ctx.switchToHttp().getRequest<Request>();
+      const auth0 = req0.header('authorization') ?? '';
+      if (auth0.startsWith('Bearer ')) {
+        const hash0 = createHash('sha256').update(auth0.slice(7)).digest('hex');
+        const { rows: scopeRows } = await this.db.query<Row>(`SELECT scope FROM auth_sessions WHERE access_token_hash=$1 AND revoked_at IS NULL AND access_expires_at>now()`, [hash0]);
+        const url0 = String(req0.originalUrl ?? req0.url ?? '').split('?')[0];
+        const allowEnrolment0 = url0.endsWith('/auth/totp/verify') || /\/auth\/sessions(\/[^/]+)?$/.test(url0);
+        if (scopeRows[0] && scopeRows[0].scope !== 'full' && !allowEnrolment0)
+          throw new ForbiddenException('TOTP enrolment required before full access');
+      }
+      return true;
+    }
     const req = ctx.switchToHttp().getRequest<Request>();
-    const actor = actorFromRequest(req);
+    let actor = actorFromRequest(req);
+    const authorization = req.header('authorization') ?? '';
+    if (authorization.startsWith('Bearer ')) {
+      const hash = createHash('sha256').update(authorization.slice(7)).digest('hex');
+      const { rows } = await this.db.query<Row>(
+        `SELECT u.actor_id,s.scope FROM auth_sessions s JOIN users u ON u.id=s.user_id
+         WHERE s.access_token_hash=$1 AND s.revoked_at IS NULL AND s.access_expires_at>now() AND u.status='active'`, [hash]);
+      if (!rows[0]) throw new ForbiddenException('Invalid or expired access token');
+      const url = String(req.originalUrl ?? req.url ?? '').split('?')[0];
+      const allowEnrolment = url.endsWith('/auth/totp/verify') || /\/auth\/sessions(\/[^/]+)?$/.test(url);
+      if (rows[0].scope !== 'full' && !allowEnrolment)
+        throw new ForbiddenException('TOTP enrolment required before full access');
+      actor = { id: String(rows[0].actor_id), role: 'viewer' };
+    }
     const entities = this.entities(req);
     if (!entities.length) {
       const allowed = await this.allowedGlobal(actor.id, permission);

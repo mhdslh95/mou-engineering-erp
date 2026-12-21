@@ -188,3 +188,13 @@ CORS exposes `X-Total-Count` and `X-Truncated` so browser clients can read expor
 
 
 Process note: the `EXCHANGE_RATE_MAX` config change reached `develop` outside the PR that documented it; from now on there are no direct commits to `develop` — every change goes through a PR. Parties export now uses SQL `LIMIT 1001` plus a separate `COUNT(*)` instead of loading all rows. Catalog CSV export (`GET /catalog-items/export.csv`) follows the same pattern and audits as `catalog.exported`.
+
+
+Identity login (P1-03.1): local users with bcrypt password hashing (cost 12) and password policy, opaque access (15m) + refresh (30d) sessions stored hashed, session/device list and revoke, password change/reset revoking all sessions, forgot-password via internal outbox only (no real email), local TOTP enrolment/verification with bcrypt-hashed recovery codes, mandatory TOTP enrolment flag for admin (roles.manage) users. Google SSO deferred. Development x-actor-id remains dev-only and rejected in staging/production.
+Backlog (optional, non-blocking): catalog export unit_id as code/name instead of UUID; export COUNT+LIMIT Promise.all consistency under concurrent writes.
+
+
+Identity hardening: session scope (`full`/`totp_enrolment`) enforced in the guard — admin users without TOTP never receive a full session; enrolment tokens may only verify TOTP or manage sessions. Argon2id replaces bcryptjs. Login lockout per user and per IP with `user.login_failed` audit, forgot-password rate limit, TOTP replay protection via `totp_last_counter`, TOTP secret and reset-token payload encrypted with `TOTP_ENCRYPTION_KEY`, reset audited as `user.password_reset`, same-password change/reset rejected, `last_seen_at` updated on token resolution. Warning: never reuse a retired user's `actorId` for a new user — role assignments and audit history are keyed by it.
+
+
+Pre-production identity notes: startup fails in production-like environments when `TOTP_ENCRYPTION_KEY` is missing/default; forgot-password always returns `accepted:true` (rate limit applied silently) so it never leaks account existence; per-IP lockout requires `TRUST_PROXY=true` behind a trusted reverse proxy, otherwise all users share the proxy IP; `cleanupAuthTables()` prunes stale login attempts/outbox/reset tokens and must be scheduled periodically before real operation.

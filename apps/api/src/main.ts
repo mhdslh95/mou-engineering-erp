@@ -3,10 +3,14 @@ import { ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
+import { AuthService } from './auth/auth.service';
 import { isProductionLike } from './common/actor';
 
 async function bootstrap(): Promise<void> {
+  if (isProductionLike() && (!process.env.TOTP_ENCRYPTION_KEY || process.env.TOTP_ENCRYPTION_KEY === 'change-me-local-only'))
+    throw new Error('TOTP_ENCRYPTION_KEY must be set to a real secret outside development/test');
   const app = await NestFactory.create(AppModule);
+  if (process.env.TRUST_PROXY === 'true') app.getHttpAdapter().getInstance().set('trust proxy', true);
   app.setGlobalPrefix('api/v1');
   app.enableCors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:5173', exposedHeaders: ['X-Total-Count', 'X-Truncated'] });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
@@ -14,6 +18,8 @@ async function bootstrap(): Promise<void> {
     const config = new DocumentBuilder().setTitle('MOu Engineering ERP API').setVersion('0.1.0').build();
     SwaggerModule.setup('api/docs', app, SwaggerModule.createDocument(app, config));
   }
+  const cleanup = setInterval(() => { void app.get(AuthService).cleanupAuthTables(); }, 6 * 60 * 60 * 1000);
+  cleanup.unref();
   await app.listen(Number(process.env.API_PORT ?? 3000));
 }
 void bootstrap();

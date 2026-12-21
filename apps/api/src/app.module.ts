@@ -17,9 +17,10 @@ import { ReferenceModule } from './reference/reference.module';
 import { PartiesModule } from './parties/parties.module';
 import { OrganizationModule } from './organization/organization.module';
 import { ProjectsModule } from './projects/projects.module';
+import { AuthModule } from './auth/auth.module';
 
 @Module({
-  imports: [DatabaseModule, HealthModule, OrganizationModule, PartiesModule, ReferenceModule, CatalogModule, DocumentsModule, WorkflowModule, AuditSearchModule, EmployeesModule, RolesModule, UserProfilesModule, CostCentersModule, NumberingModule, ProjectsModule, OfflineModule],
+  imports: [DatabaseModule, HealthModule, OrganizationModule, PartiesModule, ReferenceModule, CatalogModule, DocumentsModule, WorkflowModule, AuditSearchModule, EmployeesModule, RolesModule, UserProfilesModule, CostCentersModule, NumberingModule, ProjectsModule, OfflineModule, AuthModule],
   providers: [{ provide: APP_GUARD, useClass: ActorHeadersGuard }, { provide: APP_GUARD, useClass: PermissionGuard }],
 })
 export class AppModule {}
