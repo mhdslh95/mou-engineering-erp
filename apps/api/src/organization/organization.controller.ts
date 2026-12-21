@@ -1,9 +1,9 @@
-import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { OrganizationService } from './organization.service';
 import { ArchiveOrganizationDto, CreateBranchDto, CreateDepartmentDto, CreateLegalEntityDto, UpdateBranchDto, UpdateDepartmentDto, UpdateLegalEntityDto } from './organization.dto';
 import { CurrentActor, WriteAccessGuard, type Actor } from '../common/actor';
-function entity(value?:string){if(!value)throw new BadRequestException('legalEntityId query parameter is required');return value;}
+import { legalEntityId as entity } from '../common/legal-entity-id';
 @ApiTags('organization') @Controller()
 export class OrganizationController {
   constructor(private readonly service:OrganizationService){}

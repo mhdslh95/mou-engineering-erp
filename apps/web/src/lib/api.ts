@@ -1,4 +1,4 @@
-import type { Branch, Department, LegalEntity, OfflineOperationInput, OfflineOperationResult, Project, Site, SyncConflict } from '@mou/contracts';
+import type { Branch, Department, LegalEntity, Party, PartyContact, OfflineOperationInput, OfflineOperationResult, Project, Site, SyncConflict } from '@mou/contracts';
 
 const baseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3000/api/v1';
 
@@ -46,6 +46,10 @@ export const api = {
   legalEntities: () => request<LegalEntity[]>('/legal-entities'),
   createLegalEntity: (body: unknown) => request<LegalEntity>('/legal-entities', { method: 'POST', body: JSON.stringify(body) }),
   createBranch: (body: unknown) => request<Branch>('/branches', { method: 'POST', body: JSON.stringify(body) }),
+  parties: (legalEntityId: string) => request<Party[]>(`/parties?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  createParty: (body: unknown) => request<Party>('/parties', { method: 'POST', body: JSON.stringify(body) }),
+  partyContacts: (partyId: string, legalEntityId: string) => request<PartyContact[]>(`/parties/${partyId}/contacts?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  createPartyContact: (partyId: string, body: unknown) => request<PartyContact>(`/parties/${partyId}/contacts`, { method: 'POST', body: JSON.stringify(body) }),
   departments: (legalEntityId: string) => request<Department[]>(`/departments?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createDepartment: (body: unknown) => request<Department>('/departments', { method: 'POST', body: JSON.stringify(body) }),
   archiveDepartment: (id: string, legalEntityId: string, expectedVersion: number) =>
