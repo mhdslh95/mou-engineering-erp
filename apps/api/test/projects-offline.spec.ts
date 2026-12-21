@@ -7,6 +7,8 @@ import { DatabaseService, Queryable } from '../src/database/database.service';
 import { ProjectsRepository } from '../src/projects/projects.repository';
 import { ProjectsService } from '../src/projects/projects.service';
 import { OfflineService } from '../src/offline/offline.service';
+import { OrganizationRepository } from '../src/organization/organization.repository';
+import { OrganizationService } from '../src/organization/organization.service';
 import { ActorHeadersGuard, WriteAccessGuard } from '../src/common/actor';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -30,18 +32,18 @@ async function setup() {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await admin.end();
     pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
     }
   } else {
     const mem = newDb();
     const { Pool } = mem.adapters.createPg();
     pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql']) {
       const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
       // pg-mem cannot parse PL/pgSQL trigger functions; real PostgreSQL runs
       // the complete migration. Trigger definitions are asserted separately.
-      await pool.query(sql.split('CREATE OR REPLACE FUNCTION set_updated_at')[0]);
+      await pool.query(sql.split('CREATE OR REPLACE FUNCTION set_updated_at')[0].replace(/DO \$\$[\s\S]*?END \$\$;/g, '').replace(/DROP TRIGGER[\s\S]*?;/g, '').replace(/CREATE TRIGGER[\s\S]*?;/g, ''));
     }
   }
   await pool.query(`INSERT INTO legal_entities(id,code,name_ar,name_en,country_code,base_currency)
@@ -76,7 +78,8 @@ async function setup() {
   const repo = new ProjectsRepository(db);
   const projects = new ProjectsService(repo, db);
   const offline = new OfflineService(db, projects);
-  return { db, pool, projects, offline };
+  const organization = new OrganizationService(new OrganizationRepository(db), db);
+  return { db, pool, projects, offline, organization };
 }
 
 describe('Projects & Sites vertical with Offline foundation', () => {
@@ -276,5 +279,66 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     for (const table of ['legal_entities', 'branches', 'projects', 'sites', 'offline_operations', 'sync_conflicts']) {
       expect(sql).toContain(`BEFORE UPDATE ON ${table}`);
     }
+  });
+
+  it('returns failed for a missing-field offline operation and continues the batch', async () => {
+    const { offline } = await setup();
+    const results = await offline.sync([
+      { operationId: '12121212-1212-4121-8121-121212121213', idempotencyKey: 'missing-entity', type: 'project.create',
+        payload: { code: 'NOENT', nameAr: 'ناقص', nameEn: 'Missing', currency: 'EGP' }, clientCreatedAt: new Date().toISOString() },
+      { operationId: '12121212-1212-4121-8121-121212121214', idempotencyKey: 'after-missing', type: 'project.create',
+        payload: { code: 'AFTER', nameAr: 'بعد', nameEn: 'After', legalEntityId: entityId, currency: 'EGP' }, clientCreatedAt: new Date().toISOString() },
+    ], actor);
+    expect(results.map(r => r.status)).toEqual(['failed', 'synced']);
+    expect(results[0].message).toContain('legalEntityId is required');
+  });
+
+  it('allows the same idempotency key under different legal entities', async () => {
+    const { offline } = await setup();
+    const make = (operationId: string, legalEntityId: string, code: string) => ({
+      operationId, idempotencyKey: 'shared-key', type: 'project.create' as const,
+      payload: { code, nameAr: 'مشترك', nameEn: 'Shared', legalEntityId, currency: 'EGP' },
+      clientCreatedAt: new Date().toISOString(),
+    });
+    const first = await offline.sync([make('13131313-1313-4131-8131-131313131313', entityId, 'SHARE-A')], actor);
+    const second = await offline.sync([make('14141414-1414-4141-8141-141414141414', otherEntityId, 'SHARE-B')], actor);
+    expect(first[0].status).toBe('synced');
+    expect(second[0].status).toBe('synced');
+  });
+
+  it('returns a clear 400 for a project with a nonexistent legal entity', async () => {
+    const { projects } = await setup();
+    await expect(projects.createProject({
+      code: 'BADENT', nameAr: 'كيان', nameEn: 'Bad Entity',
+      legalEntityId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', currency: 'EGP',
+    }, actor)).rejects.toMatchObject({ status: 400, message: expect.stringContaining('Legal entity does not exist') });
+  });
+
+  it('runs organization master data vertically with scope, version, archive, and audit', async () => {
+    const { organization, pool } = await setup();
+    const entity = await organization.createLegalEntity({
+      code: 'NEWCO', nameAr: 'شركة جديدة', nameEn: 'New Co', countryCode: 'EG', baseCurrency: 'EGP',
+    }, actor);
+    const branch = await organization.createBranch({ legalEntityId: entity.id, code: 'HQ', nameAr: 'الرئيسي', nameEn: 'HQ' }, actor);
+    const department = await organization.createDepartment({
+      legalEntityId: entity.id, branchId: branch.id, code: 'ENG', nameAr: 'الهندسة', nameEn: 'Engineering',
+    }, actor);
+    expect(await organization.listDepartments(entity.id)).toHaveLength(1);
+    expect(await organization.listDepartments(otherEntityId)).toHaveLength(0);
+    const updated = await organization.updateDepartment(department.id, {
+      legalEntityId: entity.id, expectedVersion: 1, nameEn: 'Engineering Office',
+    }, actor);
+    expect(updated.version).toBe(2);
+    const archived = await organization.archiveDepartment(department.id, entity.id, 2, actor);
+    expect(archived.status).toBe('archived');
+    const audits = await pool.query("SELECT count(*)::int AS count FROM audit_events WHERE legal_entity_id=$1", [entity.id]);
+    expect(Number(audits.rows[0].count)).toBeGreaterThanOrEqual(5);
+  });
+
+  it('documents duplicate-conflict preflight and composite idempotency in migrations', () => {
+    const m2 = readFileSync(join(__dirname, '../../../database/migrations/0002_review_hardening.sql'), 'utf8');
+    const m3 = readFileSync(join(__dirname, '../../../database/migrations/0003_organization_and_idempotency_scope.sql'), 'utf8');
+    expect(m2).toContain('duplicate operation_id rows');
+    expect(m3).toContain('offline_operations(legal_entity_id, idempotency_key)');
   });
 });

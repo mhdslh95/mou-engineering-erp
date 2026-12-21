@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Building2, CloudOff, FolderKanban, MapPin, Moon, Plus, RefreshCw, Search, Sun, Wifi, type LucideIcon } from 'lucide-react';
-import type { Branch, LegalEntity, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
+import type { Branch, Department, LegalEntity, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
 import { api, isHttpError } from './lib/api';
 import { enqueue, loadQueue, removeOperations } from './lib/offline-queue';
 import { Button } from './components/ui/button';
@@ -17,6 +17,7 @@ export default function App() {
   const [sites, setSites] = useState<Site[]>([]);
   const [entities, setEntities] = useState<LegalEntity[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
+  const [departments, setDepartments] = useState<Department[]>([]);
   const [selected, setSelected] = useState<Project | null>(null);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
@@ -28,6 +29,9 @@ export default function App() {
   const [selectedEntityId, setSelectedEntityId] = useState('');
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const [projectForm, setProjectForm] = useState<{ code: string; nameAr: string; nameEn: string; currency: string; managerName: string; status: ProjectStatus }>({ code: '', nameAr: '', nameEn: '', currency: 'EGP', managerName: '', status: 'planned' });
+  const [entityForm, setEntityForm] = useState({ code: '', nameAr: '', nameEn: '', countryCode: 'EG', baseCurrency: 'EGP' });
+  const [branchForm, setBranchForm] = useState({ code: '', nameAr: '', nameEn: '' });
+  const [departmentForm, setDepartmentForm] = useState({ code: '', nameAr: '', nameEn: '' });
   const [siteForm, setSiteForm] = useState<{ code: string; nameAr: string; nameEn: string; address: string; status: SiteStatus }>({ code: '', nameAr: '', nameEn: '', address: '', status: 'planned' });
 
   const refresh = useCallback(async () => {
@@ -37,11 +41,11 @@ export default function App() {
       setEntities(entityRows);
       const entityId = entityRows.some(e => e.id === selectedEntityId) ? selectedEntityId : entityRows[0]?.id ?? '';
       if (entityId !== selectedEntityId) setSelectedEntityId(entityId);
-      if (!entityId) { setProjects([]); setBranches([]); setConflicts([]); setSelected(null); setSites([]); return; }
-      const [projectRows, branchRows, conflictRows] = await Promise.all([
-        api.projects(entityId, search), api.branches(entityId), api.conflicts(entityId),
+      if (!entityId) { setProjects([]); setBranches([]); setDepartments([]); setConflicts([]); setSelected(null); setSites([]); return; }
+      const [projectRows, branchRows, departmentRows, conflictRows] = await Promise.all([
+        api.projects(entityId, search), api.branches(entityId), api.departments(entityId), api.conflicts(entityId),
       ]);
-      setProjects(projectRows); setBranches(branchRows); setConflicts(conflictRows);
+      setProjects(projectRows); setBranches(branchRows); setDepartments(departmentRows); setConflicts(conflictRows);
       if (!branchRows.some(b => b.id === selectedBranchId)) setSelectedBranchId(branchRows[0]?.id ?? '');
       const current = selected ? projectRows.find(p => p.id === selected.id) ?? null : projectRows[0] ?? null;
       setSelected(current);
@@ -134,6 +138,29 @@ export default function App() {
     } catch (err) {
       setError(isHttpError(err) ? `رفض الخادم أرشفة المشروع (${err.status}): ${err.message}` : 'تعذرت الأرشفة لانقطاع الاتصال؛ لم يتغير المشروع.');
     }
+  }
+
+  async function submitEntity(event: FormEvent) {
+    event.preventDefault();
+    try {
+      const entity = await api.createLegalEntity(entityForm);
+      setSelectedEntityId(entity.id); setEntityForm({ code: '', nameAr: '', nameEn: '', countryCode: 'EG', baseCurrency: 'EGP' });
+      setNotice('تم إنشاء الكيان القانوني.'); await refresh();
+    } catch (err) { setError(isHttpError(err) ? `رفض الخادم إنشاء الكيان (${err.status}): ${err.message}` : 'تعذر إنشاء الكيان لانقطاع الاتصال.'); }
+  }
+  async function submitBranch(event: FormEvent) {
+    event.preventDefault(); if (!selectedEntityId) return;
+    try {
+      await api.createBranch({ legalEntityId: selectedEntityId, ...branchForm });
+      setBranchForm({ code: '', nameAr: '', nameEn: '' }); setNotice('تم إنشاء الفرع.'); await refresh();
+    } catch (err) { setError(isHttpError(err) ? `رفض الخادم إنشاء الفرع (${err.status}): ${err.message}` : 'تعذر إنشاء الفرع لانقطاع الاتصال.'); }
+  }
+  async function submitDepartment(event: FormEvent) {
+    event.preventDefault(); if (!selectedEntityId) return;
+    try {
+      await api.createDepartment({ legalEntityId: selectedEntityId, branchId: selectedBranchId || null, ...departmentForm });
+      setDepartmentForm({ code: '', nameAr: '', nameEn: '' }); setNotice('تم إنشاء الإدارة.'); await refresh();
+    } catch (err) { setError(isHttpError(err) ? `رفض الخادم إنشاء الإدارة (${err.status}): ${err.message}` : 'تعذر إنشاء الإدارة لانقطاع الاتصال.'); }
   }
 
   return (
@@ -257,6 +284,39 @@ export default function App() {
               </select>
               <Button type="submit" disabled={!selected}><Plus />إنشاء موقع</Button>
             </form>
+          </CardContent></Card>
+        </section>
+        <section className="grid gap-5 lg:grid-cols-3">
+          <Card><CardHeader><CardTitle>كيان قانوني جديد</CardTitle></CardHeader><CardContent>
+            <form className="grid gap-3" onSubmit={submitEntity}>
+              <Input required placeholder="الكود" value={entityForm.code} onChange={e=>setEntityForm({...entityForm,code:e.target.value})} />
+              <Input required placeholder="الاسم بالعربية" value={entityForm.nameAr} onChange={e=>setEntityForm({...entityForm,nameAr:e.target.value})} />
+              <Input required placeholder="Name in English" value={entityForm.nameEn} onChange={e=>setEntityForm({...entityForm,nameEn:e.target.value})} />
+              <div className="grid grid-cols-2 gap-3">
+                <Input required maxLength={2} placeholder="EG" value={entityForm.countryCode} onChange={e=>setEntityForm({...entityForm,countryCode:e.target.value.toUpperCase()})} />
+                <Input required maxLength={3} placeholder="EGP" value={entityForm.baseCurrency} onChange={e=>setEntityForm({...entityForm,baseCurrency:e.target.value.toUpperCase()})} />
+              </div>
+              <Button type="submit"><Plus />إنشاء كيان</Button>
+            </form>
+          </CardContent></Card>
+          <Card><CardHeader><CardTitle>فرع جديد</CardTitle></CardHeader><CardContent>
+            <form className="grid gap-3" onSubmit={submitBranch}>
+              <Input required placeholder="الكود" value={branchForm.code} onChange={e=>setBranchForm({...branchForm,code:e.target.value})} />
+              <Input required placeholder="الاسم بالعربية" value={branchForm.nameAr} onChange={e=>setBranchForm({...branchForm,nameAr:e.target.value})} />
+              <Input required placeholder="Name in English" value={branchForm.nameEn} onChange={e=>setBranchForm({...branchForm,nameEn:e.target.value})} />
+              <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء فرع</Button>
+            </form>
+            <div className="mt-4 grid gap-2">{branches.map(branch=><div key={branch.id} className="rounded-lg border p-3 text-sm">{branch.nameAr} · {branch.code} <Badge>{branch.status === 'active' ? 'نشط' : 'مؤرشف'}</Badge></div>)}</div>
+          </CardContent></Card>
+          <Card><CardHeader><CardTitle>إدارة جديدة</CardTitle></CardHeader><CardContent>
+            <form className="grid gap-3" onSubmit={submitDepartment}>
+              <Input required placeholder="الكود" value={departmentForm.code} onChange={e=>setDepartmentForm({...departmentForm,code:e.target.value})} />
+              <Input required placeholder="الاسم بالعربية" value={departmentForm.nameAr} onChange={e=>setDepartmentForm({...departmentForm,nameAr:e.target.value})} />
+              <Input required placeholder="Name in English" value={departmentForm.nameEn} onChange={e=>setDepartmentForm({...departmentForm,nameEn:e.target.value})} />
+              <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء إدارة</Button>
+            </form>
+            <div className="mt-4 grid gap-2">{departments.map(department=><div key={department.id} className="flex items-center justify-between rounded-lg border p-3 text-sm">
+              <span>{department.nameAr} · {department.code}</span><Badge>{department.status === 'active' ? 'نشط' : 'مؤرشف'}</Badge></div>)}</div>
           </CardContent></Card>
         </section>
       </main>

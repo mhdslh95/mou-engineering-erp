@@ -3,8 +3,16 @@ export type SiteStatus = 'planned' | 'active' | 'on_hold' | 'completed' | 'archi
 export type OfflineOperationType = 'project.create' | 'project.update' | 'site.create' | 'site.update';
 export type OfflineOperationStatus = 'pending' | 'synced' | 'conflict' | 'failed' | 'duplicate';
 
-export interface LegalEntity { id: string; code: string; nameAr: string; nameEn: string; countryCode: string; baseCurrency: string; }
-export interface Branch { id: string; legalEntityId: string; code: string; nameAr: string; nameEn: string; }
+export type OrganizationStatus = 'active' | 'archived';
+export interface LegalEntity { id: string; code: string; nameAr: string; nameEn: string; countryCode: string; baseCurrency: string; status: OrganizationStatus; version: number; createdAt: string; updatedAt: string; }
+export interface Branch { id: string; legalEntityId: string; code: string; nameAr: string; nameEn: string; status: OrganizationStatus; version: number; createdAt: string; updatedAt: string; }
+export interface Department { id: string; legalEntityId: string; branchId: string | null; code: string; nameAr: string; nameEn: string; status: OrganizationStatus; version: number; createdAt: string; updatedAt: string; }
+export interface CreateLegalEntityInput { id?: string; code: string; nameAr: string; nameEn: string; countryCode: string; baseCurrency: string; status?: OrganizationStatus; }
+export interface UpdateLegalEntityInput extends Partial<Omit<CreateLegalEntityInput,'id'|'code'>> { expectedVersion: number; }
+export interface CreateBranchInput { id?: string; legalEntityId: string; code: string; nameAr: string; nameEn: string; status?: OrganizationStatus; }
+export interface UpdateBranchInput extends Partial<Omit<CreateBranchInput,'id'|'code'|'legalEntityId'>> { legalEntityId: string; expectedVersion: number; }
+export interface CreateDepartmentInput { id?: string; legalEntityId: string; branchId?: string | null; code: string; nameAr: string; nameEn: string; status?: OrganizationStatus; }
+export interface UpdateDepartmentInput extends Partial<Omit<CreateDepartmentInput,'id'|'code'|'legalEntityId'>> { legalEntityId: string; expectedVersion: number; }
 export interface Project {
   id: string; code: string; nameAr: string; nameEn: string;
   legalEntityId: string; branchId: string | null; status: ProjectStatus;
