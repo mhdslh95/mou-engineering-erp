@@ -2,6 +2,7 @@ import { CanActivate, ExecutionContext, ForbiddenException, Injectable, SetMetad
 import { Reflector } from '@nestjs/core';
 import type { PermissionKey } from '@mou/contracts';
 import { isUuid } from './legal-entity-id';
+import { DELEGATED_PERMISSION_EXISTS, ROLE_PERMISSION_EXISTS } from './authority-sql';
 import { DatabaseService } from '../database/database.service';
 import { createHash } from 'crypto';
 export interface Request {
@@ -95,6 +96,13 @@ export class PermissionGuard implements CanActivate {
     }
     return true;
   }
+  private scope(req: Request) {
+    const pick = (key: string): string | null => {
+      const value = req.body?.[key] ?? req.query?.[key];
+      return isUuid(value) ? value : null;
+    };
+    return { branchId: pick('branchId'), departmentId: pick('departmentId'), projectId: pick('projectId'), siteId: pick('siteId') };
+  }
   private entities(req: Request): string[] {
     const values: unknown[] = [req.query?.legalEntityId, req.body?.legalEntityId];
     const operations = req.body?.operations;
@@ -117,32 +125,24 @@ export class PermissionGuard implements CanActivate {
     return permission === '__identity__' ? Boolean(rows[0].profile_ok) : Boolean(rows[0].permission_ok);
   }
   private async allowedForEntity(actorId: string, entity: string, permission: string, req: Request) {
-    const projectId = typeof req.body?.projectId === 'string' ? req.body.projectId : typeof req.query?.projectId === 'string' ? req.query.projectId : null;
-    const siteId = typeof req.body?.siteId === 'string' ? req.body.siteId : typeof req.query?.siteId === 'string' ? req.query.siteId : null;
+    const scope = this.scope(req);
     const { rows } = await this.db.query<Row>(`
       SELECT
         (SELECT COUNT(*) FROM user_profiles WHERE legal_entity_id=$1 AND status='active') AS profiles,
         (SELECT id FROM user_profiles WHERE legal_entity_id=$1 AND actor_id=$2 AND status='active') AS profile_id,
-        EXISTS(
-          SELECT 1 FROM user_profiles up
-          JOIN role_assignments a ON a.legal_entity_id=up.legal_entity_id AND a.actor_id=up.actor_id AND a.status='active'
-          JOIN roles r ON r.id=a.role_id AND r.status='active'
-          JOIN role_permissions rp ON rp.role_id=r.id AND rp.permission_key=$3
-          WHERE up.legal_entity_id=$1 AND up.actor_id=$2 AND up.status='active'
-            AND (a.project_id IS NULL OR a.project_id=$4)
-            AND (a.site_id IS NULL OR a.site_id=$5)
-        ) AS permission_ok,
+        (${ROLE_PERMISSION_EXISTS}) AS permission_ok,
+        (${DELEGATED_PERMISSION_EXISTS}) AS delegated_ok,
         EXISTS(
           SELECT 1 FROM role_assignments a
           JOIN roles r ON r.id=a.role_id AND r.status='active'
           JOIN role_permissions rp ON rp.role_id=r.id AND rp.permission_key='roles.manage'
           WHERE a.legal_entity_id=$1 AND a.actor_id=$2 AND a.status='active'
         ) AS is_admin`,
-      [entity, actorId, permission, projectId, siteId]);
+      [entity, actorId, permission, scope.branchId, scope.departmentId, scope.projectId, scope.siteId]);
     const row = rows[0];
     if (Number(row.profiles) === 0) return { allowed: permissionBootstrapEnabled(), profileId: undefined, isAdmin: false };
     return {
-      allowed: permission === '__identity__' ? Boolean(row.profile_id) : Boolean(row.permission_ok),
+      allowed: permission === '__identity__' ? Boolean(row.profile_id) : Boolean(row.permission_ok) || Boolean(row.delegated_ok),
       profileId: row.profile_id ? String(row.profile_id) : undefined,
       isAdmin: Boolean(row.is_admin),
     };
