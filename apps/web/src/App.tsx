@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Building2, CloudOff, FolderKanban, MapPin, Moon, Plus, RefreshCw, Search, Sun, Wifi, type LucideIcon } from 'lucide-react';
-import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditEvent, SearchResult, Employee, Role, RoleAssignment, UserProfile, CostCenter, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
+import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditEvent, SearchResult, Employee, Role, RoleAssignment, UserProfile, CostCenter, NumberingRule, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
 import { api, isHttpError } from './lib/api';
 import { enqueue, loadQueue, removeOperations } from './lib/offline-queue';
 import { Button } from './components/ui/button';
@@ -27,6 +27,7 @@ export default function App() {
   const [exchangeRates, setExchangeRates] = useState<ExchangeRate[]>([]);
   const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([]);
   const [tasks, setTasks] = useState<WorkflowTask[]>([]);
+  const [numberingRules, setNumberingRules] = useState<NumberingRule[]>([]);
   const [costCenters, setCostCenters] = useState<CostCenter[]>([]);
   const [userProfiles, setUserProfiles] = useState<UserProfile[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
@@ -50,6 +51,7 @@ export default function App() {
   const [selectedEntityId, setSelectedEntityId] = useState('');
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const [projectForm, setProjectForm] = useState<{ code: string; nameAr: string; nameEn: string; currency: string; managerName: string; status: ProjectStatus }>({ code: '', nameAr: '', nameEn: '', currency: 'EGP', managerName: '', status: 'planned' });
+  const [numberingForm, setNumberingForm] = useState({ documentType: 'document', prefix: 'DOC-', padding: 6 });
   const [costCenterForm, setCostCenterForm] = useState({ code: '', nameAr: '', nameEn: '' });
   const [profileForm, setProfileForm] = useState({ actorId: '', displayNameAr: '', displayNameEn: '', email: '' });
   const [roleForm, setRoleForm] = useState({ code: '', nameAr: '', nameEn: '', permissions: 'projects.read' });
@@ -74,10 +76,10 @@ export default function App() {
       const entityId = entityRows.some(e => e.id === selectedEntityId) ? selectedEntityId : entityRows[0]?.id ?? '';
       if (entityId !== selectedEntityId) setSelectedEntityId(entityId);
       if (!entityId) { setProjects([]); setBranches([]); setDepartments([]); setParties([]); setSelectedParty(null); setPartyContacts([]); setConflicts([]); setSelected(null); setSites([]); return; }
-      const [projectRows, branchRows, departmentRows, partyRows, conflictRows, countryRows, currencyRows, unitRows, rateRows, catalogRows, documentRows, taskRows, notificationRows, auditPage, employeeRows, roleRows, assignmentRows, profileRows, costCenterRows] = await Promise.all([
-        api.projects(entityId, search), api.branches(entityId), api.departments(entityId), api.parties(entityId), api.conflicts(entityId), api.countries(), api.currencies(), api.units(), api.exchangeRates(entityId), api.catalogItems(entityId), api.documents(entityId), api.tasks(entityId), api.notifications(entityId), api.auditEvents(entityId), api.employees(entityId), api.roles(entityId), api.roleAssignments(entityId), api.userProfiles(entityId), api.costCenters(entityId),
+      const [projectRows, branchRows, departmentRows, partyRows, conflictRows, countryRows, currencyRows, unitRows, rateRows, catalogRows, documentRows, taskRows, notificationRows, auditPage, employeeRows, roleRows, assignmentRows, profileRows, costCenterRows, numberingRows] = await Promise.all([
+        api.projects(entityId, search), api.branches(entityId), api.departments(entityId), api.parties(entityId), api.conflicts(entityId), api.countries(), api.currencies(), api.units(), api.exchangeRates(entityId), api.catalogItems(entityId), api.documents(entityId), api.tasks(entityId), api.notifications(entityId), api.auditEvents(entityId), api.employees(entityId), api.roles(entityId), api.roleAssignments(entityId), api.userProfiles(entityId), api.costCenters(entityId), api.numberingRules(entityId),
       ]);
-      setProjects(projectRows); setBranches(branchRows); setDepartments(departmentRows); setParties(partyRows); setConflicts(conflictRows); setCountries(countryRows); setCurrencies(currencyRows); setUnits(unitRows); setExchangeRates(rateRows); setCatalogItems(catalogRows); setDocuments(documentRows); setTasks(taskRows); setNotifications(notificationRows); setAuditEvents(auditPage.items); setEmployees(employeeRows); setRoles(roleRows); setRoleAssignments(assignmentRows); setUserProfiles(profileRows); setCostCenters(costCenterRows);
+      setProjects(projectRows); setBranches(branchRows); setDepartments(departmentRows); setParties(partyRows); setConflicts(conflictRows); setCountries(countryRows); setCurrencies(currencyRows); setUnits(unitRows); setExchangeRates(rateRows); setCatalogItems(catalogRows); setDocuments(documentRows); setTasks(taskRows); setNotifications(notificationRows); setAuditEvents(auditPage.items); setEmployees(employeeRows); setRoles(roleRows); setRoleAssignments(assignmentRows); setUserProfiles(profileRows); setCostCenters(costCenterRows); setNumberingRules(numberingRows);
       if (!branchRows.some(b => b.id === selectedBranchId)) setSelectedBranchId(branchRows[0]?.id ?? '');
       const current = selected ? projectRows.find(p => p.id === selected.id) ?? null : projectRows[0] ?? null;
       setSelected(current);
@@ -237,6 +239,13 @@ export default function App() {
     } catch (err) { setError(isHttpError(err) ? `رفض الخادم بند الكتالوج (${err.status}): ${err.message}` : 'تعذر إنشاء بند الكتالوج لانقطاع الاتصال.'); }
   }
 
+  async function submitNumbering(event: FormEvent) {
+    event.preventDefault(); if (!selectedEntityId) return;
+    try {
+      await api.createNumberingRule({ legalEntityId: selectedEntityId, ...numberingForm });
+      setNotice('تم إنشاء قاعدة الترقيم.'); await refresh();
+    } catch (err) { setError(isHttpError(err) ? `رفض الخادم قاعدة الترقيم (${err.status}): ${err.message}` : 'تعذر إنشاء قاعدة الترقيم.'); }
+  }
   async function submitCostCenter(event: FormEvent) {
     event.preventDefault(); if (!selectedEntityId) return;
     try {
@@ -655,6 +664,15 @@ export default function App() {
           </form>
           <div className="mt-4 grid gap-2">{costCenters.map(center=><div key={center.id} className="rounded-lg border p-3 text-sm">
             {center.code} · {center.nameAr}</div>)}</div>
+        </CardContent></Card>
+        <Card><CardHeader><CardTitle>قواعد الترقيم</CardTitle></CardHeader><CardContent>
+          <form className="grid gap-3 md:grid-cols-2" onSubmit={submitNumbering}>
+            <Input required placeholder="نوع المستند" value={numberingForm.documentType} onChange={e=>setNumberingForm({...numberingForm,documentType:e.target.value})} />
+            <Input required placeholder="البادئة" value={numberingForm.prefix} onChange={e=>setNumberingForm({...numberingForm,prefix:e.target.value})} />
+            <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء قاعدة ترقيم</Button>
+          </form>
+          <div className="mt-4 grid gap-2">{numberingRules.map(rule=><div key={rule.id} className="rounded-lg border p-3 text-sm">
+            {rule.documentType} · {rule.prefix} · التالي {rule.nextValue}</div>)}</div>
         </CardContent></Card>
       </main>
     </div>
