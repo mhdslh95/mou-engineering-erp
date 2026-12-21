@@ -500,4 +500,19 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     }, actor)).rejects.toMatchObject({ status: 409 });
     expect((await documents.archive(doc.id, entityId, 1, actor)).status).toBe('archived');
   });
+
+  it('validates document update scope, archived versions, and filters', async () => {
+    const { documents, projects } = await setup();
+    const project = await projects.createProject({ code: 'DOC-F', nameAr: 'مشروع', nameEn: 'Project', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const otherProject = await projects.createProject({ code: 'DOC-O', nameAr: 'آخر', nameEn: 'Other', legalEntityId: otherEntityId, currency: 'EGP' }, actor);
+    const doc = await documents.create({ legalEntityId: entityId, projectId: project.id, documentType: 'drawing', titleAr: 'رسم', titleEn: 'Drawing' }, actor);
+    await expect(documents.update(doc.id, { legalEntityId: entityId, expectedVersion: 1, projectId: otherProject.id }, actor))
+      .rejects.toMatchObject({ status: 400, message: expect.stringContaining('scope does not belong') });
+    expect(await documents.list(entityId, '', { projectId: project.id })).toHaveLength(1);
+    expect(await documents.list(entityId, '', { projectId: otherProject.id })).toHaveLength(0);
+    await documents.archive(doc.id, entityId, 1, actor);
+    await expect(documents.createVersion(doc.id, {
+      legalEntityId: entityId, fileName: 'drawing.pdf', mimeType: 'application/pdf', sizeBytes: 10, sha256: 'b'.repeat(64),
+    }, actor)).rejects.toMatchObject({ status: 409, message: expect.stringContaining('archived document') });
+  });
 });
