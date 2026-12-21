@@ -444,6 +444,16 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     expect(exported.csv.split('\r\n')[0]).toContain('party_type');
     expect(exported.csv).toContain('CLIENT-1');
     expect(exported.total).toBe(1);
+    await parties.createParty({ legalEntityId: entityId, code: 'FORMULA', partyType: 'company', nameAr: 'صيغة', nameEn: '=2+2', roles: ['supplier'] }, actor);
+    const formulaExport = await parties.exportPartiesCsv(entityId, 'FORMULA', actor);
+    expect(formulaExport.csv).toContain(`"'=2+2"`);
+    const bulkValues = Array.from({ length: 1001 }, (_, i) => `('00000000-0000-4000-8000-${String(i).padStart(12, '0')}'::uuid,'${entityId}'::uuid,'BULK-${i}','company','Bulk','Bulk','active','test','test')`).join(',');
+    await pool.query(`INSERT INTO parties(id,legal_entity_id,code,party_type,name_ar,name_en,status,created_by,updated_by) VALUES ${bulkValues}`);
+    const truncatedExport = await parties.exportPartiesCsv(entityId, 'BULK-', actor);
+    expect(truncatedExport.truncated).toBe(true);
+    expect(truncatedExport.total).toBe(1001);
+    expect(truncatedExport.rowCount).toBe(1000);
+    expect(truncatedExport.csv).toContain('# truncated');
   });
 
   it('drops legacy idempotency constraints through pg_constraint and documents NULL scope', () => {
@@ -549,6 +559,9 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     await catalog.create({ legalEntityId: entityId, itemType: 'trade', code: 'CARP', nameAr: 'نجار', nameEn: 'Carpenter', category: 'labor' }, actor);
     expect(await catalog.list(entityId)).toHaveLength(3);
     expect(await catalog.list(otherEntityId)).toHaveLength(0);
+    const catalogExport = await catalog.exportCsv(entityId, 'material', 'CONC', actor);
+    expect(catalogExport.csv).toContain('CONC-C30');
+    expect(catalogExport.total).toBe(1);
     await expect(catalog.create({ legalEntityId: entityId, itemType: 'material', code: 'CONC-C30', nameAr: 'خرسانة', nameEn: 'Concrete', category: 'concrete' }, actor))
       .rejects.toMatchObject({ status: 409 });
     expect((await catalog.archive(material.id, entityId, 1, actor)).status).toBe('archived');

@@ -185,3 +185,6 @@ CSV export hardening: cells starting with `=`, `+`, `-`, `@`, tab, or CR are pre
 
 
 CORS exposes `X-Total-Count` and `X-Truncated` so browser clients can read export truncation headers. The exchange-rate maximum is configuration only via `EXCHANGE_RATE_MAX` env (documented in `.env.example`); no `RATE_MAX` constant remains in code. Parties CSV export (`GET /parties/export.csv`, `master_data.read`) reuses the shared formula-injection-safe CSV cell helper, CRLF, 1000-row truncation headers/row, and audits itself as `parties.exported`.
+
+
+Process note: the `EXCHANGE_RATE_MAX` config change reached `develop` outside the PR that documented it; from now on there are no direct commits to `develop` — every change goes through a PR. Parties export now uses SQL `LIMIT 1001` plus a separate `COUNT(*)` instead of loading all rows. Catalog CSV export (`GET /catalog-items/export.csv`) follows the same pattern and audits as `catalog.exported`.
