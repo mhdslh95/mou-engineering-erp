@@ -1,254 +1,132 @@
-# تقرير المرحلة صفر — نظام متابعة وإدارة أعمال المباني والمشروعات الهندسية
+# Phase 0 Report — MOu Engineering ERP
 
-**المشروع:** MOu Engineering ERP & Project Management System  
-**نوع المشروع:** مستقل تمامًا (Standalone)  
-**المستودع:** `mhdslh95/mou-engineering-erp` — خاص  
-**الحالة:** تقرير فحص وتوثيق وتخطيط فقط؛ لم يبدأ بناء النظام ولم يتم أي نشر أو ترحيل أو تعديل إنتاجي.
+**Project status:** Greenfield, standalone project.  
+**Repository:** `mhdslh95/mou-engineering-erp` (private).  
+**Phase status:** Documentation and project foundation only. No application implementation, infrastructure provisioning, deployment, or production data operations are authorized by this report.
 
-## 1. القرار المعتمد ونطاق المرحلة
+## 1. Binding project boundary
 
-قرر مالك المشروع أن يكون نظام متابعة وإدارة أعمال المباني مشروعًا مستقلًا بمستودع GitHub جديد، وليس امتدادًا لمستودع AI-Robot Social Command Center أو أي مشروع آخر.
+MOu Engineering ERP is a new system built from zero. Its approved master prompt is the sole product-requirements source for this project.
 
-المرحلة صفر تشمل فقط:
+It must not be based on, inspect, import, connect to, copy from, or migrate from:
+- Any previous or existing application, source code, database, local browser storage, files, attachments, or business records.
+- Any other GitHub repository, product, website, hosting environment, database, storage bucket, or project.
+- Any legacy workflow or implementation unless the owner independently specifies a requirement in the approved project brief.
 
-- تجهيز هيكل المشروع المستقل والتوثيق.
-- تحديد ما هو متاح فعليًا من التطبيق الحالي وما ينقص لفحصه.
-- توثيق الوظائف المطلوبة والفجوات المتوقعة دون ادعاء معرفة وظائف غير مفحوصة.
-- اقتراح المعمارية وخريطة الوحدات وتصميم قاعدة البيانات المبدئي.
-- خطة التنفيذ والمخاطر والتبعيات والتكلفة التقنية ومعايير قبول المرحلة الأولى.
+Muse must work only inside this repository and use only project instructions and artifacts explicitly provided for MOu Engineering ERP. Do not request or perform legacy application intake, audit, comparison, preservation, or migration.
 
-لا تبدأ المرحلة الأولى قبل اعتماد هذا التقرير واستكمال مدخلات التطبيق الحالي اللازمة.
+## 2. Phase 0 scope
 
-## 2. ما تم التحقق منه فعليًا
+Phase 0 is limited to establishing and documenting the new project:
 
-### GitHub
+1. Confirm the dedicated private repository and its access boundary.
+2. Establish the repository documentation structure and proposed application folder layout.
+3. Document the target architecture and major module boundaries.
+4. Document the initial domain model and database design principles.
+5. Define branch strategy and Development, Staging, and Production environment strategy (design only).
+6. Define security, privacy, backup, observability, and operational principles.
+7. Define the delivery phases, dependencies, risks, testing strategy, and acceptance gates.
+8. Define Phase 1 scope, measurable acceptance criteria, and the evidence required for owner review.
 
-- تم توصيل حساب GitHub `mhdslh95` بـMuse.
-- تعذر إنشاء المستودع من خلال تكامل GitHub بسبب خطأ صلاحية (`403 Resource not accessible by integration`)، حتى بعد موافقة الكتابة داخل Muse.
-- أنشأ مالك الحساب المستودع الخاص `mhdslh95/mou-engineering-erp` بنفسه، ثم ثبّت تطبيق Meta Muse AI بوصول إلى هذا المستودع فقط.
-- تم التحقق من قراءة `README.md` على الفرع الافتراضي `main`.
-- قبل رفع توثيق المرحلة صفر، كان المستودع يحتوي ملف `README.md` فقط وCommit أوليًا واحدًا (`Initial commit`)، دون Pull Requests أو Issues سابقة.
-- لم يتم حذف أو تعديل أي مستودع قديم، ولم يتم استبدال README الموجود في المستودع الجديد.
+Phase 0 does **not** include implementing application features, provisioning Neon/Render/storage, configuring production credentials, deploying services, importing external data, or connecting unrelated systems.
 
-### المستودع العام المتاح على الحساب
+## 3. Repository structure
 
-ظهر مستودع عام واحد باسم `mhdslh95/mhdslh95.github.io` بوصف “Mou creator hub - static site”. فحصت قائمة ملفاته الجذرية للقراءة فقط، وتبين أنها ملفات موقع/محتوى اجتماعي وصفحات مثل الفيديو والقنوات والنشر والتحليلات، ولا يوجد في الجذر `README.md` أو `styles.css`، رغم وجود `index.html` و`fonts.css`.
-
-لذلك لم أعتبر هذا المستودع هو التطبيق الهندسي الحالي، ولم أبنِ عليه أي استنتاج عن وظائف نظام المباني، ولم أعدّله.
-
-### التطبيق الحالي
-
-المعلومة المؤكدة الوحيدة عن ملفات التطبيق الحالي هي ما ورد في التكليف: تمت مراجعة `README.md` و`fonts.css` و`index.html` و`styles.css` مبدئيًا في سياق سابق، وهذه الملفات لا تمثل كامل الكود أو جميع الوظائف.
-
-محتوى هذه الملفات وبقية المصدر والبيانات والمرفقات غير متاح في مساحة العمل الحالية. بناءً عليه:
-
-- لا توجد قائمة موثقة بالوظائف الحالية الفعلية بعد.
-- لا يمكن تأكيد ما إذا كانت هناك قاعدة بيانات خادم أو IndexedDB أو localStorage أو ملفات Excel أو تخزين سحابي.
-- لا يمكن تأكيد المستخدمين والصلاحيات والتكاملات والاستضافة والنسخ الاحتياطي.
-- لا يجوز حذف أو استبدال أو إعادة بناء أي وظيفة باعتبارها غير موجودة.
-
-قائمة الملفات والبيانات والوصول المطلوبة موثقة في `docs/current-app-intake-checklist.md`.
-
-## 3. الوظائف الحالية والناقصة
-
-### الحالية المؤكدة
-
-غير قابلة للتحديد بالأدلة المتاحة حتى الآن. أي قائمة حالية ستكون تخمينًا، وهو ما يتعارض مع قواعد التكليف.
-
-### النطاق المطلوب الذي يجب قياس الفجوات عليه
-
-النظام المستهدف يغطي دورة حياة المشروع من المناقصة والتسعير إلى التعاقد والتجهيز والمكتب الفني والتنفيذ والجودة والسلامة والإدارة المالية والتعاقدية والتسليم والإغلاق والضمان وما بعد التنفيذ، عبر الوحدات التالية:
-
-1. الشركة والفروع والكيانات القانونية والهيكل التنظيمي والتحالفات.
-2. المناقصات ودراسة العطاءات والتسعير وتحويل العطاء الفائز إلى مشروع.
-3. المشروعات والمواقع والمباني والمناطق والقطاعات والأدوار وBOQ.
-4. دورة حياة المشروع بمراحل متوازية ومتداخلة.
-5. المكتب الفني والرسومات والإصدارات وRFI وMaterial Submittals وDesign Review والتعارضات وValue Engineering.
-6. التخطيط والجدولة وWBS وCritical Path وGantt وBaselines وتحليل التأخير وEarned Value.
-7. التنفيذ الميداني والتقارير اليومية والكميات والعمالة والمعدات والمواد والصور والمعوقات وOffline.
-8. الإدارة المالية الهندسية وضبط التكاليف والمستخلصات والتدفقات والتوقعات والانحرافات.
-9. المحاسبة المتكاملة ودليل الحسابات ومراكز التكلفة والقيود والأستاذ العام والضرائب والاحتجازات والإقفال.
-10. العقود والمطالبات والضمانات والتأمينات وخطابات الضمان والدفعات المقدمة والنزاعات.
-11. المشتريات وسلاسل الإمداد وRFQ ومقارنة العروض وأوامر الشراء وتقييم الموردين.
-12. المخازن والمواد والحركات والجرد والهالك وحد إعادة الطلب وتتبع الاستهلاك.
-13. النقل واللوجستيات والأسطول وإثبات التسليم والوقود والصيانة والتراخيص.
-14. المعدات والأصول والتوزيع وساعات التشغيل والصيانة والإنتاجية والاستغلال.
-15. الموارد البشرية والعمالة والحضور والورديات والرواتب والإجازات والتدريب والتقييم.
-16. الجودة والسلامة HSE وITP وInspection Requests وNCR وCAPA والحوادث والمؤشرات.
-17. المستندات والمراسلات والأرشيف وOCR والإصدارات والاعتمادات والصادر والوارد ومحاضر الاجتماعات.
-18. المهام وWorkflow والموافقات والحدود المالية والتصعيد وفصل المنشئ عن المعتمد.
-19. التقارير ومؤشرات الأداء والتصدير وDrill-down ومقارنة المشروعات والفروع.
-20. المخاطر والتدقيق والامتثال والتراخيص والشؤون القانونية.
-21. التسليم وPunch Lists وAs-Built وكتيبات التشغيل والضمان والصيانة والإغلاق.
-22. مركز القيادة والتحكم التنفيذي وخريطة المشروعات وتنبيهات الذكاء الاصطناعي.
-23. بوابات المالك والاستشاري ومقاولي الباطن والموردين بعزل كامل للبيانات.
-24. إدارة المعرفة والمواصفات والأكواد والدروس المستفادة وSOPs والبحث الثنائي اللغة.
-25. GIS والخرائط وحدود المواقع والأصول والصور والمركبات وتجهيز BIM.
-26. إدارة الأداء المؤسسي للمشروعات والمديرين والفرق والمقاولين والموردين والموارد.
-27. التخصيص والأتمتة والحقول والنماذج والتقارير وقواعد التنبيه دون تجاوز الأمان أو المحاسبة.
-28. الاستدامة والمياه والطاقة والمخلفات والهالك والاشتراطات والحوادث البيئية.
-29. تجهيز تطبيق ميداني مستقبلي وQR/Barcode والتوقيع الإلكتروني وOffline وAPIs مشتركة.
-30. تجهيز BIM/Revit وDWG وDrone وIoT وتحليل الصور والتكاملات الحكومية والمصرفية.
-
-بعد استلام التطبيق الحالي، يجب تحويل هذه القائمة إلى مصفوفة فجوات: موجود ويعمل / موجود جزئيًا / موجود ولا يعمل / غير موجود / غير مطلوب فعليًا، مع دليل لكل حالة وخطة حفظ أو ترحيل أو تطوير.
-
-## 4. الملفات والمكونات التي يجب الحفاظ عليها
-
-حتى اكتمال الجرد، يعامل ما يلي كمكونات محمية لا تحذف ولا تستبدل دون موافقة موثقة:
-
-- كل كود التطبيق الحالي وملفاته وخطوطه وأصوله وتراخيصها.
-- كل بيانات المشروعات والمواقع والبنود والعقود والمستخلصات والمشتريات والمخازن والعمالة والمعدات والمستندات.
-- المرفقات والصور والرسومات وملفات PDF وExcel وسجلات الاعتماد والتاريخ.
-- بيانات IndexedDB وlocalStorage إن وجدت، بما فيها قوائم المزامنة والعمليات غير المرسلة.
-- قوالب التقارير والمستندات وأرقام المراجع وحالات Workflow.
-- إعدادات الاستضافة والتكاملات وأسماء المتغيرات، دون نسخ قيم الأسرار إلى Git أو المحادثة.
-
-## 5. هيكل المشروع المستقل المقترح
+Proposed structure:
 
 ```text
 mou-engineering-erp/
 ├── apps/
-│   ├── web/          # React + TypeScript لاحقًا
-│   └── api/          # NestJS لاحقًا
-├── packages/         # العقود والأنواع ومكونات UI والإعدادات المشتركة لاحقًا
-├── database/         # مخطط PostgreSQL والترحيلات وبيانات مرجعية لاحقًا
-├── docs/             # تقارير المراحل والمعمارية والقرارات والتشغيل
-├── infra/            # تصميم البيئات والنشر والمراقبة والنسخ الاحتياطي
-├── tests/            # استراتيجية واختبارات شاملة عابرة للوحدات
-└── .github/          # CI وقوالب المراجعة لاحقًا
+│   ├── web/          # React + TypeScript application
+│   └── api/          # NestJS API
+├── packages/         # Shared contracts, types, UI, and configuration
+├── database/         # PostgreSQL schema, migrations, and reference data
+├── docs/             # Architecture, decisions, phases, and operating guides
+├── infra/            # Infrastructure definitions and environment guidance
+├── tests/            # Unit, integration, E2E, security, and regression strategy
+└── .github/          # CI workflows and contribution templates
 ```
 
-تم تجهيز هذا الهيكل محليًا كتوثيق وملفات تعريف فقط، دون كود تطبيقي، حتى لا تسبق المرحلة الأولى اعتماد التقرير.
+During Phase 0 these are structural/documentation placeholders only; they must not be represented as implemented application code.
 
-## 6. الفروع والبيئات
+## 4. Target architecture
 
-- الفرع الرئيسي: `main`، وهو مصدر الإصدارات الجاهزة بعد المراجعة والاعتماد.
-- فرع التكامل: `develop`.
-- فرع مرشح الإصدار: `staging`.
-- فروع قصيرة: `phase/<n>-<topic>` و`feature/<topic>` و`hotfix/<topic>`.
-- البيئات: Development وStaging وProduction منفصلة في قاعدة البيانات والتخزين والأسرار والحسابات والمراقبة.
-- لا نشر تلقائي إلى Production في المرحلة صفر، ولا يتم تجهيز أي بيئة فعليًا قبل اعتماد المرحلة والموافقة على التكلفة والمزود.
-- يوصى بحماية `main` و`staging` بطلبات دمج ومراجعة وفحوص حالة ومنع Force Push والحذف.
+The approved direction to detail and validate before implementation is:
 
-التفاصيل في `docs/branches-and-environments.md`.
+- **Frontend:** React + strict TypeScript, Tailwind CSS, shadcn/ui, Lucide; responsive corporate interface; Arabic RTL and English LTR; Light/Dark themes.
+- **Backend:** Node.js + NestJS, Modular Monolith, versioned REST API under `/api/v1`, OpenAPI/Swagger.
+- **Database:** PostgreSQL as the central relational store. Neon remains a candidate subject to a separate evaluation and owner approval.
+- **File storage:** Separate S3-compatible object storage, with metadata, access control, and versioning.
+- **Hosting:** Render or an alternative selected after cost, region, security, and operational evaluation.
+- **Offline capability:** Local operation queue, explicit synchronization, conflict detection, and server confirmation for sensitive financial/contractual operations.
+- **AI:** Auditable monitor/analyzer/advisor capabilities with source evidence, confidence, privacy controls, human approval, and provider abstraction.
+- **Optional services:** Python may be introduced for specialized document processing or AI workloads when justified.
 
-## 7. المعمارية المقترحة
+## 5. Product scope and module map
 
-الأساس المقترح للتحقق، لا للاعتماد النهائي قبل فحص التطبيق الحالي وقيود التشغيل:
+The new system is intended to cover the full engineering-project lifecycle, from tender study and pricing through project setup, technical office, planning, site execution, commercial and financial control, procurement, inventory, resources, quality, HSE, correspondence, handover, warranty, and post-completion.
 
-- **Frontend:** React + TypeScript strict + Tailwind CSS + shadcn/ui + Lucide، عربي RTL وإنجليزي LTR، متجاوب، Light/Dark، Design System مؤسسي.
-- **Backend:** Node.js + NestJS كـModular Monolith، REST `/api/v1`، OpenAPI، Validation خادمي، أخطاء موحدة، Jobs/Webhooks.
-- **Database:** PostgreSQL مركزي، مع تقييم Neon من حيث الأداء والتكلفة والنسخ الاحتياطي والاستعادة وزمن الاستجابة.
-- **Files:** تخزين S3-compatible منفصل، Metadata وإصدارات وصلاحيات وروابط مؤقتة داخل النظام.
-- **Hosting:** تقييم Render وبدائل مناسبة من حيث المنطقة والتكلفة والتوسع وفصل البيئات والRollback والدعم.
-- **Offline:** قاعدة محلية وقائمة عمليات ومزامنة وكشف تعارضات دون كتابة فوق البيانات، وتأكيد خادمي للعمليات المالية والتعاقدية الحساسة.
-- **AI:** طبقة مراقب ومحلل ومستشار، مرتبطة بالمصادر ودرجة الثقة وحدود التحليل، مع موافقة بشرية وضوابط تكلفة وخصوصية وإمكانية تبديل المزود.
-- **Python:** خدمات متخصصة اختيارية للمستندات والتحليلات والذكاء الاصطناعي عند الحاجة، دون اعتماد الوظائف الأساسية عليها.
+The detailed module map must include company/legal entities and branches; tenders; projects/sites/buildings/BOQ; technical office and design; planning and scheduling; field execution; cost control and accounting; contracts and claims; procurement and suppliers; inventory; fleet and logistics; equipment and assets; HR and labor; QA/QC and HSE; documents and correspondence; workflows and approvals; reporting and KPIs; risks, audit, and compliance; handover and warranty; executive control center; external-party portals; knowledge management; GIS; institutional performance; configuration and automation; sustainability; future mobile readiness; and future BIM/CAD/Drone/IoT integrations.
 
-خريطة الوحدات والتدفقات والأمان والمزامنة في `docs/architecture.md`.
+This is a new product scope, not a claim that any of these functions exist in another application.
 
-## 8. تصميم قاعدة البيانات المبدئي
+## 6. Security and operational principles
 
-يعتمد التصميم على مصادر موحدة للبيانات الرئيسية وربط كل سجل بالكيان القانوني والفرع والمشروع والموقع والمبنى/المنطقة وبند BOQ والنشاط ومركز التكلفة والعملة عند الحاجة.
+- HTTPS/TLS in deployed environments; secure password/session handling and optional 2FA.
+- Server-side authorization at user, legal entity, branch, project, site, module, operation, and financial-limit levels.
+- Separation of creator and approver for controlled workflows.
+- Input validation, output encoding, CSRF protections where applicable, rate limiting, and protection against injection and common web vulnerabilities.
+- Secrets stored only in approved secret managers/environment configuration; never committed to Git.
+- Append-only audit trail for sensitive actions.
+- Encrypted backups, tested restoration, retention policy, and documented disaster-recovery objectives.
+- Separate Development, Staging, and Production data, credentials, storage, and access.
+- No production deployment, paid resource provisioning, or external integration without explicit owner approval.
 
-المجموعات الرئيسية:
+## 7. Delivery roadmap
 
-- التنظيم والهوية والصلاحيات والتفويضات والتدقيق.
-- الأطراف والبيانات الرئيسية والدول والعملات وأسعار الصرف والضرائب والفترات المالية.
-- المناقصات والتسعير والمشروعات والمواقع والمباني وBOQ والميزانيات.
-- المكتب الفني والتخطيط والتنفيذ الميداني والجودة والسلامة.
-- المالية والمحاسبة والعقود والمستخلصات والمطالبات والضمانات.
-- المشتريات والمخازن واللوجستيات والأسطول والمعدات والأصول.
-- الموارد البشرية والعمالة والرواتب المقيدة الصلاحيات.
-- المستندات والمراسلات وWorkflow والمهام والإشعارات.
-- المخاطر والامتثال والتسليم والضمان والمعرفة والأداء والاستدامة.
-- تشغيلات الذكاء الاصطناعي ونتائجها ومصادرها وتوصياتها وملاحظات المستخدمين.
-- نماذج قراءة ومؤشرات تنفيذية مجمعة قابلة للمطابقة مع البيانات المصدر.
-
-قواعد سلامة أساسية: مفاتيح وعلاقات وقيود حالة، أموال دون Floating Point، قيود محاسبية متوازنة وتصحيح بالعكس، حركات مخزون إضافية لا تعدل تاريخيًا، Baselines وإصدارات مستندات معتمدة غير قابلة للتعديل، Idempotency للمزامنة والاستيراد وWebhooks، وسجل تدقيق إضافي فقط.
-
-التفاصيل في `docs/database-design.md`.
-
-## 9. مخاطر الترحيل
-
-أعلى المخاطر قبل الجرد:
-
-1. فقدان بيانات محلية في IndexedDB/localStorage أو عمليات Offline غير متزامنة.
-2. مرفقات غير مرتبطة بسجلات أو روابط ملفات مكسورة أو إصدارات متعددة غير موثقة.
-3. معرفات مكررة أو علاقات يتيمة أو حالات نصية غير موحدة.
-4. اختلاف العملات وأسعار الصرف والضرائب والاحتجازات بين الدول والكيانات.
-5. مستخلصات أو قيود محاسبية تاريخية لا تطابق العقود والميزانيات.
-6. صلاحيات حالية أوسع من المسؤولية الفعلية، خصوصًا الرواتب والبيانات المالية.
-7. اعتماد وظائف على خدمات خارجية أو مفاتيح أو حدود استخدام غير موثقة.
-8. ملفات DWG/BIM أو Excel بمعادلات وماكرو وقواعد عمل مخفية.
-9. ترحيل أثناء استمرار إدخال البيانات دون تجميد أو مزامنة تزايدية وخطة قطع واضحة.
-10. غياب نسخ احتياطي مجرب الاستعادة أو عدم معرفة RPO/RTO المقبولين.
-
-خطة الترحيل الآمنة: جرد كامل، Mapping، نسخة احتياطية، ترحيل تجريبي معزول، مطابقة أعداد ومجاميع وبصمات ملفات وعلاقات وعينات، قائمة استثناءات، اختبار قبول، قطع مرحلي، Rollback، وإبقاء النظام القديم مرجعًا حتى الاعتماد.
-
-## 10. خطة التنفيذ بالمراحل
-
-| المرحلة | النطاق | بوابة الخروج |
+| Phase | Scope | Exit gate |
 |---|---|---|
-| 0 | الفحص والتوثيق والمعمارية وخطة الترحيل | اعتماد هذا التقرير واستكمال جرد التطبيق الحالي |
-| 1 | الهوية والصلاحيات والشركة والفروع والمشروعات والمواقع والبيانات الرئيسية وقاعدة البيانات والمستندات الأساسية وWorkflow وAudit وAPIs | اختبارات صلاحيات وبيانات وواجهات من البداية للنهاية واعتماد المستخدم |
-| 2 | المكتب الفني وBOQ والتخطيط والتنفيذ الميداني والتقارير والكميات والجودة والسلامة وOffline/Sync | قبول تشغيلي ميداني واختبارات تعارض ومزامنة |
-| 3 | المحاسبة وضبط التكاليف والعقود والمستخلصات والمطالبات والمشتريات والموردون والمخازن | مطابقة مالية ومراجعة مختصين واختبارات إقفال وصلاحيات |
-| 4 | الموارد البشرية والعمالة والمعدات والأسطول واللوجستيات والتسليم والأداء والتقارير المؤسسية | قبول إداري وتشغيلي وتقارير مطابقة للمصدر |
-| 5 | الذكاء الاصطناعي: مراقب ومحلل ومستشار ومستندات ومعرفة وتوقعات وتنبيهات | تقييم دقة ومصادر وخصوصية وتكلفة وموافقة بشرية |
-| 6 | ترحيل البيانات والمرفقات والتكاملات وGIS وبوابات خارجية وتجهيز BIM والموبايل | مطابقة ترحيل كاملة وخطة قطع وRollback مجربة |
-| 7 | اختبارات شاملة وقبول وأداء وأمان وOffline واستعادة وتوثيق وإطلاق تدريجي | إصدار مستقر وموافقة إنتاج صريحة وخطة تراجع |
+| 0 | Greenfield foundation, architecture, repository structure, security principles, roadmap, and acceptance criteria | All Phase 0 deliverables reviewed and explicitly approved by the owner |
+| 1 | Core identity, authorization, organization, branches, projects, sites, master data, database foundation, documents, workflows, audit, and API | Demonstrated end-to-end tests and owner acceptance |
+| 2 | Technical office, BOQ, planning, field execution, quantities, QA/QC, HSE, offline and synchronization | Operational acceptance and sync/conflict tests |
+| 3 | Accounting, cost control, contracts, payment certificates, claims, procurement, suppliers, and inventory | Financial reconciliation and specialist review |
+| 4 | HR, labor, equipment, fleet, logistics, handover, enterprise reporting, and performance | Operational and reporting acceptance |
+| 5 | AI monitor/analyzer/advisor, document intelligence, knowledge, forecasts, and alerts | Accuracy, source traceability, privacy, cost, and human-approval validation |
+| 6 | Approved external integrations, GIS, external portals, and future BIM/mobile enablement | Integration acceptance and security review |
+| 7 | Full regression, security, performance, accessibility, offline, backup/restore, UAT, and controlled release | Explicit production-release approval and rollback readiness |
 
-كل مرحلة تنتهي بتقرير يتضمن النطاق والمنفذ وغير المنفذ والاختبارات والأخطاء والمخاطر والأدلة ونسبة الإنجاز الفعلية وخطة المرحلة التالية وخطة التراجع.
+Every phase must produce a scope report, implementation evidence, test results, open defects, risks, and a proposed next-phase plan. No phase advances automatically.
 
-## 11. تقدير المخاطر والتبعيات والتكلفة التقنية
+## 8. Phase 0 closure criteria
 
-لا يمكن تقديم سعر أو مدة نهائية قبل جرد التطبيق الحالي وعدد المستخدمين والمشروعات وحجم البيانات والمرفقات والدول وقواعد المحاسبة والتكاملات. التقدير التالي إطار تخطيطي أولي، وليس عرض سعر:
+Phase 0 is complete only when all of the following are delivered and reviewed:
 
-- **المرحلة صفر التكميلية بعد استلام المصدر والبيانات:** عادة 1–3 أسابيع عمل تحليلي، حسب حجم الكود والبيانات وتوفر أصحاب القرار.
-- **المرحلة الأولى:** عادة 6–12 أسبوعًا لفريق صغير متكامل، إذا ثبتت المعمارية ولم تظهر تعقيدات هوية/صلاحيات استثنائية.
-- **المراحل 2–4:** كل مرحلة قد تمتد من 6 إلى 16 أسبوعًا أو أكثر حسب عمق الوحدات والتقارير والاعتمادات والتكاملات.
-- **المرحلتان 5–6:** تعتمدان بشدة على جودة البيانات والمستندات والتكاملات وحجم الترحيل؛ لا يصح تقديرهما بدقة قبل الجرد.
-- **المرحلة 7:** 3–8 أسابيع للاختبارات والقبول والاستعادة والإطلاق التدريجي، بعد استقرار النطاق.
+1. A dedicated private repository is confirmed, with no dependency on or access requirement to unrelated repositories or systems.
+2. The repository structure and branch strategy are documented.
+3. The proposed Development/Staging/Production separation is documented; no environment is assumed to be provisioned.
+4. The target architecture, module boundaries, and API approach are documented.
+5. The initial domain model and PostgreSQL design principles are documented.
+6. Security, privacy, access control, audit, backup, recovery, and operational principles are documented.
+7. The phase roadmap, dependencies, risks, and owner approval gates are documented.
+8. Phase 1 scope and measurable acceptance criteria are complete.
+9. The documentation contains no requirement to inspect, receive, compare, preserve, connect to, or migrate any legacy application or its data.
+10. A Phase 0 completion report and a list of outstanding decisions are submitted to the owner.
+11. The owner explicitly approves Phase 0 closure and separately authorizes Phase 1 commencement.
 
-محركات التكلفة:
+**Not required for Phase 0 closure:** legacy source code, legacy application access, legacy database exports, browser storage, attachments, screenshots, function inventories, parity matrices, or migration plans.
 
-- فريق منتج وهندسة وجودة وأمن وDevOps وتصميم وخبرة ERP/مقاولات ومحاسبة.
-- استضافة التطبيق وقاعدة البيانات والتخزين والنسخ الاحتياطي والمراقبة ونقل البيانات.
-- مزودو الذكاء الاصطناعي وOCR والخرائط والرسائل والتوقيع الإلكتروني والتكاملات الحكومية/المصرفية.
-- تراخيص أدوات الجدولة أو BIM أو اختبارات الأداء والأمان عند الحاجة.
-- تدريب المستخدمين وتنظيف البيانات والترحيل والدعم والتشغيل.
+## 9. Immediate next deliverable
 
-التبعيات الحرجة: مصدر التطبيق الحالي، جرد البيانات والمرفقات، قرارات المحاسبة والضرائب، مصفوفة الصلاحيات، عينات BOQ والمستخلصات والعقود والتقارير، اختيار مزودي الاستضافة وقاعدة البيانات والتخزين، وسياسات الاحتفاظ والنسخ الاحتياطي.
+The next Muse deliverable is a **Greenfield Project Foundation & Phase 0 Closure Package**, containing:
 
-## 12. معايير قبول المرحلة الأولى
+- Repository and branch verification.
+- Final architecture and module-boundary document.
+- Initial domain/database model.
+- Environment and deployment strategy (documentation only).
+- Security and operational baseline.
+- Phase 1 implementation backlog, ordered by dependency.
+- Phase 1 acceptance-test matrix.
+- Risks, unresolved decisions, and explicit exclusions.
+- A concise Phase 0 completion report with evidence and a request for owner approval.
 
-لا تقبل المرحلة الأولى إلا بإثبات عملي أن:
-
-1. تسجيل الدخول واستعادة كلمة المرور وإدارة الجلسات والأجهزة تعمل، و2FA الاختياري يعمل إن اعتمد ضمن النطاق.
-2. الصلاحيات مطبقة على الخادم حسب الدور والكيان والفرع والمشروع والموقع والوحدة والعملية والحد المالي.
-3. إنشاء وتعديل وأرشفة الشركة والفروع والكيانات والإدارات والمستخدمين والمشروعات والمواقع تتم دون فقدان التاريخ.
-4. البيانات الرئيسية موحدة ولا تنشئ الوحدات نسخًا متعارضة للأطراف أو المشروعات أو المواد أو المعدات.
-5. قاعدة البيانات تستخدم Migrations موثقة وقابلة للتراجع، مع قيود سلامة ومعاملات آمنة.
-6. المستندات الأساسية ترفع وتنزّل بإصدارات وصلاحيات وروابط مؤقتة وبصمات تحقق.
-7. Workflow والمهام والاعتمادات والرفض المعلل والتصعيد وفصل المنشئ عن المعتمد تعمل حسب الإعداد.
-8. Audit Log يسجل العمليات الحساسة ولا يعدله المستخدم العادي.
-9. APIs موثقة بـOpenAPI ومُصدّرة الإصدارات ومحمية بالتحقق والصلاحيات ومعالجة أخطاء موحدة.
-10. العربية RTL والإنجليزية LTR والوضعان الفاتح والداكن والتجاوب مع الشاشات مثبتة باختبارات استخدام.
-11. Unit وIntegration وE2E وSecurity وPerformance وRegression Tests ذات الصلة ناجحة وموثقة.
-12. النسخ الاحتياطي والاستعادة في بيئة اختبار مثبتان، وتوجد خطة Rollback.
-13. توثيق المستخدم والإدارة والمطور محدث، ولا توجد أخطاء حرجة مفتوحة دون قبول موثق للمخاطر.
-14. يقدم تقرير مرحلة بالأدلة ويعتمده مالك المشروع قبل الانتقال إلى المرحلة الثانية.
-
-## 13. القرارات والمدخلات المطلوبة الآن
-
-1. إنشاء المستودع الخاص `mou-engineering-erp` واختياره لتطبيق Muse، أو تأكيد اسم/منظمة بديلة.
-2. توفير التطبيق الحالي للقراءة فقط: مستودع مختار للوصول أو أرشيف مصدر كامل دون أسرار.
-3. توفير جرد البيانات والمرفقات وعينات منقحة وفق قائمة الاستلام.
-4. تأكيد الدول والكيانات والفروع والعملات واللغة الأساسية وتقارير الإدارة ذات الأولوية.
-5. تأكيد ما إذا كانت هناك بيئة Staging أو نسخة تجريبية آمنة للفحص.
-6. اعتماد أو تعديل المعمارية والفروع والبيئات المقترحة قبل بدء المرحلة الأولى.
-
-## 14. الخلاصة
-
-المشروع المستقل مهيأ من ناحية الهيكل والتوثيق وخطة المرحلة صفر، لكن تقرير الفحص لا يمكن إغلاقه بصدق قبل الوصول إلى التطبيق الحالي وبياناته. الخطوة التالية ليست بناء الواجهات، بل إنشاء المستودع واختياره للوصول، ثم استلام مصدر التطبيق الحالي وجرد البيانات والمرفقات لإنتاج مصفوفة وظائف وفجوات وترحيل موثقة بالأدلة واعتمادها قبل المرحلة الأولى.
+Muse must not start Phase 1 implementation until the owner approves this package and explicitly authorizes the start.
