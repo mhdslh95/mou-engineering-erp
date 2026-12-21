@@ -168,7 +168,15 @@ export class AuthorityRepository {
     const { rows } = await this.q(c).query<Row>(`UPDATE authority_delegations SET status='revoked',revoked_at=now(),revoked_by=$3 WHERE id=$1 AND legal_entity_id=$2 AND status='active' RETURNING *`, [id, entity, actor.id]);
     return rows[0] ? this.mapDelegation(rows[0], c) : null;
   }
-  async delegateProfileExists(actorId: string, entity: string, c?: Queryable) {
+  // Serialises cumulative usage per holder so a check-then-insert cannot be raced by a
+  // parallel request from the same actor on the same operation and currency.
+  async lockUsage(actorId: string, entity: string, operation: AuthorityOperation, currency: string, c?: Queryable) {
+    await this.q(c).query(`INSERT INTO authority_usage_locks(legal_entity_id,holder_actor_id,operation,currency) VALUES($1,$2,$3,$4)
+      ON CONFLICT (legal_entity_id,holder_actor_id,operation,currency) DO NOTHING`, [entity, actorId, operation, currency]);
+    await this.q(c).query(`SELECT 1 AS locked FROM authority_usage_locks
+      WHERE legal_entity_id=$1 AND holder_actor_id=$2 AND operation=$3 AND currency=$4 FOR UPDATE`, [entity, actorId, operation, currency]);
+  }
+  async profileExists(actorId: string, entity: string, c?: Queryable) {
     const { rows } = await this.q(c).query<Row>(`SELECT EXISTS(SELECT 1 FROM user_profiles WHERE legal_entity_id=$1 AND actor_id=$2 AND status='active') AS ok`, [entity, actorId]);
     return Boolean(rows[0].ok);
   }

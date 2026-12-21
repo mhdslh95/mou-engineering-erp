@@ -1,9 +1,9 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import type { CreateRoleAssignmentInput, CreateRoleInput, PermissionKey, UpdateRoleInput } from '@mou/contracts';
+import { PERMISSION_KEYS, type CreateRoleAssignmentInput, type CreateRoleInput, type PermissionKey, type UpdateRoleInput } from '@mou/contracts';
 import { DatabaseService } from '../database/database.service';
 import { RolesRepository } from './roles.repository';
 import type { Actor } from '../common/actor';
-export const permissionKeys:PermissionKey[]=['projects.read','projects.write','documents.read','documents.write','tasks.read','tasks.write','master_data.read','master_data.write','employees.read','employees.write','audit.read','roles.manage','finance.request','finance.approve'];
+export const permissionKeys:PermissionKey[]=[...PERMISSION_KEYS];
 const unique=(e:unknown)=>typeof e==='object'&&e!==null&&'code'in e&&(e as {code?:string}).code==='23505';
 @Injectable() export class RolesService{
  constructor(private readonly repo:RolesRepository,private readonly db:DatabaseService){}

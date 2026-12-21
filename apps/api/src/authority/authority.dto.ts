@@ -1,8 +1,8 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayUnique, IsArray, IsIn, IsInt, IsISO8601, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Length, Matches, Min } from 'class-validator';
-import type { AuthorityDecision, AuthorityOperation, AuthorityPeriod, OrganizationStatus, PermissionKey } from '@mou/contracts';
-import { permissionKeys } from '../roles/roles.service';
+import { PERMISSION_KEYS, type AuthorityDecision, type AuthorityOperation, type AuthorityPeriod, type OrganizationStatus, type PermissionKey } from '@mou/contracts';
+const permissionKeys: PermissionKey[] = [...PERMISSION_KEYS];
 
 export const authorityOperations: AuthorityOperation[] = ['document.approve', 'purchase.request', 'payment.release', 'contract.award', 'expense.approve'];
 export const authorityPeriods: AuthorityPeriod[] = ['per_transaction', 'per_day', 'per_month'];

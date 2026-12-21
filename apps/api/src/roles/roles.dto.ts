@@ -1,9 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { ArrayUnique, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Min } from 'class-validator';
-import type { OrganizationStatus, PermissionKey } from '@mou/contracts';
+import { PERMISSION_KEYS, type OrganizationStatus, type PermissionKey } from '@mou/contracts';
 const statuses:OrganizationStatus[]=['active','archived'];
-const permissions:PermissionKey[]=['projects.read','projects.write','documents.read','documents.write','tasks.read','tasks.write','master_data.read','master_data.write','employees.read','employees.write','audit.read','roles.manage','finance.request','finance.approve'];
+const permissions:PermissionKey[]=[...PERMISSION_KEYS];
 export class CreateRoleDto{
  @ApiPropertyOptional() @IsOptional() @IsUUID() id?:string;
  @ApiProperty() @IsUUID() legalEntityId!:string;

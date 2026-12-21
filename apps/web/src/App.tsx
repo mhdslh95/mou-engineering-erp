@@ -1,5 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Building2, CloudOff, FolderKanban, MapPin, Moon, Plus, RefreshCw, Search, Sun, Wifi, type LucideIcon } from 'lucide-react';
+import { permissionCatalog } from './lib/permissions';
 import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditEvent, SearchResult, Employee, Role, RoleAssignment, UserProfile, CostCenter, NumberingRule, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
 import { api, isHttpError } from './lib/api';
 import { enqueue, loadQueue, removeOperations } from './lib/offline-queue';
@@ -54,7 +55,7 @@ export default function App() {
   const [numberingForm, setNumberingForm] = useState({ documentType: 'document', prefix: 'DOC-', padding: 6 });
   const [costCenterForm, setCostCenterForm] = useState({ code: '', nameAr: '', nameEn: '' });
   const [profileForm, setProfileForm] = useState({ actorId: '', displayNameAr: '', displayNameEn: '', email: '' });
-  const [roleForm, setRoleForm] = useState({ code: '', nameAr: '', nameEn: '', permissions: 'projects.read' });
+  const [roleForm, setRoleForm] = useState({ code: '', nameAr: '', nameEn: '', permissions: ['projects.read'] as string[] });
   const [employeeForm, setEmployeeForm] = useState({ code: '', nameAr: '', nameEn: '', jobTitle: '', email: '' });
   const [taskForm, setTaskForm] = useState({ titleAr: '', titleEn: '', assigneeId: 'local-admin', priority: 'normal' });
   const [documentForm, setDocumentForm] = useState({ documentType: 'contract', titleAr: '', titleEn: '', referenceCode: '' });
@@ -263,8 +264,8 @@ export default function App() {
   async function submitRole(event: FormEvent) {
     event.preventDefault(); if (!selectedEntityId) return;
     try {
-      await api.createRole({ legalEntityId: selectedEntityId, code: roleForm.code, nameAr: roleForm.nameAr, nameEn: roleForm.nameEn, permissions: roleForm.permissions.split(',').map((value) => value.trim()).filter(Boolean) });
-      setRoleForm({ code: '', nameAr: '', nameEn: '', permissions: 'projects.read' }); setNotice('تم إنشاء الدور.'); await refresh();
+      await api.createRole({ legalEntityId: selectedEntityId, code: roleForm.code, nameAr: roleForm.nameAr, nameEn: roleForm.nameEn, permissions: roleForm.permissions });
+      setRoleForm({ code: '', nameAr: '', nameEn: '', permissions: ['projects.read'] }); setNotice('تم إنشاء الدور.'); await refresh();
     } catch (err) { setError(isHttpError(err) ? `رفض الخادم الدور (${err.status}): ${err.message}` : 'تعذر إنشاء الدور.'); }
   }
   async function submitEmployee(event: FormEvent) {
@@ -637,7 +638,14 @@ export default function App() {
             <Input required placeholder="الكود" value={roleForm.code} onChange={e=>setRoleForm({...roleForm,code:e.target.value})} />
             <Input required placeholder="اسم الدور بالعربية" value={roleForm.nameAr} onChange={e=>setRoleForm({...roleForm,nameAr:e.target.value})} />
             <Input required placeholder="Role name in English" value={roleForm.nameEn} onChange={e=>setRoleForm({...roleForm,nameEn:e.target.value})} />
-            <Input required placeholder="projects.read, tasks.write" value={roleForm.permissions} onChange={e=>setRoleForm({...roleForm,permissions:e.target.value})} />
+            <fieldset className="md:col-span-2 grid gap-1 sm:grid-cols-2">
+              <legend className="mb-1 text-sm text-muted-foreground">الصلاحيات</legend>
+              {permissionCatalog.map(permission=><label key={permission.key} className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={roleForm.permissions.includes(permission.key)} onChange={e=>setRoleForm({...roleForm,permissions:e.target.checked?[...roleForm.permissions,permission.key]:roleForm.permissions.filter(key=>key!==permission.key)})} />
+                <span>{permission.label}</span>
+                <code className="text-xs text-muted-foreground">{permission.key}</code>
+              </label>)}
+            </fieldset>
             <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء دور</Button>
           </form>
           <div className="mt-4 grid gap-2">{roles.map(role=><div key={role.id} className="rounded-lg border p-3 text-sm">

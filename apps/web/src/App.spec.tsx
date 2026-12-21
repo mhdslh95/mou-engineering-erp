@@ -10,5 +10,7 @@ describe('App', () => {
     render(<App />);
     expect(await screen.findByText('مشروع اختبار')).toBeInTheDocument();
     expect(screen.getByText('مزامنة Offline')).toBeInTheDocument();
+    expect(screen.getByLabelText(/^اعتماد مالي/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^طلب اعتماد مالي/)).toBeInTheDocument();
   });
 });

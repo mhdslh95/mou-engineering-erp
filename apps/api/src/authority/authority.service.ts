@@ -1,6 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import type { AuthorityApproval, AuthorityDecisionInput, AuthorityEvaluation, AuthorityLevel, AuthorityLimit, AuthorityOperation, AuthorityPeriod, CreateAuthorityDelegationInput, CreateAuthorityLimitInput, RequestAuthorityApprovalInput, UpdateAuthorityLimitInput } from '@mou/contracts';
-import { DatabaseService } from '../database/database.service';
+import { DatabaseService, type Queryable } from '../database/database.service';
 import type { Actor } from '../common/actor';
 import { AuthorityRepository, type AuthorityScope } from './authority.repository';
 
@@ -79,7 +79,9 @@ export class AuthorityService {
     if (endsAt.getTime() - startsAt.getTime() > MAX_DELEGATION_DAYS * 24 * 60 * 60 * 1000)
       throw new BadRequestException(`Delegation window cannot exceed ${MAX_DELEGATION_DAYS} days`);
     return this.db.transaction(async c => {
-      if (!await this.repo.delegateProfileExists(input.delegateActorId, input.legalEntityId, c))
+      if (!await this.repo.profileExists(input.delegatorActorId, input.legalEntityId, c))
+        throw new BadRequestException('Delegator has no active user profile in this legal entity');
+      if (!await this.repo.profileExists(input.delegateActorId, input.legalEntityId, c))
         throw new BadRequestException('Delegate has no active user profile in this legal entity');
       for (const permission of permissions) {
         // Only permissions the delegator actually holds through a role assignment can be handed on;
@@ -102,22 +104,22 @@ export class AuthorityService {
     });
   }
 
-  async evaluate(actor: Actor, input: { legalEntityId: string; operation: AuthorityOperation; amount: number; currency: string } & AuthorityScope): Promise<AuthorityEvaluation> {
+  async evaluate(actor: Actor, input: { legalEntityId: string; operation: AuthorityOperation; amount: number; currency: string } & AuthorityScope, c?: Queryable): Promise<AuthorityEvaluation> {
     const amount = money(input.amount);
     if (!(amount > 0)) throw new BadRequestException('amount must be greater than zero');
     const currency = String(input.currency ?? '').toUpperCase();
     if (!/^[A-Z]{3}$/.test(currency)) throw new BadRequestException('currency must be a 3-letter ISO code');
     const scope: AuthorityScope = { branchId: input.branchId ?? null, departmentId: input.departmentId ?? null, projectId: input.projectId ?? null, siteId: input.siteId ?? null };
-    if (!await this.repo.hasPermission(actor.id, input.legalEntityId, 'finance.request', scope))
+    if (!await this.repo.hasPermission(actor.id, input.legalEntityId, 'finance.request', scope, c))
       throw new ForbiddenException('Permission denied: finance.request');
-    const limits = await this.repo.effectiveLimits(actor.id, input.legalEntityId, input.operation, currency, scope);
+    const limits = await this.repo.effectiveLimits(actor.id, input.legalEntityId, input.operation, currency, scope, c);
     let best: { limit: AuthorityLimit; source: AuthorityEvaluation['source']; used: number } | null = null;
     for (const item of limits) {
-      const used = item.limit.period === 'per_transaction' ? 0 : await this.repo.usedAmount(actor.id, input.legalEntityId, input.operation, currency, usageWindowStart(item.limit.period));
+      const used = item.limit.period === 'per_transaction' ? 0 : await this.repo.usedAmount(actor.id, input.legalEntityId, input.operation, currency, usageWindowStart(item.limit.period), c);
       const within = amount <= item.limit.maxAmount && (item.limit.period === 'per_transaction' || used + amount <= item.limit.maxAmount);
       if (within && (!best || item.limit.maxAmount > best.limit.maxAmount)) best = { limit: item.limit, source: item.source, used };
     }
-    const highest = await this.repo.highestLimit(input.legalEntityId, input.operation, currency, scope);
+    const highest = await this.repo.highestLimit(input.legalEntityId, input.operation, currency, scope, c);
     const top = limits[0] ?? null;
     if (best) {
       return {
@@ -128,7 +130,7 @@ export class AuthorityService {
     }
     const level: AuthorityLevel = highest !== null && amount <= highest ? 'level_2' : 'level_3';
     const usedTop = top && top.limit.period !== 'per_transaction'
-      ? await this.repo.usedAmount(actor.id, input.legalEntityId, input.operation, currency, usageWindowStart(top.limit.period))
+      ? await this.repo.usedAmount(actor.id, input.legalEntityId, input.operation, currency, usageWindowStart(top.limit.period), c)
       : 0;
     return {
       allowed: false, level, operation: input.operation, currency, amount,
@@ -143,8 +145,12 @@ export class AuthorityService {
   }
 
   async requestApproval(actor: Actor, input: RequestAuthorityApprovalInput) {
-    const evaluation = await this.evaluate(actor, input);
     return this.db.transaction(async c => {
+      // The ceiling is checked against usage and then a row is inserted. Holding the holder's
+      // usage lock for the rest of this transaction makes that pair atomic, so two parallel
+      // requests can never both fit under a ceiling they jointly exceed.
+      await this.repo.lockUsage(actor.id, input.legalEntityId, input.operation, input.currency.toUpperCase(), c);
+      const evaluation = await this.evaluate(actor, input, c);
       const approval = await this.repo.createApproval({
         legalEntityId: input.legalEntityId, operation: input.operation, entityType: input.entityType, entityId: input.entityId,
         amount: evaluation.amount, currency: evaluation.currency,

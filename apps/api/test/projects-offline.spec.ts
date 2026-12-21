@@ -60,19 +60,19 @@ async function setup() {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await admin.end();
     pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
     }
   } else {
     const mem = newDb();
     const { Pool } = mem.adapters.createPg();
     pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql']) {
       const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
       // pg-mem cannot parse PL/pgSQL triggers, lacks char_length/btrim, and cannot replace a named
       // CHECK constraint in place; real PostgreSQL runs the complete migration. Trigger definitions
       // and the permission-key constraint are asserted separately.
-      await pool.query(sql.split('CREATE OR REPLACE FUNCTION set_updated_at')[0].replace(/DO \$\$[\s\S]*?END \$\$;/g, '').replace(/DROP TRIGGER[\s\S]*?;/g, '').replace(/CREATE TRIGGER[\s\S]*?;/g, '').replace(/CREATE UNIQUE INDEX IF NOT EXISTS party_contacts_one_primary_idx[\s\S]*?;/g, '').replace(/ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text USING entity_id::text;/g, 'ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text;').replace(/ CHECK \(sha256 ~ '\^\[0-9a-f\]\{64\}\$'\)/g, '').replace(/ AND char_length\(currency\) = 3/g, '').replace(/ CHECK \(char_length\(btrim\(reason\)\) >= 10\)/g, '').replace(/ALTER TABLE role_permissions ADD CONSTRAINT role_permissions_permission_key_check CHECK \(permission_key IN \([\s\S]*?\)\);/g, '').replace(/ CHECK \(permission_key IN \([\s\S]*?\)\)/g, ''));
+      await pool.query(sql.split('CREATE OR REPLACE FUNCTION set_updated_at')[0].replace(/DO \$\$[\s\S]*?END \$\$;/g, '').replace(/DROP TRIGGER[\s\S]*?;/g, '').replace(/CREATE TRIGGER[\s\S]*?;/g, '').replace(/CREATE UNIQUE INDEX IF NOT EXISTS party_contacts_one_primary_idx[\s\S]*?;/g, '').replace(/ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text USING entity_id::text;/g, 'ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text;').replace(/ CHECK \(sha256 ~ '\^\[0-9a-f\]\{64\}\$'\)/g, '').replace(/ AND char_length\(currency\) = 3/g, '').replace(/ CHECK \(char_length\(btrim\(reason\)\) >= 10\)/g, '').replace(/ALTER TABLE role_permissions ADD CONSTRAINT role_permissions_permission_key_check CHECK \(permission_key IN \([\s\S]*?\)\);/g, '').replace(/ CHECK \(permission_key IN \([\s\S]*?\)\)/g, '').replace(/ FOR UPDATE/g, ''));
     }
   }
   await pool.query(`INSERT INTO legal_entities(id,code,name_ar,name_en,country_code,base_currency)
@@ -909,6 +909,12 @@ describe('Projects & Sites vertical with Offline foundation', () => {
       legalEntityId: entityId, delegatorActorId: 'head-1', delegateActorId: 'no-profile',
       permissions: ['finance.approve'], reason: 'no profile delegate', endsAt: new Date(Date.now() + 86400000).toISOString(),
     }, actor)).rejects.toMatchObject({ status: 400 });
+    const ghostRole = await roles.create({ legalEntityId: entityId, code: 'GHOST', nameAr: 'بلا ملف', nameEn: 'No profile', permissions: ['finance.approve'] }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: ghostRole.id, actorId: 'head-no-profile' }, actor);
+    await expect(authority.createDelegation({
+      legalEntityId: entityId, delegatorActorId: 'head-no-profile', delegateActorId: 'deputy-1',
+      permissions: ['finance.approve'], reason: 'delegator without profile', endsAt: new Date(Date.now() + 86400000).toISOString(),
+    }, actor)).rejects.toMatchObject({ status: 400 });
 
     const active = await authority.createDelegation({
       legalEntityId: entityId, delegatorActorId: 'head-1', delegateActorId: 'deputy-1',
@@ -1008,6 +1014,23 @@ describe('Projects & Sites vertical with Offline foundation', () => {
       'authority_approval.approved', 'authority_approval.approved_escalated',
       'authority_approval.requested', 'authority_approval.requested', 'authority_approval.requested',
     ]);
+  }, 60000);
+
+
+  itRealDatabase('serialises parallel requests against a cumulative daily ceiling', async () => {
+    const { authority, roles, userProfiles } = await setup();
+    await userProfiles.create({ legalEntityId: entityId, actorId: 'race-1', displayNameAr: 'سباق', displayNameEn: 'Race' }, actor);
+    const role = await roles.create({ legalEntityId: entityId, code: 'RACE', nameAr: 'سباق', nameEn: 'Race', permissions: ['finance.request'] }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: role.id, actorId: 'race-1' }, actor);
+    await authority.createLimit({ legalEntityId: entityId, roleId: role.id, operation: 'payment.release', currency: 'EGP', maxAmount: 10000, period: 'per_day' }, actor);
+    const requester = { id: 'race-1', role: 'viewer' as const };
+    const request = () => authority.requestApproval(requester, {
+      legalEntityId: entityId, operation: 'payment.release', entityType: 'payment', entityId: 'PAY-1', amount: 6000, currency: 'EGP',
+    });
+    const results = await Promise.allSettled([request(), request()]);
+    const levels = results.map(result => result.status === 'fulfilled' ? result.value.requiredLevel : 'rejected').sort();
+    // 6000 + 6000 crosses the 10000 daily ceiling, so exactly one request may stay level_1.
+    expect(levels).toEqual(['level_1', 'level_2']);
   }, 60000);
 
 });
