@@ -66,7 +66,7 @@ export interface ExchangeRate { id:string; legalEntityId:string; fromCurrency:st
 export interface CreateCountryInput { code:string; nameAr:string; nameEn:string; status?:OrganizationStatus; }
 export interface CreateCurrencyInput { code:string; nameAr:string; nameEn:string; symbol?:string|null; decimalPlaces?:number; status?:OrganizationStatus; }
 export interface CreateUnitInput { id?:string; code:string; nameAr:string; nameEn:string; symbol:string; category:string; status?:OrganizationStatus; }
-export interface CreateExchangeRateInput { id?:string; legalEntityId:string; fromCurrency:string; toCurrency:string; rate:number; effectiveDate:string; source?:string; status?:OrganizationStatus; }
+export interface CreateExchangeRateInput { id?:string; legalEntityId:string; fromCurrency:string; toCurrency:string; rate:number; effectiveDate:string; source?:string; status?:OrganizationStatus; confirmOutlier?:boolean; }
 
 export interface UpdateCountryInput extends Partial<Omit<CreateCountryInput,'code'>> { expectedVersion:number; }
 export interface UpdateCurrencyInput extends Partial<Omit<CreateCurrencyInput,'code'>> { expectedVersion:number; }

@@ -1,6 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Length, Max, Min } from 'class-validator';
+import { IsBoolean, IsDateString, IsIn, IsInt, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Length, Max, Min } from 'class-validator';
 import type { OrganizationStatus } from '@mou/contracts';
 const statuses:OrganizationStatus[]=['active','archived'];
 export class CreateCountryDto{
@@ -35,6 +35,7 @@ export class CreateExchangeRateDto{
  @ApiProperty() @IsDateString() effectiveDate!:string;
  @ApiPropertyOptional() @IsOptional() @IsString() source?:string;
  @ApiPropertyOptional({enum:statuses}) @IsOptional() @IsIn(statuses) status?:OrganizationStatus;
+ @ApiPropertyOptional() @IsOptional() @IsBoolean() confirmOutlier?:boolean;
 }
 
 export class UpdateCountryDto{
@@ -65,6 +66,7 @@ export class UpdateExchangeRateDto{
  @ApiPropertyOptional() @IsOptional() @Type(()=>Number) @IsNumber() @IsPositive() rate?:number;
  @ApiPropertyOptional() @IsOptional() @IsString() source?:string;
  @ApiPropertyOptional({enum:statuses}) @IsOptional() @IsIn(statuses) status?:OrganizationStatus;
+ @ApiPropertyOptional() @IsOptional() @IsBoolean() confirmOutlier?:boolean;
 }
 export class ArchiveReferenceDto{
  @ApiPropertyOptional() @IsOptional() @IsUUID() legalEntityId?:string;
