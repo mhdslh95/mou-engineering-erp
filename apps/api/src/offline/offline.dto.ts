@@ -50,6 +50,10 @@ export class SyncOfflineOperationsDto {
 }
 
 export class ResolveConflictDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  legalEntityId!: string;
+
   @ApiProperty({ enum: ['keep_server', 'apply_client'] })
   @IsIn(['keep_server', 'apply_client'])
   resolution!: 'keep_server' | 'apply_client';

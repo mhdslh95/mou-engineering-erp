@@ -12,7 +12,7 @@ export interface Project {
   managerName: string | null; version: number; createdAt: string; updatedAt: string;
 }
 export interface Site {
-  id: string; projectId: string; code: string; nameAr: string; nameEn: string;
+  id: string; projectId: string; legalEntityId: string; code: string; nameAr: string; nameEn: string;
   status: SiteStatus; address: string | null; latitude: number | null; longitude: number | null;
   version: number; createdAt: string; updatedAt: string;
 }
@@ -21,12 +21,12 @@ export interface CreateProjectInput {
   branchId?: string | null; status?: ProjectStatus; currency: string;
   startDate?: string | null; plannedEndDate?: string | null; managerName?: string | null;
 }
-export interface UpdateProjectInput extends Partial<Omit<CreateProjectInput, 'id' | 'code' | 'legalEntityId'>> { expectedVersion: number; }
+export interface UpdateProjectInput extends Partial<Omit<CreateProjectInput, 'id' | 'code' | 'legalEntityId'>> { legalEntityId: string; expectedVersion: number; }
 export interface CreateSiteInput {
-  id?: string; projectId: string; code: string; nameAr: string; nameEn: string;
+  id?: string; projectId: string; legalEntityId: string; code: string; nameAr: string; nameEn: string;
   status?: SiteStatus; address?: string | null; latitude?: number | null; longitude?: number | null;
 }
-export interface UpdateSiteInput extends Partial<Omit<CreateSiteInput, 'id' | 'projectId' | 'code'>> { expectedVersion: number; }
+export interface UpdateSiteInput extends Partial<Omit<CreateSiteInput, 'id' | 'projectId' | 'legalEntityId' | 'code'>> { legalEntityId: string; expectedVersion: number; }
 export interface OfflineOperationInput {
   operationId: string; idempotencyKey: string; type: OfflineOperationType;
   payload: Record<string, unknown>; baseVersion?: number; clientCreatedAt: string;

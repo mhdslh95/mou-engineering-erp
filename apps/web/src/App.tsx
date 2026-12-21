@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
-import { Archive, Building2, CloudOff, FolderKanban, MapPin, Moon, Plus, RefreshCw, Search, Sun, Wifi } from 'lucide-react';
-import type { Branch, LegalEntity, Project, Site, SyncConflict } from '@mou/contracts';
+import { Archive, Building2, CloudOff, FolderKanban, MapPin, Moon, Plus, RefreshCw, Search, Sun, Wifi, type LucideIcon } from 'lucide-react';
+import type { Branch, LegalEntity, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
 import { api, isHttpError } from './lib/api';
 import { enqueue, loadQueue, removeOperations } from './lib/offline-queue';
 import { Button } from './components/ui/button';
@@ -8,7 +8,9 @@ import { Card, CardContent, CardHeader, CardTitle } from './components/ui/card';
 import { Input } from './components/ui/input';
 import { Badge } from './components/ui/badge';
 
-const statusAr: Record<string, string> = { planned: 'مخطط', active: 'نشط', on_hold: 'متوقف', completed: 'مكتمل', archived: 'مؤرشف' };
+const statusAr: Record<ProjectStatus, string> = { planned: 'مخطط', active: 'نشط', on_hold: 'متوقف', completed: 'مكتمل', archived: 'مؤرشف' };
+const statusOptions = Object.entries(statusAr) as [ProjectStatus, string][];
+const selectClass = 'h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
 
 export default function App() {
   const [projects, setProjects] = useState<Project[]>([]);
@@ -23,23 +25,31 @@ export default function App() {
   const [queueCount, setQueueCount] = useState(loadQueue().length);
   const [conflicts, setConflicts] = useState<SyncConflict[]>([]);
   const [dark, setDark] = useState(false);
-  const [projectForm, setProjectForm] = useState({ code: '', nameAr: '', nameEn: '', currency: 'EGP', managerName: '' });
-  const [siteForm, setSiteForm] = useState({ code: '', nameAr: '', nameEn: '', address: '' });
+  const [selectedEntityId, setSelectedEntityId] = useState('');
+  const [selectedBranchId, setSelectedBranchId] = useState('');
+  const [projectForm, setProjectForm] = useState<{ code: string; nameAr: string; nameEn: string; currency: string; managerName: string; status: ProjectStatus }>({ code: '', nameAr: '', nameEn: '', currency: 'EGP', managerName: '', status: 'planned' });
+  const [siteForm, setSiteForm] = useState<{ code: string; nameAr: string; nameEn: string; address: string; status: SiteStatus }>({ code: '', nameAr: '', nameEn: '', address: '', status: 'planned' });
 
   const refresh = useCallback(async () => {
     setError('');
     try {
-      const [projectRows, entityRows, branchRows, conflictRows] = await Promise.all([
-        api.projects(search), api.legalEntities(), api.branches(), api.conflicts(),
+      const entityRows = await api.legalEntities();
+      setEntities(entityRows);
+      const entityId = entityRows.some(e => e.id === selectedEntityId) ? selectedEntityId : entityRows[0]?.id ?? '';
+      if (entityId !== selectedEntityId) setSelectedEntityId(entityId);
+      if (!entityId) { setProjects([]); setBranches([]); setConflicts([]); setSelected(null); setSites([]); return; }
+      const [projectRows, branchRows, conflictRows] = await Promise.all([
+        api.projects(entityId, search), api.branches(entityId), api.conflicts(entityId),
       ]);
-      setProjects(projectRows); setEntities(entityRows); setBranches(branchRows); setConflicts(conflictRows);
+      setProjects(projectRows); setBranches(branchRows); setConflicts(conflictRows);
+      if (!branchRows.some(b => b.id === selectedBranchId)) setSelectedBranchId(branchRows[0]?.id ?? '');
       const current = selected ? projectRows.find(p => p.id === selected.id) ?? null : projectRows[0] ?? null;
       setSelected(current);
-      setSites(current ? await api.sites(current.id) : []);
+      setSites(current ? await api.sites(current.id, entityId) : []);
     } catch {
       setError('تعذر الاتصال بالـAPI. تأكد من تشغيل PostgreSQL والـAPI محليًا، أو فعّل وضع Offline لإضافة عمليات لقائمة المزامنة.');
     }
-  }, [search, selected?.id]);
+  }, [search, selected?.id, selectedBranchId, selectedEntityId]);
 
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => { document.documentElement.classList.toggle('dark', dark); }, [dark]);
@@ -53,10 +63,10 @@ export default function App() {
 
   async function submitProject(event: FormEvent) {
     event.preventDefault();
-    const entity = entities[0];
-    if (!entity && !offlineMode) { setError('لا يوجد كيان قانوني بعد. شغّل db:seed محليًا أولًا.'); return; }
-    const payload = { id: crypto.randomUUID(), ...projectForm, legalEntityId: entity?.id ?? '11111111-1111-4111-8111-111111111111',
-      branchId: branches[0]?.id ?? null, status: 'active' };
+    const entity = entities.find(e => e.id === selectedEntityId);
+    if (!entity) { setError('اختر كيانًا قانونيًا أولًا. لو القائمة فارغة شغّل db:seed محليًا.'); return; }
+    const payload = { id: crypto.randomUUID(), ...projectForm, legalEntityId: entity.id,
+      branchId: selectedBranchId || null };
     if (offlineMode) {
       enqueue('project.create', payload); setQueueCount(loadQueue().length);
       setNotice('أُضيف المشروع إلى قائمة Offline وسيُزامن بمعرّف عملية وIdempotency Key.');
@@ -67,13 +77,13 @@ export default function App() {
         else { enqueue('project.create', payload); setQueueCount(loadQueue().length); setError('انقطع الاتصال، فحُفظت العملية في قائمة Offline بدل فقدها.'); }
       }
     }
-    setProjectForm({ code: '', nameAr: '', nameEn: '', currency: 'EGP', managerName: '' });
+    setProjectForm({ code: '', nameAr: '', nameEn: '', currency: 'EGP', managerName: '', status: 'planned' });
   }
 
   async function submitSite(event: FormEvent) {
     event.preventDefault();
     if (!selected) return;
-    const payload = { id: crypto.randomUUID(), projectId: selected.id, ...siteForm, status: 'active' };
+    const payload = { id: crypto.randomUUID(), projectId: selected.id, legalEntityId: selected.legalEntityId, ...siteForm };
     if (offlineMode) {
       enqueue('site.create', payload); setQueueCount(loadQueue().length); setNotice('أُضيف الموقع إلى قائمة Offline.');
     } else {
@@ -83,7 +93,7 @@ export default function App() {
         else { enqueue('site.create', payload); setQueueCount(loadQueue().length); setError('انقطع الاتصال، فحُفظ الموقع في قائمة Offline.'); }
       }
     }
-    setSiteForm({ code: '', nameAr: '', nameEn: '', address: '' });
+    setSiteForm({ code: '', nameAr: '', nameEn: '', address: '', status: 'planned' });
   }
 
   async function syncQueue() {
@@ -105,10 +115,25 @@ export default function App() {
   }
 
   async function resolve(conflict: SyncConflict, resolution: 'keep_server' | 'apply_client') {
-    await api.resolveConflict(conflict.id, resolution);
-    removeOperations([conflict.operationId]); setQueueCount(loadQueue().length);
-    setNotice(resolution === 'keep_server' ? 'تم الاحتفاظ بنسخة الخادم.' : 'تم تطبيق نسخة العميل بعد مراجعة التعارض.');
-    await refresh();
+    try {
+      await api.resolveConflict(conflict.id, selectedEntityId, resolution);
+      removeOperations([conflict.operationId]); setQueueCount(loadQueue().length);
+      setNotice(resolution === 'keep_server' ? 'تم الاحتفاظ بنسخة الخادم.' : 'تم تطبيق نسخة العميل بعد مراجعة التعارض.');
+      await refresh();
+    } catch (err) {
+      setError(isHttpError(err) ? `رفض الخادم حل التعارض (${err.status}): ${err.message}` : 'تعذر حل التعارض لانقطاع الاتصال.');
+    }
+  }
+
+  async function archiveSelected() {
+    if (!selected) return;
+    try {
+      await api.archiveProject(selected.id, selected.legalEntityId, selected.version);
+      setNotice('تمت أرشفة المشروع.');
+      await refresh();
+    } catch (err) {
+      setError(isHttpError(err) ? `رفض الخادم أرشفة المشروع (${err.status}): ${err.message}` : 'تعذرت الأرشفة لانقطاع الاتصال؛ لم يتغير المشروع.');
+    }
   }
 
   return (
@@ -131,13 +156,12 @@ export default function App() {
         {notice && <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-4 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-100">{notice}</div>}
 
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {[
+          {([
             ['إجمالي المشروعات', stats.total, FolderKanban], ['مشروعات نشطة', stats.active, Building2],
             ['مواقع المشروع المختار', stats.sites, MapPin], ['تعارضات مفتوحة', stats.conflicts, CloudOff],
-          ].map(([label, value, Icon]) => (
-            <Card key={String(label)}><CardContent className="flex items-center justify-between p-5">
-              <div><p className="text-sm text-muted-foreground">{String(label)}</p><p className="text-3xl font-bold">{String(value)}</p></div>
-              {/* @ts-expect-error icon tuple */}
+          ] as [string, number, LucideIcon][]).map(([label, value, Icon]) => (
+            <Card key={label}><CardContent className="flex items-center justify-between p-5">
+              <div><p className="text-sm text-muted-foreground">{label}</p><p className="text-3xl font-bold">{value}</p></div>
               <Icon className="text-primary" />
             </CardContent></Card>
           ))}
@@ -148,13 +172,18 @@ export default function App() {
             <CardHeader className="gap-3">
               <div className="flex items-center justify-between"><CardTitle>المشروعات</CardTitle>
                 <Button variant="outline" onClick={() => void refresh()}><RefreshCw />تحديث</Button></div>
+              <select aria-label="الكيان القانوني" className={selectClass} value={selectedEntityId}
+                onChange={e => { setSelectedEntityId(e.target.value); setSelectedBranchId(''); setSelected(null); }}>
+                {entities.length === 0 && <option value="">لا توجد كيانات قانونية</option>}
+                {entities.map(entity => <option key={entity.id} value={entity.id}>{entity.nameAr} · {entity.code}</option>)}
+              </select>
               <div className="relative"><Search className="absolute right-3 top-3 h-4 w-4 text-muted-foreground" />
                 <Input className="pr-9" placeholder="ابحث بالكود أو الاسم" value={search} onChange={e => setSearch(e.target.value)} /></div>
             </CardHeader>
             <CardContent className="grid gap-3">
               {projects.length === 0 && <p className="text-muted-foreground">لا توجد مشروعات معروضة بعد.</p>}
               {projects.map(project => (
-                <button key={project.id} onClick={() => { setSelected(project); void api.sites(project.id).then(setSites); }}
+                <button key={project.id} onClick={() => { setSelected(project); void api.sites(project.id, project.legalEntityId).then(setSites).catch(() => setError('تعذر تحميل مواقع المشروع.')); }}
                   className={`rounded-lg border p-4 text-right transition hover:bg-muted ${selected?.id === project.id ? 'ring-2 ring-ring' : ''}`}>
                   <div className="flex items-center justify-between gap-3">
                     <div><p className="font-bold">{project.nameAr}</p><p className="text-sm text-muted-foreground">{project.code} · {project.nameEn} · v{project.version}</p></div>
@@ -176,6 +205,14 @@ export default function App() {
                   <Input required maxLength={3} placeholder="EGP" value={projectForm.currency} onChange={e => setProjectForm({ ...projectForm, currency: e.target.value.toUpperCase() })} />
                   <Input placeholder="مدير المشروع" value={projectForm.managerName} onChange={e => setProjectForm({ ...projectForm, managerName: e.target.value })} />
                 </div>
+                <select aria-label="فرع المشروع" className={selectClass} value={selectedBranchId} onChange={e => setSelectedBranchId(e.target.value)}>
+                  <option value="">بدون فرع</option>
+                  {branches.map(branch => <option key={branch.id} value={branch.id}>{branch.nameAr} · {branch.code}</option>)}
+                </select>
+                <select aria-label="حالة المشروع" className={selectClass} value={projectForm.status}
+                  onChange={e => setProjectForm({ ...projectForm, status: e.target.value as ProjectStatus })}>
+                  {statusOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select>
                 <Button type="submit"><Plus />إنشاء مشروع</Button>
               </form>
             </CardContent></Card>
@@ -203,7 +240,7 @@ export default function App() {
               <div><p className="font-bold">{site.nameAr}</p><p className="text-sm text-muted-foreground">{site.code} · {site.address ?? 'بدون عنوان'} · v{site.version}</p></div>
               <Badge>{statusAr[site.status]}</Badge></div>)}
             {selected && selected.status !== 'archived' && (
-              <Button variant="destructive" onClick={() => void api.archiveProject(selected.id, selected.version).then(refresh)}>
+              <Button variant="destructive" onClick={() => void archiveSelected()}>
                 <Archive />أرشفة المشروع المختار
               </Button>)}
           </CardContent></Card>
@@ -214,6 +251,10 @@ export default function App() {
               <Input required placeholder="الاسم بالعربية" value={siteForm.nameAr} onChange={e => setSiteForm({ ...siteForm, nameAr: e.target.value })} />
               <Input required placeholder="Name in English" value={siteForm.nameEn} onChange={e => setSiteForm({ ...siteForm, nameEn: e.target.value })} />
               <Input placeholder="العنوان" value={siteForm.address} onChange={e => setSiteForm({ ...siteForm, address: e.target.value })} />
+              <select aria-label="حالة الموقع" className={selectClass} value={siteForm.status}
+                onChange={e => setSiteForm({ ...siteForm, status: e.target.value as SiteStatus })}>
+                {statusOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
               <Button type="submit" disabled={!selected}><Plus />إنشاء موقع</Button>
             </form>
           </CardContent></Card>

@@ -43,3 +43,13 @@ GitHub Actions CI runs `npm ci`, shared-contract build, typecheck, tests, and bu
 - D-08, D-09, and D-12 remain phase decisions, not assumptions.
 - Next: real identity/sessions/permissions, organization/master-data expansion, documents, workflow, and broader acceptance tests.
 - No production deployment or provider selection is included.
+
+
+## Review-hardening PR
+
+- Nest feature modules: `DatabaseModule` (global, exports `DatabaseService`), `ProjectsModule` (exports `ProjectsService`), `OfflineModule` (imports `ProjectsModule`, exports `OfflineService`), and `HealthModule`.
+- Legal-entity isolation: branches, projects, sites, offline operations/conflicts, and audit events are scoped by `legalEntityId`; project branch assignment and site project ownership are checked against that entity in SQL/service logic.
+- Production safety: temporary `x-actor-*` headers are rejected in `staging`/`production`, actor resolution falls back to viewer there, and Swagger is disabled outside development-like environments.
+- Migration `0002_review_hardening.sql` adds legal-entity scope columns, `offline_operations(status, created_at)`, a unique index on `sync_conflicts(operation_id)`, supporting entity/status indexes, `sync_conflicts.updated_at`, and `updated_at` triggers for legal entities, branches, projects, sites, offline operations, and sync conflicts.
+- API tests use a real PostgreSQL service in CI through `TEST_DATABASE_URL`, with an isolated schema per setup, full migrations, concurrent idempotency replay, failed-operation persistence, audit assertions, and rollback verification. Without `TEST_DATABASE_URL`, local tests fall back to `pg-mem` and the rollback-only test is skipped because pg-mem does not implement transaction rollback.
+- Web UI now selects legal entity, branch, project status, and site status explicitly; archive/resolve errors are shown to the user; stats icons are typed without `@ts-expect-error`.

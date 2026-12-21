@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { OfflineService } from './offline.service';
 import { ResolveConflictDto, SyncOfflineOperationsDto } from './offline.dto';
@@ -16,13 +16,14 @@ export class OfflineController {
   }
 
   @Get('conflicts')
-  conflicts(@Query('status') status?: string) {
-    return this.service.listConflicts(status);
+  conflicts(@Query('legalEntityId') legalEntityId?: string, @Query('status') status?: string) {
+    if (!legalEntityId) throw new BadRequestException('legalEntityId query parameter is required');
+    return this.service.listConflicts(legalEntityId, status);
   }
 
   @Post('conflicts/:id/resolve')
   @UseGuards(WriteAccessGuard)
-  resolve(@Param('id') id: string, @Body() body: ResolveConflictDto, @CurrentActor() actor: Actor) {
-    return this.service.resolveConflict(id, body.resolution, actor);
+  resolve(@Param('id', ParseUUIDPipe) id: string, @Body() body: ResolveConflictDto, @CurrentActor() actor: Actor) {
+    return this.service.resolveConflict(id, body.legalEntityId, body.resolution, actor);
   }
 }

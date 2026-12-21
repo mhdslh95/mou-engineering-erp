@@ -1,0 +1,18 @@
+DROP TRIGGER IF EXISTS sync_conflicts_set_updated_at ON sync_conflicts;
+DROP TRIGGER IF EXISTS offline_operations_set_updated_at ON offline_operations;
+DROP TRIGGER IF EXISTS sites_set_updated_at ON sites;
+DROP TRIGGER IF EXISTS projects_set_updated_at ON projects;
+DROP TRIGGER IF EXISTS branches_set_updated_at ON branches;
+DROP TRIGGER IF EXISTS legal_entities_set_updated_at ON legal_entities;
+DROP FUNCTION IF EXISTS set_updated_at();
+DROP INDEX IF EXISTS branches_legal_entity_idx;
+DROP INDEX IF EXISTS projects_legal_entity_status_idx;
+DROP INDEX IF EXISTS audit_events_legal_entity_idx;
+DROP INDEX IF EXISTS sync_conflicts_legal_entity_status_idx;
+DROP INDEX IF EXISTS sync_conflicts_operation_id_unique_idx;
+DROP INDEX IF EXISTS offline_operations_legal_entity_status_created_idx;
+DROP INDEX IF EXISTS offline_operations_status_created_idx;
+ALTER TABLE audit_events DROP COLUMN IF EXISTS legal_entity_id;
+ALTER TABLE sync_conflicts DROP COLUMN IF EXISTS updated_at;
+ALTER TABLE sync_conflicts DROP COLUMN IF EXISTS legal_entity_id;
+ALTER TABLE offline_operations DROP COLUMN IF EXISTS legal_entity_id;

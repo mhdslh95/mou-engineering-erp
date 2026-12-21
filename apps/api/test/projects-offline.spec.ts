@@ -1,38 +1,82 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { newDb } from 'pg-mem';
+import { Pool as PgPool } from 'pg';
+import { randomUUID } from 'crypto';
 import { DatabaseService, Queryable } from '../src/database/database.service';
 import { ProjectsRepository } from '../src/projects/projects.repository';
 import { ProjectsService } from '../src/projects/projects.service';
 import { OfflineService } from '../src/offline/offline.service';
-import { WriteAccessGuard } from '../src/common/actor';
+import { ActorHeadersGuard, WriteAccessGuard } from '../src/common/actor';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { SyncOfflineOperationsDto } from '../src/offline/offline.dto';
 
 const actor = { id: 'manager-1', role: 'project_manager' as const };
 const entityId = '11111111-1111-4111-8111-111111111111';
+const otherEntityId = '12121212-1212-4121-8121-121212121212';
+
+const realDatabaseUrl = process.env.TEST_DATABASE_URL;
+const itRealDatabase = realDatabaseUrl ? it : it.skip;
 
 async function setup() {
-  const mem = newDb();
-  const { Pool } = mem.adapters.createPg();
-  const pool = new Pool();
-  const sql = readFileSync(join(__dirname, '../../../database/migrations/0001_projects_sites_offline.sql'), 'utf8');
-  await pool.query(sql);
+  let pool: InstanceType<typeof PgPool>;
+  if (realDatabaseUrl) {
+    // CI provides a real PostgreSQL service. Each setup gets an isolated
+    // schema so transaction, trigger, unique-race, and rollback behavior are
+    // exercised by PostgreSQL itself, not an in-memory substitute.
+    const schema = `test_${randomUUID().replaceAll('-', '_')}`;
+    const admin = new PgPool({ connectionString: realDatabaseUrl });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    await admin.end();
+    pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql']) {
+      await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
+    }
+  } else {
+    const mem = newDb();
+    const { Pool } = mem.adapters.createPg();
+    pool = new Pool() as unknown as InstanceType<typeof PgPool>;
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql']) {
+      const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
+      // pg-mem cannot parse PL/pgSQL trigger functions; real PostgreSQL runs
+      // the complete migration. Trigger definitions are asserted separately.
+      await pool.query(sql.split('CREATE OR REPLACE FUNCTION set_updated_at')[0]);
+    }
+  }
   await pool.query(`INSERT INTO legal_entities(id,code,name_ar,name_en,country_code,base_currency)
-    VALUES($1,'DEMO','شركة','Demo','EG','EGP')`, [entityId]);
+    VALUES($1,'DEMO','شركة','Demo','EG','EGP'),($2,'OTHER','أخرى','Other','EG','EGP')`, [entityId, otherEntityId]);
   const db = {
     configured: true,
     query: async (text: string, params: unknown[] = []) => {
       const r = await pool.query(text, params as never[]);
       return { rows: r.rows, rowCount: r.rowCount ?? 0 };
     },
-    transaction: async <T>(work: (client: Queryable) => Promise<T>) => work(db as Queryable),
+    transaction: async <T>(work: (client: Queryable) => Promise<T>) => {
+      const client = await pool.connect();
+      const queryable: Queryable = {
+        query: async (text: string, params: unknown[] = []) => {
+          const r = await client.query(text, params as never[]);
+          return { rows: r.rows, rowCount: r.rowCount ?? 0 };
+        },
+      };
+      try {
+        await client.query('BEGIN');
+        const result = await work(queryable);
+        await client.query('COMMIT');
+        return result;
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
   } as unknown as DatabaseService;
   const repo = new ProjectsRepository(db);
   const projects = new ProjectsService(repo, db);
   const offline = new OfflineService(db, projects);
-  return { db, projects, offline };
+  return { db, pool, projects, offline };
 }
 
 describe('Projects & Sites vertical with Offline foundation', () => {
@@ -43,13 +87,13 @@ describe('Projects & Sites vertical with Offline foundation', () => {
       legalEntityId: entityId, currency: 'EGP', status: 'active',
     }, actor);
     expect(project.version).toBe(1);
-    const updated = await projects.updateProject(project.id, { expectedVersion: 1, managerName: 'Ahmed' }, actor);
+    const updated = await projects.updateProject(project.id, { legalEntityId: entityId, expectedVersion: 1, managerName: 'Ahmed' }, actor);
     expect(updated.version).toBe(2);
     expect(updated.managerName).toBe('Ahmed');
     const site = await projects.createSite({
-      projectId: project.id, code: 'S1', nameAr: 'الموقع أ', nameEn: 'Site A', status: 'active',
+      projectId: project.id, legalEntityId: entityId, code: 'S1', nameAr: 'الموقع أ', nameEn: 'Site A', status: 'active',
     }, actor);
-    expect((await projects.listSites(project.id))[0].id).toBe(site.id);
+    expect((await projects.listSites(project.id, entityId))[0].id).toBe(site.id);
   });
 
   it('is idempotent for repeated offline operations', async () => {
@@ -64,7 +108,7 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     const second = await offline.sync([operation], actor);
     expect(first[0].status).toBe('synced');
     expect(second[0].status).toBe('duplicate');
-    expect(await projects.listProjects('PRJ-OFF')).toHaveLength(1);
+    expect(await projects.listProjects(entityId, 'PRJ-OFF')).toHaveLength(1);
   });
 
   it('records and resolves version conflicts without silent overwrite', async () => {
@@ -72,19 +116,19 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     const project = await projects.createProject({
       code: 'PRJ-C', nameAr: 'مشروع تعارض', nameEn: 'Conflict Project', legalEntityId: entityId, currency: 'EGP',
     }, actor);
-    await projects.updateProject(project.id, { expectedVersion: 1, managerName: 'Server Manager' }, actor);
+    await projects.updateProject(project.id, { legalEntityId: entityId, expectedVersion: 1, managerName: 'Server Manager' }, actor);
     const [result] = await offline.sync([{
       operationId: '77777777-7777-4777-8777-777777777777', idempotencyKey: 'device-2:op-9',
       type: 'project.update', baseVersion: 1,
-      payload: { id: project.id, managerName: 'Offline Manager' },
+      payload: { id: project.id, legalEntityId: entityId, managerName: 'Offline Manager' },
       clientCreatedAt: new Date().toISOString(),
     }], actor);
     expect(result.status).toBe('conflict');
-    expect((await projects.getProject(project.id)).managerName).toBe('Server Manager');
-    const conflicts = await offline.listConflicts();
+    expect((await projects.getProject(project.id, entityId)).managerName).toBe('Server Manager');
+    const conflicts = await offline.listConflicts(entityId);
     expect(conflicts).toHaveLength(1);
-    await offline.resolveConflict(conflicts[0].id, 'apply_client', actor);
-    expect((await projects.getProject(project.id)).managerName).toBe('Offline Manager');
+    await offline.resolveConflict(conflicts[0].id, entityId, 'apply_client', actor);
+    expect((await projects.getProject(project.id, entityId)).managerName).toBe('Offline Manager');
   });
 
   it('blocks viewer writes at the server guard', () => {
@@ -96,7 +140,7 @@ describe('Projects & Sites vertical with Offline foundation', () => {
   it('validates offline DTO type and batch size', async () => {
     const invalid = plainToInstance(SyncOfflineOperationsDto, { operations: [{
       operationId: '88888888-8888-4888-8888-888888888888', idempotencyKey: 'bad-type',
-      type: 'project.delete', payload: {}, clientCreatedAt: new Date().toISOString(),
+      type: 'project.delete', payload: { legalEntityId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }, clientCreatedAt: new Date().toISOString(),
     }] });
     expect((await validate(invalid)).length).toBeGreaterThan(0);
     const tooMany = plainToInstance(SyncOfflineOperationsDto, {
@@ -127,10 +171,10 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     ], actor);
     expect(results.map(r => r.status)).toEqual(['failed', 'synced']);
     expect(results[0].message).toBeTruthy();
-    expect(await projects.listProjects('GOOD')).toHaveLength(1);
+    expect(await projects.listProjects(entityId, 'GOOD')).toHaveLength(1);
     const replay = await offline.sync([{
       operationId: '99999999-9999-4999-8999-999999999991', idempotencyKey: 'batch-bad',
-      type: 'project.create', payload: {}, clientCreatedAt: new Date().toISOString(),
+      type: 'project.create', payload: { legalEntityId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }, clientCreatedAt: new Date().toISOString(),
     }], actor);
     expect(replay[0].status).toBe('failed');
   });
@@ -140,14 +184,97 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     const project = await projects.createProject({
       code: 'PRJ-REPLAY', nameAr: 'إعادة', nameEn: 'Replay', legalEntityId: entityId, currency: 'EGP',
     }, actor);
-    await projects.updateProject(project.id, { expectedVersion: 1, managerName: 'Server' }, actor);
+    await projects.updateProject(project.id, { legalEntityId: entityId, expectedVersion: 1, managerName: 'Server' }, actor);
     const operation = {
       operationId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', idempotencyKey: 'conflict-replay',
       type: 'project.update' as const, baseVersion: 1,
-      payload: { id: project.id, managerName: 'Client' },
+      payload: { id: project.id, legalEntityId: entityId, managerName: 'Client' },
       clientCreatedAt: new Date().toISOString(),
     };
     expect((await offline.sync([operation], actor))[0].status).toBe('conflict');
     expect((await offline.sync([operation], actor))[0].status).toBe('conflict');
+  });
+
+  it('isolates projects and sites by legal entity', async () => {
+    const { projects } = await setup();
+    const project = await projects.createProject({
+      code: 'ISO-1', nameAr: 'عزل', nameEn: 'Isolated', legalEntityId: entityId, currency: 'EGP',
+    }, actor);
+    expect(await projects.listProjects(otherEntityId)).toHaveLength(0);
+    await expect(projects.getProject(project.id, otherEntityId)).rejects.toThrow('not found');
+    await expect(projects.listSites(project.id, otherEntityId)).rejects.toThrow('not found');
+    await expect(projects.createSite({
+      projectId: project.id, legalEntityId: otherEntityId, code: 'X1', nameAr: 'موقع', nameEn: 'Site',
+    }, actor)).rejects.toThrow('not found');
+  });
+
+  it('handles concurrent replay of the same idempotency key in real transactions', async () => {
+    const { offline, pool } = await setup();
+    const operation = {
+      operationId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', idempotencyKey: 'race-key',
+      type: 'project.create' as const,
+      payload: { id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', code: 'RACE', nameAr: 'سباق', nameEn: 'Race', legalEntityId: entityId, currency: 'EGP' },
+      clientCreatedAt: new Date().toISOString(),
+    };
+    const results = await Promise.all([offline.sync([operation], actor), offline.sync([operation], actor)]);
+    expect(results.map(r => r[0].status).sort()).toEqual(['duplicate', 'synced']);
+    const count = async (sql: string, params: unknown[] = []) => Number((await pool.query(sql, params as never[])).rows[0].count);
+    expect(await count("SELECT count(*)::int AS count FROM projects WHERE code='RACE'")).toBe(1);
+    expect(await count("SELECT count(*)::int AS count FROM offline_operations WHERE idempotency_key='race-key'")).toBe(1);
+    expect(await count("SELECT count(*)::int AS count FROM audit_events WHERE action='project.created' AND legal_entity_id=$1", [entityId])).toBe(1);
+  });
+
+  it('persists failed message and audit actor/entity in the database', async () => {
+    const { offline, projects, pool } = await setup();
+    const [failed] = await offline.sync([{
+      operationId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', idempotencyKey: 'failed-db',
+      type: 'project.create',
+      payload: { code: 'FAILDB', nameAr: 'فشل', nameEn: 'Fail', legalEntityId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', currency: 'EGP' },
+      clientCreatedAt: new Date().toISOString(),
+    }], actor);
+    expect(failed.status).toBe('failed');
+    const stored = await pool.query('SELECT status,message,legal_entity_id FROM offline_operations WHERE idempotency_key=$1', ['failed-db']);
+    expect(stored.rows[0].status).toBe('failed');
+    expect(stored.rows[0].message).toBeTruthy();
+    const project = await projects.createProject({
+      code: 'AUDIT-1', nameAr: 'تدقيق', nameEn: 'Audit', legalEntityId: entityId, currency: 'EGP',
+    }, actor);
+    const audit = await pool.query('SELECT actor_id,actor_role,action,legal_entity_id,after_snapshot FROM audit_events WHERE entity_id=$1', [project.id]);
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0]).toMatchObject({ actor_id: actor.id, actor_role: actor.role, action: 'project.created', legal_entity_id: entityId });
+  });
+
+  itRealDatabase('rolls back entity and audit when a transaction fails', async () => {
+    const { db, projects, pool } = await setup();
+    await expect(db.transaction(async (client) => {
+      await projects.createProject({
+        code: 'ROLLBACK', nameAr: 'تراجع', nameEn: 'Rollback', legalEntityId: entityId, currency: 'EGP',
+      }, actor, client);
+      throw new Error('force rollback');
+    })).rejects.toThrow('force rollback');
+    const count = async (sql: string) => Number((await pool.query(sql)).rows[0].count);
+    expect(await count("SELECT count(*)::int AS count FROM projects WHERE code='ROLLBACK'")).toBe(0);
+    expect(await count("SELECT count(*)::int AS count FROM audit_events WHERE after_snapshot->>'code'='ROLLBACK'")).toBe(0);
+  });
+
+  it('rejects temporary actor headers in production', () => {
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const guard = new ActorHeadersGuard();
+      const ctx = { switchToHttp: () => ({ getRequest: () => ({ header: (n: string) => n === 'x-actor-role' ? 'admin' : undefined }) }) } as never;
+      expect(() => guard.canActivate(ctx)).toThrow('disabled outside development');
+    } finally {
+      if (previous === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previous;
+    }
+  });
+
+  it('defines updated_at triggers and required indexes in migration 0002', () => {
+    const sql = readFileSync(join(__dirname, '../../../database/migrations/0002_review_hardening.sql'), 'utf8');
+    expect(sql).toContain('offline_operations(status, created_at)');
+    expect(sql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS sync_conflicts_operation_id_unique_idx');
+    for (const table of ['legal_entities', 'branches', 'projects', 'sites', 'offline_operations', 'sync_conflicts']) {
+      expect(sql).toContain(`BEFORE UPDATE ON ${table}`);
+    }
   });
 });
