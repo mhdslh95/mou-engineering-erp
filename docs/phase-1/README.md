@@ -198,3 +198,16 @@ Identity hardening: session scope (`full`/`totp_enrolment`) enforced in the guar
 
 
 Pre-production identity notes: startup fails in production-like environments when `TOTP_ENCRYPTION_KEY` is missing/default; forgot-password always returns `accepted:true` (rate limit applied silently) so it never leaks account existence; per-IP lockout requires `TRUST_PROXY=true` behind a trusted reverse proxy, otherwise all users share the proxy IP; `cleanupAuthTables()` prunes stale login attempts/outbox/reset tokens and must be scheduled periodically before real operation.
+
+
+## Authority scopes, delegation, and financial limits (P1-03.3 + P1-03.4)
+
+Assignment scopes are complete: `role_assignments` now carries `project_id`, `site_id`, `branch_id`, `department_id`, and `cost_center_id` on top of `legal_entity_id`, and the guard filters on every one of them. A `NULL` scope column still means "whole entity" for that dimension; a non-null value narrows the assignment to that scope. The old `role_assignments_unique_idx` is replaced by `role_assignments_scope_unique_idx` so two active assignments may differ only by scope.
+
+Permission delegation (`/authority/delegations`, `roles.manage` to write, `master_data.read` to list): a time-boxed grant from one actor to another for exactly one permission key, optionally narrowed to the same scope columns. The guard accepts a request when an active delegation matches the actor, the permission key, the requested scope, and `starts_at <= now() < ends_at`; revoking a delegation (`POST /authority/delegations/{id}/revoke`) takes effect on the next request. Delegation never widens scope: a delegation with `project_id` set does not authorize another project. Self-delegation and an end before the start are rejected.
+
+Financial limits (`/authority/financial-limits`, `roles.manage`): a limit targets exactly one role or one actor in one legal entity and one currency (`max_amount`, `requires_second_approval`). An actor's effective limit is the highest active limit reached directly or through any active role assignment in that entity and currency; no matching limit means no authority to request spend. Limits are versioned, so concurrent edits conflict instead of silently overwriting.
+
+Spend approval (`/authority/spend-approvals`, `master_data.write`): a request above the requester's effective limit is rejected at creation. Decisions enforce separation of duties: the requester can never approve their own request, the approver must hold a limit that covers the amount, and when the requester's limit requires second approval a distinct third actor must be recorded (`second_approver_id`) that differs from both the requester and the first approver. Every delegation, limit change, request, and decision is written to `audit_events`.
+
+Not in this slice: wiring the spend-approval check into purchase orders and payments (they arrive with those modules), multi-currency conversion of limits, and a UI surface. `permission_delegations` and `financial_limits` remain configuration tables, with no notification fan-out yet.
