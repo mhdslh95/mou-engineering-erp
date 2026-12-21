@@ -18,6 +18,7 @@ import { CreateExchangeRateDto } from '../src/reference/reference.dto';
 import { CatalogRepository } from '../src/catalog/catalog.repository';
 import { CatalogService } from '../src/catalog/catalog.service';
 import { AuthService, decryptSecret, totpCode } from '../src/auth/auth.service';
+import { AuthorityService } from '../src/authority/authority.service';
 import { DocumentsRepository } from '../src/documents/documents.repository';
 import { DocumentsService } from '../src/documents/documents.service';
 import { WorkflowRepository } from '../src/workflow/workflow.repository';
@@ -58,14 +59,14 @@ async function setup() {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await admin.end();
     pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_and_limits.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
     }
   } else {
     const mem = newDb();
     const { Pool } = mem.adapters.createPg();
     pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_and_limits.sql']) {
       const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
       // pg-mem cannot parse PL/pgSQL triggers and mishandles the partial primary-contact index; real PostgreSQL runs
       // the complete migration. Trigger definitions are asserted separately.
@@ -816,5 +817,66 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     const bossSession = await auth.resolveAccessToken(login.accessToken);
     await auth.verifyTotpEnrollment(boss.id, totpCode((login as { totpSecret: string }).totpSecret), String(bossSession?.sessionId));
     expect((await auth.resolveAccessToken(login.accessToken))?.scope).toBe('full');
+  }, 60000);
+});
+
+describe('Authority scopes, delegation and financial limits', () => {
+  const requester = { id: 'manager-1', role: 'project_manager' as const };
+  const approver = { id: 'manager-2', role: 'finance_manager' as const };
+
+  it('grants a permission through an active delegation and drops it after revocation', async () => {
+    process.env.NODE_ENV = 'test';
+    const { db, userProfiles } = await setup();
+    const authority = new AuthorityService(db);
+    await userProfiles.create({ legalEntityId: entityId, actorId: 'delegate-1', displayNameAr: 'مفوّض', displayNameEn: 'Delegate' }, actor);
+    const delegation = await authority.createDelegation({
+      legalEntityId: entityId, fromActorId: 'manager-1', toActorId: 'delegate-1', permissionKey: 'projects.read',
+    }, actor);
+    expect(delegation.status).toBe('active');
+    const guard = new PermissionGuard({ getAllAndOverride: () => 'projects.read' } as never, db as never);
+    const ctx = () => ({ getHandler: () => ({}), getClass: () => ({}), switchToHttp: () => ({ getRequest: () => ({
+      header: (n: string) => (n === 'x-actor-id' ? 'delegate-1' : undefined),
+      query: { legalEntityId: entityId }, body: {}, originalUrl: '/api/v1/projects',
+    }) }) } as never);
+    await expect(guard.canActivate(ctx())).resolves.toBe(true);
+    await authority.revokeDelegation(delegation.id, entityId, actor);
+    await expect(guard.canActivate(ctx())).rejects.toMatchObject({ status: 403 });
+  });
+
+  it('enforces financial limits, requester/approver separation and second approval', async () => {
+    process.env.NODE_ENV = 'test';
+    const { db, userProfiles } = await setup();
+    const authority = new AuthorityService(db);
+    for (const [id, ar] of [['manager-1', 'مقدم'], ['manager-2', 'معتمد'], ['manager-3', 'معتمد ثانٍ']] as [string, string][]) {
+      await userProfiles.create({ legalEntityId: entityId, actorId: id, displayNameAr: ar, displayNameEn: id }, actor);
+    }
+    await authority.createLimit({ legalEntityId: entityId, actorId: 'manager-1', currency: 'EGP', maxAmount: 5000, requiresSecondApproval: true }, actor);
+    await authority.createLimit({ legalEntityId: entityId, actorId: 'manager-2', currency: 'EGP', maxAmount: 20000 }, actor);
+    await expect(authority.createSpendRequest({ legalEntityId: entityId, documentType: 'purchase_order', amount: 9000, currency: 'EGP' }, requester))
+      .rejects.toMatchObject({ status: 400 });
+    const request = await authority.createSpendRequest({ legalEntityId: entityId, documentType: 'purchase_order', amount: 4000, currency: 'EGP' }, requester);
+    await expect(authority.decideSpendRequest(request.id, { legalEntityId: entityId, decision: 'approved' }, requester))
+      .rejects.toMatchObject({ status: 400 });
+    await expect(authority.decideSpendRequest(request.id, { legalEntityId: entityId, decision: 'approved' }, approver))
+      .rejects.toMatchObject({ status: 400 });
+    const approved = await authority.decideSpendRequest(request.id, { legalEntityId: entityId, decision: 'approved', secondApproverId: 'manager-3' }, approver);
+    expect(approved.status).toBe('approved');
+    expect(approved.approvedBy).toBe('manager-2');
+    expect(approved.secondApproverId).toBe('manager-3');
+  });
+
+  it('applies a role-scoped limit to every actor holding that role', async () => {
+    process.env.NODE_ENV = 'test';
+    const { db, roles, userProfiles } = await setup();
+    const authority = new AuthorityService(db);
+    await userProfiles.create({ legalEntityId: entityId, actorId: 'buyer-1', displayNameAr: 'مشتري', displayNameEn: 'Buyer' }, actor);
+    const role = await roles.create({ legalEntityId: entityId, code: 'BUYER', nameAr: 'مشتري', nameEn: 'Buyer', permissions: ['master_data.write'] }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: role.id, actorId: 'buyer-1' }, actor);
+    await authority.createLimit({ legalEntityId: entityId, roleId: role.id, currency: 'EGP', maxAmount: 1500 }, actor);
+    expect((await authority.effectiveLimit('buyer-1', entityId, 'EGP')).maxAmount).toBe(1500);
+    const request = await authority.createSpendRequest({ legalEntityId: entityId, documentType: 'petty_cash', amount: 1200, currency: 'egp' }, { id: 'buyer-1', role: 'viewer' });
+    expect(request.currency).toBe('EGP');
+    await expect(authority.createSpendRequest({ legalEntityId: entityId, documentType: 'petty_cash', amount: 1600, currency: 'EGP' }, { id: 'buyer-1', role: 'viewer' }))
+      .rejects.toMatchObject({ status: 400 });
   }, 60000);
 });
