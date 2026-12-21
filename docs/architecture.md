@@ -1,6 +1,6 @@
 # Architecture Baseline — Phase 0 Proposal
 
-This greenfield proposal is derived solely from the owner-approved master prompt and independence decision. It is not authorization to build or deploy. The detailed Phase 0 package is in `docs/greenfield-foundation/`.
+This approved greenfield architecture is derived solely from the owner-approved master prompt and independence decision. The stack is fixed: React + TypeScript strict, Tailwind + shadcn/ui + Lucide, Node + NestJS, PostgreSQL, and Modular Monolith. Offline foundation (operation IDs, idempotency, conflict management) is Phase 1; full field operation is Phase 2. This is not authorization to build or deploy. The detailed Phase 0 package is in `docs/greenfield-foundation/`.
 
 ## Principles
 

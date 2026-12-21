@@ -1,6 +1,6 @@
 # Initial Database Design — Phase 0
 
-PostgreSQL is proposed as the central transactional database. This is a domain model for validation, not a migration or final schema.
+PostgreSQL is fixed as the central transactional database. This is a domain model for validation, not a migration or final schema.
 
 ## Modeling rules
 

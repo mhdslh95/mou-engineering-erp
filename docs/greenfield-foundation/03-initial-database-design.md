@@ -2,7 +2,7 @@
 
 ## 1. النطاق والحالة
 
-PostgreSQL هو قاعدة البيانات المعاملية المركزية المقترحة. هذا نموذج مجال وتصميم مبدئي للاعتماد، وليس Schema منفذة أو Migration أو قاعدة بيانات منشأة. لا توجد بيانات مستوردة أو مخطط منقول من أي نظام آخر.
+PostgreSQL مثبت كقاعدة البيانات المعاملية المركزية. هذا نموذج مجال وتصميم مبدئي للاعتماد، وليس Schema منفذة أو Migration أو قاعدة بيانات منشأة. لا توجد بيانات مستوردة أو مخطط منقول من أي نظام آخر.
 
 ## 2. قواعد النمذجة
 
@@ -77,11 +77,13 @@ PostgreSQL هو قاعدة البيانات المعاملية المركزية 
 | `workflow_instances` / `workflow_actions` | نسخة تشغيل وإجراءات واعتماد/رفض/إرجاع مع تعليل |
 | `tasks` | مهام ومسؤول وبديل واستحقاق وحالة وروابط |
 | `notifications` / `notification_deliveries` | إشعار داخلي وحالات قنوات مستقبلية |
+| `offline_operations` | أساس مرحلة أولى: معرّف عملية عميل، Idempotency Key، نوع العملية، الحمولة المرجعية، الحالة، محاولات المزامنة، ونتيجة الخادم |
+| `sync_conflicts` | أساس مرحلة أولى: تعارض إصدار/بيانات، نسختا العميل والخادم المرجعيتان، حالة الحل، والمسؤول والقرار |
 
 ## 4. مجموعات المراحل اللاحقة
 
 - **المناقصات وBOQ:** `tender_opportunities`, `tender_boq_items`, `estimate_components`, `pricing_scenarios`, `bid_submissions`, `boq_sections`, `boq_items`, `boq_item_revisions`, `budgets`, `budget_lines`.
-- **الهندسة والتخطيط والميدان:** `drawings`, `rfis`, `material_submittals`, `design_reviews`, `wbs_nodes`, `activities`, `activity_dependencies`, `schedule_baselines`, `daily_reports` وتفاصيلها، `offline_operations`, `sync_conflicts`.
+- **الهندسة والتخطيط والميدان:** `drawings`, `rfis`, `material_submittals`, `design_reviews`, `wbs_nodes`, `activities`, `activity_dependencies`, `schedule_baselines`, `daily_reports` وتفاصيلها. التشغيل الميداني الكامل مرحلة ثانية، بينما `offline_operations` و`sync_conflicts` أساس مرحلة أولى كما هو موضح أعلاه.
 - **المالية والمحاسبة والعقود:** `contracts`, `payment_certificates`, `variations`, `claims`, `guarantees`, `commitments`, `cash_flow_forecasts`, `journal_entries`, `journal_lines`, `invoices`, `payments`, `tax_transactions`, `accounting_period_closures`.
 - **المشتريات والمخازن والموارد:** `purchase_requests`, `rfqs`, `purchase_orders`, `goods_receipts`, `warehouses`, `stock_movements`, `shipments`, `vehicles`, `assets`, `asset_allocations`, `attendance_records`, `payroll_periods`, `payroll_lines`.
 - **الجودة والسلامة والإغلاق:** `inspection_plans`, `inspection_requests`, `material_tests`, `ncrs`, `capas`, `safety_incidents`, `risks`, `permits`, `handover_packages`, `punch_items`, `warranty_cases`.
@@ -118,4 +120,4 @@ PostgreSQL هو قاعدة البيانات المعاملية المركزية 
 
 ## 8. ما لا يشمله التصميم
 
-لا جداول ترحيل، ولا Legacy IDs، ولا Mapping من نظام سابق، ولا بيانات أولية من مصدر خارجي. أي Reference Data في المرحلة الأولى تُعرّف داخل المشروع وتُراجع وتعتمد من مو أو المختصين.
+لا جداول ترحيل، ولا Legacy IDs، ولا Mapping من نظام سابق، ولا بيانات أولية من مصدر خارجي. أي Reference Data في المرحلة الأولى تُعرّف داخل المشروع وتُراجع وتعتمد من مو أو المختصين. D-09 (الدول والكيانات والعملات الأولى) وD-12 (الاحتفاظ بالبيانات) قراران مرحليان لا افتراضات في هذا التصميم.

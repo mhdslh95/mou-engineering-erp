@@ -17,7 +17,7 @@
 | `phase/<n>-<topic>` or `feature/<topic>` | Short-lived implementation branches | No direct environment deployment except preview environments if later approved |
 | `hotfix/<topic>` | Urgent correction from `main` | Production release still requires explicit approval |
 
-Recommended protections, to configure in GitHub settings:
+Owner-approved protections to activate in GitHub after merging PR #1 and before any code, on `main` and `develop`: block force pushes, branch deletion, and direct merges by requiring pull requests. Additional recommended protections:
 
 - Require pull requests and review for `main` and `staging`.
 - Require status checks once CI exists.

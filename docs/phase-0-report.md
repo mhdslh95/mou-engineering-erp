@@ -2,7 +2,7 @@
 
 **Project status:** Greenfield, standalone project.  
 **Repository:** `mhdslh95/mou-engineering-erp` (private).  
-**Phase status:** Greenfield Project Foundation & Phase 0 Closure Package prepared for owner review. No application implementation, infrastructure provisioning, deployment, merge, or production data operation is authorized by this report.
+**Phase status:** Greenfield Project Foundation & Phase 0 Closure Package approved by Mo with binding amendments. PR #1 merge to `develop` and actual branch protection on `main` and `develop` are authorized next steps. No application implementation, infrastructure provisioning, deployment, or production data operation is authorized.
 
 ## Binding boundary
 
@@ -26,4 +26,4 @@ The ordered package is in [`docs/greenfield-foundation/`](greenfield-foundation/
 
 ## Approval gate
 
-Phase 0 documentation is ready for owner approval. Phase 1 must not start, and the documentation PR must not be merged, until the owner explicitly approves the package and separately authorizes the next step.
+The stack is fixed, Offline foundation is Phase 1 with full field operation in Phase 2, and D-08/D-09/D-12 remain phase decisions rather than assumptions. Phase 1 must not start until Mo separately authorizes it.
