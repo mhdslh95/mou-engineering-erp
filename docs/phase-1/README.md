@@ -182,3 +182,6 @@ Audit export: `GET /audit-events/export.csv` requires `audit.read`, is legal-ent
 
 
 CSV export hardening: cells starting with `=`, `+`, `-`, `@`, tab, or CR are prefixed with `'` before quoting (formula-injection defense); lines use CRLF (RFC 4180); truncation at 1000 rows is explicit via `X-Total-Count`/`X-Truncated` headers and a final truncation row; each export is itself audited as `audit.exported` with filters and row count. `EXCHANGE_RATE_MAX` configures the exchange-rate upper bound (default 1000000).
+
+
+CORS exposes `X-Total-Count` and `X-Truncated` so browser clients can read export truncation headers. The exchange-rate maximum is configuration only via `EXCHANGE_RATE_MAX` env (documented in `.env.example`); no `RATE_MAX` constant remains in code. Parties CSV export (`GET /parties/export.csv`, `master_data.read`) reuses the shared formula-injection-safe CSV cell helper, CRLF, 1000-row truncation headers/row, and audits itself as `parties.exported`.

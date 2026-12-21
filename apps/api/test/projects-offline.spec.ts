@@ -440,6 +440,10 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     expect(archived.status).toBe('archived');
     const audits = await pool.query("SELECT count(*)::int AS count FROM audit_events WHERE entity_type IN ('party','party_contact')");
     expect(Number(audits.rows[0].count)).toBeGreaterThanOrEqual(4);
+    const exported = await parties.exportPartiesCsv(entityId, 'CLIENT', actor);
+    expect(exported.csv.split('\r\n')[0]).toContain('party_type');
+    expect(exported.csv).toContain('CLIENT-1');
+    expect(exported.total).toBe(1);
   });
 
   it('drops legacy idempotency constraints through pg_constraint and documents NULL scope', () => {

@@ -3,7 +3,7 @@ import { AuditSearchRepository } from './audit-search.repository';
 import type { Actor } from '../common/actor';
 type Filters={entityType?:string;action?:string;actorId?:string;from?:string;to?:string;limit?:number;offset?:number};
 function validate(filters:Filters){for(const [label,value] of [['from',filters.from],['to',filters.to]] as const){if(value&&Number.isNaN(Date.parse(value)))throw new BadRequestException(`${label} must be a valid date`);}if(filters.from&&filters.to&&Date.parse(filters.from)>Date.parse(filters.to))throw new BadRequestException('from must be before to');}
-export function csvCell(v:unknown){let text=String(v??'');if(/^[=+\-@\t\r]/.test(text))text=`'${text}`;return`"${text.replace(/"/g,'""')}"`;}
+import { csvCell } from '../common/csv';
 @Injectable() export class AuditSearchService{
  constructor(private readonly repo:AuditSearchRepository){}
  audit(entity:string,filters:Filters={}){validate(filters);return this.repo.audit(entity,filters);}

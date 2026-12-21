@@ -3,10 +3,12 @@ import type { CreatePartyContactInput, CreatePartyInput, UpdatePartyContactInput
 import { DatabaseService } from '../database/database.service';
 import { PartiesRepository } from './parties.repository';
 import type { Actor } from '../common/actor';
+import { csvCell } from '../common/csv';
 const unique=(e:unknown)=>typeof e==='object'&&e!==null&&'code'in e&&(e as {code?:string}).code==='23505';
 @Injectable() export class PartiesService{
  constructor(private readonly repo:PartiesRepository,private readonly db:DatabaseService){}
  listParties(e:string,s=''){return this.repo.listParties(e,s);}
+ async exportPartiesCsv(entity:string,search:string,actor:Actor){const all=await this.repo.listParties(entity,search);const items=all.slice(0,1000);const truncated=all.length>1000;const lines=['id,code,party_type,name_ar,name_en,tax_id,roles,status',...items.map(r=>[r.id,r.code,r.partyType,r.nameAr,r.nameEn,r.taxId??'',r.roles.join('|'),r.status].map(csvCell).join(','))];if(truncated)lines.push(csvCell(`# truncated: showing ${items.length} of ${all.length} rows`));await this.repo.audit(actor,entity,'parties.exported','party_export',entity,null,{filters:{search},rowCount:items.length,truncated});return{csv:lines.join('\r\n'),total:all.length,truncated,rowCount:items.length};}
  async createParty(input:CreatePartyInput,actor:Actor){try{return await this.db.transaction(async c=>{const p=await this.repo.createParty(input,actor,c);if(!p)throw new BadRequestException('Legal entity does not exist');await this.repo.audit(actor,input.legalEntityId,'party.created','party',p.id,null,p,c);return p;});}
   catch(e){if(unique(e))throw new ConflictException(`Party code already exists: ${input.code}`);throw e;}}
  updateParty(id:string,input:UpdatePartyInput,actor:Actor){return this.db.transaction(async c=>{const before=await this.repo.getParty(id,input.legalEntityId,c);if(!before)throw new NotFoundException('Party not found for legal entity');

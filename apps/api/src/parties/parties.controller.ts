@@ -1,12 +1,14 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Header, Param, ParseUUIDPipe, Patch, Post, Query, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { PartiesService } from './parties.service';
 import { ArchivePartyDto, CreatePartyContactDto, CreatePartyDto, UpdatePartyContactDto, UpdatePartyDto } from './parties.dto';
 import {CurrentActor, type Actor, RequirePermission } from '../common/actor';
 import { legalEntityId } from '../common/legal-entity-id';
+type Response={setHeader(name:string,value:string):void;send(body:string):void};
 @ApiTags('parties') @Controller('parties') export class PartiesController{
  constructor(private readonly service:PartiesService){}
  @RequirePermission('master_data.read') @Get() list(@Query('legalEntityId') e?:string,@Query('search') search=''){return this.service.listParties(legalEntityId(e),search);}
+ @RequirePermission('master_data.read') @Header('Content-Type','text/csv; charset=utf-8') @Header('Content-Disposition','attachment; filename="parties.csv"') @Get('export.csv') async exportCsv(@Query('legalEntityId') e?:string,@Query('search') search='',@CurrentActor() actor?:Actor,@Res() res?:Response){const result=await this.service.exportPartiesCsv(legalEntityId(e),search,actor as Actor);res?.setHeader('X-Total-Count',String(result.total));res?.setHeader('X-Truncated',String(result.truncated));res?.send(result.csv);}
  @RequirePermission('master_data.write') @Post() create(@Body() dto:CreatePartyDto,@CurrentActor() actor:Actor){return this.service.createParty(dto,actor);}
  @RequirePermission('master_data.write') @Patch(':id') update(@Param('id',ParseUUIDPipe) id:string,@Body() dto:UpdatePartyDto,@CurrentActor() actor:Actor){return this.service.updateParty(id,dto,actor);}
  @RequirePermission('master_data.write') @Post(':id/archive') archive(@Param('id',ParseUUIDPipe) id:string,@Body() dto:ArchivePartyDto,@CurrentActor() actor:Actor){return this.service.archiveParty(id,dto.legalEntityId,dto.expectedVersion,actor);}
