@@ -1,8 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import App from './App';
-vi.mock('./lib/api', () => ({ api: {
+vi.mock('./lib/api', () => ({ isHttpError: () => false, api: {
   projects: vi.fn().mockResolvedValue([{ id: 'p1', code: 'PRJ-1', nameAr: 'مشروع اختبار', nameEn: 'Test', legalEntityId: 'e1', branchId: null, status: 'active', currency: 'EGP', startDate: null, plannedEndDate: null, managerName: 'Manager', version: 1, createdAt: '', updatedAt: '' }]),
-  legalEntities: vi.fn().mockResolvedValue([]), branches: vi.fn().mockResolvedValue([]),
+  legalEntities: vi.fn().mockResolvedValue([{ id: 'e1', code: 'DEMO', nameAr: 'شركة', nameEn: 'Demo', countryCode: 'EG', baseCurrency: 'EGP' }]), branches: vi.fn().mockResolvedValue([]),
   conflicts: vi.fn().mockResolvedValue([]), sites: vi.fn().mockResolvedValue([]),
 } }));
 describe('App', () => {

@@ -13,6 +13,22 @@ jobs:
     name: Typecheck, test, and build
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: mou_test
+          POSTGRES_PASSWORD: mou_test
+          POSTGRES_DB: mou_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U mou_test -d mou_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://mou_test:mou_test@localhost:5432/mou_test
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -27,6 +43,8 @@ jobs:
         run: npm run build --workspace @mou/contracts
       - name: Typecheck
         run: npm run typecheck
+      - name: Verify real PostgreSQL test database is configured
+        run: test -n "$TEST_DATABASE_URL"
       - name: Test
         run: npm test
       - name: Build

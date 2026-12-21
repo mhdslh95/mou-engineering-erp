@@ -1,18 +1,13 @@
-import { Controller, Get, Module } from '@nestjs/common';
-import { DatabaseService } from './database/database.service';
-import { ProjectsController } from './projects/projects.controller';
-import { ProjectsRepository } from './projects/projects.repository';
-import { ProjectsService } from './projects/projects.service';
-import { OfflineController } from './offline/offline.controller';
-import { OfflineService } from './offline/offline.service';
+import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
+import { ActorHeadersGuard } from './common/actor';
+import { DatabaseModule } from './database/database.module';
+import { HealthModule } from './health/health.module';
+import { OfflineModule } from './offline/offline.module';
+import { ProjectsModule } from './projects/projects.module';
 
-@Controller('health')
-class HealthController {
-  constructor(private readonly db: DatabaseService) {}
-  @Get() health() { return { status: 'ok', databaseConfigured: this.db.configured, module: 'projects-sites' }; }
-}
 @Module({
-  controllers: [HealthController, ProjectsController, OfflineController],
-  providers: [DatabaseService, ProjectsRepository, ProjectsService, OfflineService],
+  imports: [DatabaseModule, HealthModule, ProjectsModule, OfflineModule],
+  providers: [{ provide: APP_GUARD, useClass: ActorHeadersGuard }],
 })
 export class AppModule {}

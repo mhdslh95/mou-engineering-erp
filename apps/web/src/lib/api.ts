@@ -44,17 +44,18 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   legalEntities: () => request<LegalEntity[]>('/legal-entities'),
-  branches: () => request<Branch[]>('/branches'),
-  projects: (search = '') => request<Project[]>(`/projects${search ? `?search=${encodeURIComponent(search)}` : ''}`),
+  branches: (legalEntityId: string) => request<Branch[]>(`/branches?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  projects: (legalEntityId: string, search = '') => request<Project[]>(`/projects?legalEntityId=${encodeURIComponent(legalEntityId)}${search ? `&search=${encodeURIComponent(search)}` : ''}`),
   createProject: (body: unknown) => request<Project>('/projects', { method: 'POST', body: JSON.stringify(body) }),
-  archiveProject: (id: string, expectedVersion: number) =>
-    request<Project>(`/projects/${id}/archive`, { method: 'POST', body: JSON.stringify({ expectedVersion }) }),
-  sites: (projectId: string) => request<Site[]>(`/projects/${projectId}/sites`),
+  archiveProject: (id: string, legalEntityId: string, expectedVersion: number) =>
+    request<Project>(`/projects/${id}/archive`, { method: 'POST', body: JSON.stringify({ legalEntityId, expectedVersion }) }),
+  sites: (projectId: string, legalEntityId: string) =>
+    request<Site[]>(`/projects/${projectId}/sites?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createSite: (projectId: string, body: unknown) =>
     request<Site>(`/projects/${projectId}/sites`, { method: 'POST', body: JSON.stringify(body) }),
   sync: (operations: OfflineOperationInput[]) =>
     request<OfflineOperationResult[]>('/offline/operations', { method: 'POST', body: JSON.stringify({ operations }) }),
-  conflicts: () => request<SyncConflict[]>('/offline/conflicts'),
-  resolveConflict: (id: string, resolution: 'keep_server' | 'apply_client') =>
-    request<SyncConflict>(`/offline/conflicts/${id}/resolve`, { method: 'POST', body: JSON.stringify({ resolution }) }),
+  conflicts: (legalEntityId: string) => request<SyncConflict[]>(`/offline/conflicts?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  resolveConflict: (id: string, legalEntityId: string, resolution: 'keep_server' | 'apply_client') =>
+    request<SyncConflict>(`/offline/conflicts/${id}/resolve`, { method: 'POST', body: JSON.stringify({ legalEntityId, resolution }) }),
 };
