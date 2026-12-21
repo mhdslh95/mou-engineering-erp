@@ -104,10 +104,9 @@ PostgreSQL is proposed as the central transactional database. This is a domain m
 - Schedule baselines and approved document revisions are immutable snapshots.
 - Idempotency keys for offline operations, imports, webhooks, and payment-related submissions.
 
-## Migration design requirements
+## Greenfield data creation
 
-- Source-to-target mapping for every table/field/status/attachment link.
-- Stable legacy IDs preserved in mapping tables.
-- Dry-run import into an isolated database, reconciliation of counts, totals, hashes, relationships, and samples.
-- Exception queue for duplicates, orphans, missing attachments, invalid statuses, and currency/date ambiguity.
-- Rollback by restoring the pre-migration snapshot and disabling cutover; legacy system remains untouched until acceptance.
+- No source-system mapping, legacy identifiers, imported records, or imported attachments are in scope.
+- Reference data is defined inside this project, reviewed, and approved before seeding.
+- Test data is synthetic and isolated from any future production environment.
+- Database changes use reviewed, reversible migrations created for this project only.

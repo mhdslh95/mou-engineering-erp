@@ -5,7 +5,7 @@
 - Repository: `mhdslh95/mou-engineering-erp`
 - Visibility: private
 - Principal/default branch: `main`
-- Independence: no code, deployment, database, storage, or secret sharing with AI-Robot Social Command Center or any other project.
+- Independence: no code, deployment, database, storage, or secret sharing with any other project.
 
 ## Branches
 
@@ -30,7 +30,7 @@ Recommended protections, to configure in GitHub settings:
 | Environment | Data | Purpose | Phase 0 state |
 |---|---|---|---|
 | Development | Synthetic/sanitized only | Daily development and automated tests | Designed only; not provisioned |
-| Staging | Sanitized or controlled rehearsal data | UAT, migration rehearsal, performance/security tests | Designed only; not provisioned |
+| Staging | Synthetic or controlled rehearsal data | UAT, release rehearsal, performance/security tests | Designed only; not provisioned |
 | Production | Live company data | Approved releases only | Designed only; not provisioned, no deployment |
 
 Each environment must have separate:
@@ -46,8 +46,8 @@ Each environment must have separate:
 ## Release gates for later phases
 
 1. Approved phase scope and acceptance criteria.
-2. Passing unit, integration, E2E, security, performance, offline/sync, and migration tests relevant to the phase.
-3. Database migration rehearsal and rollback evidence.
+2. Passing unit, integration, E2E, security, performance, and offline/sync tests relevant to the phase.
+3. Database change rehearsal and rollback evidence.
 4. Backup taken and restore path verified.
 5. Staging UAT sign-off.
 6. Explicit Production approval from the project owner.

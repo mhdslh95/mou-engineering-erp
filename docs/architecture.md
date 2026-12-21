@@ -1,6 +1,6 @@
 # Architecture Baseline — Phase 0 Proposal
 
-This is a proposal to validate against the current application and operating constraints. It is not authorization to build or deploy.
+This greenfield proposal is derived solely from the owner-approved master prompt and independence decision. It is not authorization to build or deploy. The detailed Phase 0 package is in `docs/greenfield-foundation/`.
 
 ## Principles
 
