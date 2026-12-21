@@ -34,6 +34,7 @@ import { RolesService } from '../src/roles/roles.service';
 import { AuthorityRepository } from '../src/authority/authority.repository';
 import { AuthorityService } from '../src/authority/authority.service';
 import { ProjectPlanService } from '../src/projects/project-plan.service';
+import { DocumentAccessService } from '../src/documents/document-access.service';
 import { EmployeesService } from '../src/employees/employees.service';
 import { AuditSearchService } from '../src/audit-search/audit-search.service';
 import { WorkflowService } from '../src/workflow/workflow.service';
@@ -61,14 +62,14 @@ async function setup() {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await admin.end();
     pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql', '0019_project_team_and_phases.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql', '0019_project_team_and_phases.sql', '0020_document_access_and_policy.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
     }
   } else {
     const mem = newDb();
     const { Pool } = mem.adapters.createPg();
     pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql', '0019_project_team_and_phases.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql', '0019_project_team_and_phases.sql', '0020_document_access_and_policy.sql']) {
       const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
       // pg-mem cannot parse PL/pgSQL triggers, lacks char_length/btrim, and cannot replace a named
       // CHECK constraint in place; real PostgreSQL runs the complete migration. Trigger definitions
@@ -119,7 +120,8 @@ async function setup() {
   const parties = new PartiesService(new PartiesRepository(db), db);
   const reference = new ReferenceService(new ReferenceRepository(db), db);
   const catalog = new CatalogService(new CatalogRepository(db), db);
-  const documents = new DocumentsService(new DocumentsRepository(db), db);
+  const documentAccess = new DocumentAccessService(db);
+  const documents = new DocumentsService(new DocumentsRepository(db), db, documentAccess);
   const workflow = new WorkflowService(new WorkflowRepository(db), db);
   const auditSearch = new AuditSearchService(new AuditSearchRepository(db));
   const employees = new EmployeesService(new EmployeesRepository(db), db);
@@ -129,7 +131,7 @@ async function setup() {
   const numbering = new NumberingService(new NumberingRepository(db), db);
   const auth = new AuthService(db);
   const authority = new AuthorityService(new AuthorityRepository(db), db);
-  return { db, pool, projects, offline, organization, parties, reference, catalog, documents, workflow, auditSearch, employees, roles, userProfiles, costCenters, numbering, auth, authority };
+  return { db, pool, projects, offline, organization, parties, reference, catalog, documents, documentAccess, workflow, auditSearch, employees, roles, userProfiles, costCenters, numbering, auth, authority };
 }
 
 describe('Projects & Sites vertical with Offline foundation', () => {
@@ -1092,5 +1094,57 @@ describe('Project participants, lifecycle phases and dashboard (P1-05.2/05.4/05.
     expect(dashboard.phases.parallelGroups).toBe(1);
     expect(dashboard.participants.total).toBe(0);
     expect(dashboard.projectId).toBe(project.id);
+  }, 60000);
+});
+
+describe('Document access, temporary links and upload policy (P1-06.3 + P1-06.4)', () => {
+  const sha = 'a'.repeat(64);
+  it('enforces the entity upload policy on new versions and derives a retention date', async () => {
+    const { db, documents, documentAccess } = await setup();
+    const document = await documents.create({
+      legalEntityId: entityId, documentType: 'contract', titleAr: 'عقد', titleEn: 'Contract', referenceCode: 'DOC-1',
+    }, actor);
+    await documentAccess.upsertPolicy({
+      legalEntityId: entityId, maxSizeBytes: 1024, allowedMimeTypes: ['application/pdf'], retentionDays: 30,
+    }, actor);
+    await expect(documents.createVersion(document.id, {
+      legalEntityId: entityId, fileName: 'big.pdf', mimeType: 'application/pdf', sizeBytes: 2048, sha256: sha,
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    await expect(documents.createVersion(document.id, {
+      legalEntityId: entityId, fileName: 'photo.png', mimeType: 'image/png', sizeBytes: 512, sha256: sha,
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    const version = await documents.createVersion(document.id, {
+      legalEntityId: entityId, fileName: 'contract.pdf', mimeType: 'application/pdf', sizeBytes: 512, sha256: sha,
+    }, actor);
+    expect(version.versionNumber).toBe(1);
+    const policy = await documentAccess.getPolicy(entityId);
+    expect(policy?.allowedMimeTypes).toEqual(['application/pdf']);
+    expect(policy?.retentionDays).toBe(30);
+  }, 60000);
+
+  it('shares a document, rejects a duplicate share, revokes it, and redeems a temporary link once', async () => {
+    const { db, documents, documentAccess } = await setup();
+    const document = await documents.create({
+      legalEntityId: entityId, documentType: 'drawing', titleAr: 'مخطط', titleEn: 'Drawing', referenceCode: 'DOC-2',
+    }, actor);
+    const share = await documentAccess.createShare(document.id, {
+      legalEntityId: entityId, granteeType: 'actor', granteeId: 'viewer-9', permission: 'view',
+    }, actor);
+    expect(share.status).toBe('active');
+    await expect(documentAccess.createShare(document.id, {
+      legalEntityId: entityId, granteeType: 'actor', granteeId: 'viewer-9', permission: 'view',
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    const revoked = await documentAccess.revokeShare(share.id, entityId, actor);
+    expect(revoked.status).toBe('revoked');
+    const link = await documentAccess.createLink(document.id, {
+      legalEntityId: entityId, expiresAt: new Date(Date.now() + 3600000).toISOString(), maxUses: 1,
+    }, actor);
+    expect(typeof link.token).toBe('string');
+    expect(link.token.length).toBeGreaterThan(20);
+    const first = await documentAccess.redeemLink(link.token, actor);
+    expect(first.documentId).toBe(document.id);
+    expect(first.uses).toBe(1);
+    await expect(documentAccess.redeemLink(link.token, actor)).rejects.toMatchObject({ status: 403 });
+    await expect(documentAccess.redeemLink('0'.repeat(48), actor)).rejects.toMatchObject({ status: 404 });
   }, 60000);
 });
