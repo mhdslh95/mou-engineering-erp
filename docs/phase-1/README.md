@@ -153,3 +153,13 @@ Archiving a role with active assignments is blocked with HTTP 409 and `activeAss
 Cost Centers vertical: entity-scoped cost centers optionally linked to a project/department, unique code, scope validation, version/archive/audit, DTO validation, permission enforcement, and Arabic RTL UI.
 
 
+
+## Numbering rules
+
+Entity-scoped numbering rules by document type and optional project, with prefix/padding/next value/reset-period metadata, one active rule per scope/type, version/archive/audit, DTO validation, permission enforcement, Arabic RTL UI, and atomic generation (`UPDATE ... next_value=next_value+1 RETURNING`) so concurrent callers cannot receive the same number. Reset-period execution is metadata only until scheduled period-close rules are approved.
+
+
+Permission guard notes: entity IDs are validated with the strict shared UUID helper before database queries. Audit `actor_role` records the resolved `profile:<profileId>` when available, otherwise `permission:<permissionUsed>`, instead of a guessed admin/project-manager/viewer role. `HealthController` intentionally has no permission requirement so liveness checks remain public. `GET /legal-entities` is not yet filtered by the actor's authorized entities; that filtering must be added when real identity/session is built. `POST /notifications/:id/read` intentionally requires `tasks.read` (not `tasks.write`) because marking one's own notification read is a personal inbox action, still bound to the resolved actor.
+
+
+Audit contract: `audit_events.actor_role` is not a role name. New permission-enforced writes store `profile:<uuid>` when the actor resolves to a user profile, otherwise `permission:<key>` for the permission used (for example `permission:projects.write`). Consumers must parse the prefix and must not treat the value as `admin`, `project_manager`, or `viewer`. Environment safety is fail-closed: only `NODE_ENV=development` or `NODE_ENV=test` are non-production-like; missing, `prod`, `qa`, `staging`, `production`, and every other value are production-like, disabling the development identity assertion and permission bootstrap flag.

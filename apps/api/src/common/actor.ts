@@ -16,8 +16,9 @@ export const RequirePermission = (permission: PermissionKey | '__identity__') =>
 export function permissionBootstrapEnabled(env = process.env): boolean {
   return env.ALLOW_PERMISSION_BOOTSTRAP === 'true' && !isProductionLike(env.NODE_ENV);
 }
-export function isProductionLike(env = process.env.NODE_ENV): boolean {
-  return env === 'production' || env === 'staging';
+export function isProductionLike(...args: [env?: string | undefined]): boolean {
+  const env = args.length ? args[0] : process.env.NODE_ENV;
+  return !['development', 'test'].includes(env ?? '');
 }
 export function actorFromRequest(req: Request): Actor {
   if (req.actor) return req.actor;

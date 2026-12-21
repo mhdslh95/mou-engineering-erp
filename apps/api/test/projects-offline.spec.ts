@@ -25,6 +25,8 @@ import { EmployeesRepository } from '../src/employees/employees.repository';
 import { RolesRepository } from '../src/roles/roles.repository';
 import { UserProfilesRepository } from '../src/user-profiles/user-profiles.repository';
 import { CostCentersRepository } from '../src/cost-centers/cost-centers.repository';
+import { NumberingRepository } from '../src/numbering/numbering.repository';
+import { NumberingService } from '../src/numbering/numbering.service';
 import { CostCentersService } from '../src/cost-centers/cost-centers.service';
 import { UserProfilesService } from '../src/user-profiles/user-profiles.service';
 import { RolesService } from '../src/roles/roles.service';
@@ -55,14 +57,14 @@ async function setup() {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await admin.end();
     pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
     }
   } else {
     const mem = newDb();
     const { Pool } = mem.adapters.createPg();
     pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql']) {
       const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
       // pg-mem cannot parse PL/pgSQL triggers and mishandles the partial primary-contact index; real PostgreSQL runs
       // the complete migration. Trigger definitions are asserted separately.
@@ -119,7 +121,8 @@ async function setup() {
   const roles = new RolesService(new RolesRepository(db), db);
   const userProfiles = new UserProfilesService(new UserProfilesRepository(db), db);
   const costCenters = new CostCentersService(new CostCentersRepository(db), db);
-  return { db, pool, projects, offline, organization, parties, reference, catalog, documents, workflow, auditSearch, employees, roles, userProfiles, costCenters };
+  const numbering = new NumberingService(new NumberingRepository(db), db);
+  return { db, pool, projects, offline, organization, parties, reference, catalog, documents, workflow, auditSearch, employees, roles, userProfiles, costCenters, numbering };
 }
 
 describe('Projects & Sites vertical with Offline foundation', () => {
@@ -175,7 +178,7 @@ describe('Projects & Sites vertical with Offline foundation', () => {
   });
 
   it('enforces PermissionGuard from user profile assignments, not role headers', async () => {
-    const { roles, userProfiles, db } = await setup();
+    process.env.NODE_ENV = 'test'; const { roles, userProfiles, db } = await setup();
     const role = await roles.create({ legalEntityId: entityId, code: 'READER', nameAr: 'قارئ', nameEn: 'Reader', permissions: ['projects.read'] }, actor);
     await userProfiles.create({ legalEntityId: entityId, actorId: 'reader-1', displayNameAr: 'قارئ', displayNameEn: 'Reader' }, actor);
     await roles.createAssignment({ legalEntityId: entityId, roleId: role.id, actorId: 'reader-1' }, actor);
@@ -672,5 +675,19 @@ describe('Projects & Sites vertical with Offline foundation', () => {
       legalEntityId: entityId, code: 'CC-100', nameAr: 'مكرر', nameEn: 'Duplicate',
     }, actor)).rejects.toMatchObject({ status: 409 });
     expect((await costCenters.archive(center.id, entityId, 1, actor)).status).toBe('archived');
+  });
+
+  it('runs numbering rules with atomic generation and scope uniqueness', async () => {
+    const { numbering } = await setup();
+    const rule = await numbering.create({
+      legalEntityId: entityId, documentType: 'document', prefix: 'DOC-', padding: 4, nextValue: 7,
+    }, actor);
+    await expect(numbering.create({
+      legalEntityId: entityId, documentType: 'document', prefix: 'DUP-',
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    expect((await numbering.generate(rule.id, entityId, actor)).formatted).toBe('DOC-0007');
+    expect((await numbering.generate(rule.id, entityId, actor)).formatted).toBe('DOC-0008');
+    await numbering.archive(rule.id, entityId, 1, actor);
+    await expect(numbering.generate(rule.id, entityId, actor)).rejects.toMatchObject({ status: 404 });
   });
 });
