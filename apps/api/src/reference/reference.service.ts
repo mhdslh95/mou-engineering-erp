@@ -6,8 +6,9 @@ import type { Actor } from '../common/actor';
 const unique=(e:unknown)=>typeof e==='object'&&e!==null&&'code'in e&&(e as {code?:string}).code==='23505';
 async function dup<T>(label:string,code:string,work:()=>Promise<T>):Promise<T>{try{return await work();}catch(e){if(unique(e))throw new ConflictException(`${label} already exists: ${code}`);throw e;}}
 
-const RATE_MIN=0.000001,RATE_MAX=1000000,DEVIATION_LIMIT=0.25;
-function checkRateBounds(rate:number){if(!Number.isFinite(rate)||rate<RATE_MIN||rate>RATE_MAX)throw new BadRequestException(`Exchange rate must be between ${RATE_MIN} and ${RATE_MAX}`);}
+const RATE_MIN=0.000001,DEVIATION_LIMIT=0.25;
+function rateMax(){const v=Number(process.env.EXCHANGE_RATE_MAX);return Number.isFinite(v)&&v>0?v:1000000;}
+function checkRateBounds(rate:number){if(!Number.isFinite(rate)||rate<RATE_MIN||rate>rateMax())throw new BadRequestException(`Exchange rate must be between ${RATE_MIN} and ${rateMax()} (EXCHANGE_RATE_MAX)`);}
 async function checkDeviation(repo:ReferenceRepository,input:{legalEntityId:string;fromCurrency:string;toCurrency:string;rate:number;effectiveDate:string;confirmOutlier?:boolean},c:unknown){
  const [before,after,invBefore,invAfter]=await Promise.all([
   repo.latestExchangeRate(input.legalEntityId,input.fromCurrency,input.toCurrency,input.effectiveDate,c as never),

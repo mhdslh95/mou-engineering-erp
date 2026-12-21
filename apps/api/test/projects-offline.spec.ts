@@ -502,9 +502,15 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     expect(outlierAudits.items).toHaveLength(1);
     const createdAudits = await auditSearch.audit(entityId, { action: 'exchange_rate.created_outlier' });
     expect(createdAudits.items).toHaveLength(1);
-    const csv = await auditSearch.auditCsv(entityId, { action: 'exchange_rate.created_outlier' });
-    expect(csv.split('\n')[0]).toContain('actor_role');
-    expect(csv).toContain('exchange_rate.created_outlier');
+    const exported = await auditSearch.auditCsv(entityId, { action: 'exchange_rate.created_outlier' }, actor);
+    expect(exported.csv.split('\r\n')[0]).toContain('actor_role');
+    expect(exported.csv).toContain('exchange_rate.created_outlier');
+    expect(exported.truncated).toBe(false);
+    await pool.query(`INSERT INTO audit_events(id,legal_entity_id,actor_id,actor_role,action,entity_type,entity_id) VALUES('00000000-0000-4000-8000-000000000099'::uuid,$1,'=2+2','permission:audit.read','test.formula','test','x')`, [entityId]);
+    const formula = await auditSearch.auditCsv(entityId, { action: 'test.formula' }, actor);
+    expect(formula.csv).toContain(`"'=2+2"`);
+    const exportAudits = await auditSearch.audit(entityId, { action: 'audit.exported' });
+    expect(exportAudits.items.length).toBeGreaterThanOrEqual(2);
   });
 
   it('updates/archives reference data with global audit and validates dates', async () => {
