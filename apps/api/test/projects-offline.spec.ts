@@ -61,14 +61,14 @@ async function setup() {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await admin.end();
     pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql', '0019_project_team_and_phases.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql', '0019_project_team_and_phases.sql', '0020_project_plan_integrity.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
     }
   } else {
     const mem = newDb();
     const { Pool } = mem.adapters.createPg();
     pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql', '0019_project_team_and_phases.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql', '0019_project_team_and_phases.sql', '0020_project_plan_integrity.sql']) {
       const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
       // pg-mem cannot parse PL/pgSQL triggers, lacks char_length/btrim, and cannot replace a named
       // CHECK constraint in place; real PostgreSQL runs the complete migration. Trigger definitions
@@ -1081,7 +1081,8 @@ describe('Project participants, lifecycle phases and dashboard (P1-05.2/05.4/05.
     }, actor);
     await expect(plan.createPhase(project.id, { legalEntityId: entityId, code: 'DESIGN', nameAr: 'مكرر', nameEn: 'Dup' }, actor))
       .rejects.toMatchObject({ status: 409 });
-    await plan.updatePhase(design.id, { legalEntityId: entityId, expectedVersion: 1, status: 'completed' }, actor);
+    await plan.updatePhase(design.id, { legalEntityId: entityId, expectedVersion: 1, status: 'active' }, actor);
+    await plan.updatePhase(design.id, { legalEntityId: entityId, expectedVersion: 2, status: 'completed' }, actor);
     await plan.updatePhase(permit.id, { legalEntityId: entityId, expectedVersion: 1, status: 'active' }, actor);
     const phases = await plan.listPhases(project.id, entityId);
     expect(phases.map((p) => p.code)).toEqual(['DESIGN', 'PERMIT', 'PROCURE']);
@@ -1092,5 +1093,66 @@ describe('Project participants, lifecycle phases and dashboard (P1-05.2/05.4/05.
     expect(dashboard.phases.parallelGroups).toBe(1);
     expect(dashboard.participants.total).toBe(0);
     expect(dashboard.projectId).toBe(project.id);
+  }, 60000);
+});
+
+describe('Project plan integrity follow-up (dates, expiry, status policy)', () => {
+  it('rejects reversed dates on update and in the database', async () => {
+    const { db, projects, parties, pool } = await setup();
+    const plan = new ProjectPlanService(db);
+    const project = await projects.createProject({ code: 'PRJ-INT', nameAr: 'مشروع', nameEn: 'Integrity', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const party = await parties.createParty({ legalEntityId: entityId, code: 'PTY-INT', partyType: 'company', nameAr: 'طرف', nameEn: 'Party', roles: ['contractor'] }, actor);
+    const participant = await plan.createParticipant(project.id, { legalEntityId: entityId, partyId: party.id, role: 'contractor', startsOn: '2026-01-01' }, actor);
+    await expect(plan.updateParticipant(participant.id, { legalEntityId: entityId, expectedVersion: 1, endsOn: '2025-12-31' }, actor))
+      .rejects.toMatchObject({ status: 400 });
+    await expect(pool.query(`UPDATE project_participants SET ends_on='2025-12-31' WHERE id=$1`, [participant.id]))
+      .rejects.toThrow(/project_participants_date_order/);
+
+    const phase = await plan.createPhase(project.id, { legalEntityId: entityId, code: 'PH-INT', nameAr: 'مرحلة', nameEn: 'Phase' }, actor);
+    await expect(plan.updatePhase(phase.id, { legalEntityId: entityId, expectedVersion: 1, actualStart: '2026-03-01', actualEnd: '2026-02-01' }, actor))
+      .rejects.toMatchObject({ status: 400 });
+    await expect(plan.updatePhase(phase.id, { legalEntityId: entityId, expectedVersion: 1, plannedStart: '2026-05-01', plannedEnd: '2026-04-01' }, actor))
+      .rejects.toMatchObject({ status: 400 });
+    await expect(pool.query(`UPDATE project_phases SET actual_start='2026-03-01', actual_end='2026-02-01' WHERE id=$1`, [phase.id]))
+      .rejects.toThrow(/project_phases_actual_date_order/);
+  }, 60000);
+
+  it('keeps the phase status policy', async () => {
+    const { db, projects } = await setup();
+    const plan = new ProjectPlanService(db);
+    const project = await projects.createProject({ code: 'PRJ-POL', nameAr: 'مشروع', nameEn: 'Policy', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const phase = await plan.createPhase(project.id, { legalEntityId: entityId, code: 'PH-POL', nameAr: 'مرحلة', nameEn: 'Phase' }, actor);
+    await expect(plan.updatePhase(phase.id, { legalEntityId: entityId, expectedVersion: 1, status: 'completed' }, actor))
+      .rejects.toMatchObject({ status: 409, response: { code: 'invalid_status_transition', from: 'planned', to: 'completed' } });
+    await plan.updatePhase(phase.id, { legalEntityId: entityId, expectedVersion: 1, status: 'active' }, actor);
+    await plan.updatePhase(phase.id, { legalEntityId: entityId, expectedVersion: 2, status: 'blocked' }, actor);
+    // A blocked phase resumes before it can complete; it cannot jump straight to completed.
+    await expect(plan.updatePhase(phase.id, { legalEntityId: entityId, expectedVersion: 3, status: 'completed' }, actor))
+      .rejects.toMatchObject({ status: 409, response: { code: 'invalid_status_transition', from: 'blocked', to: 'completed' } });
+    await plan.updatePhase(phase.id, { legalEntityId: entityId, expectedVersion: 3, status: 'active' }, actor);
+    const completed = await plan.updatePhase(phase.id, { legalEntityId: entityId, expectedVersion: 4, status: 'completed' }, actor);
+    expect(completed.status).toBe('completed');
+    await expect(plan.updatePhase(phase.id, { legalEntityId: entityId, expectedVersion: 5, status: 'planned' }, actor))
+      .rejects.toMatchObject({ status: 409, response: { code: 'invalid_status_transition', from: 'completed', to: 'planned' } });
+  }, 60000);
+
+  itRealDatabase('closes expired participants so the role can be reassigned', async () => {
+    const { db, projects, parties } = await setup();
+    const plan = new ProjectPlanService(db);
+    const project = await projects.createProject({ code: 'PRJ-EXP', nameAr: 'مشروع', nameEn: 'Expiry', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const party = await parties.createParty({ legalEntityId: entityId, code: 'PTY-EXP', partyType: 'company', nameAr: 'طرف', nameEn: 'Party', roles: ['contractor'] }, actor);
+    const expired = await plan.createParticipant(project.id, {
+      legalEntityId: entityId, partyId: party.id, role: 'contractor', startsOn: '2020-01-01', endsOn: '2020-12-31',
+    }, actor);
+    expect(expired.status).toBe('active');
+    const listed = await plan.listParticipants(project.id, entityId);
+    expect(listed[0].status).toBe('ended');
+    const renewed = await plan.createParticipant(project.id, {
+      legalEntityId: entityId, partyId: party.id, role: 'contractor', startsOn: '2026-01-01',
+    }, actor);
+    expect(renewed.status).toBe('active');
+    const dashboard = await plan.dashboard(project.id, entityId);
+    expect(dashboard.participants.total).toBe(1);
+    expect(dashboard.participants.byRole.contractor).toBe(1);
   }, 60000);
 });
