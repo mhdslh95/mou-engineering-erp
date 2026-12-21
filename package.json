@@ -1,0 +1,16 @@
+{
+  "name": "mou-engineering-erp",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "build": "npm run build --workspace @mou/contracts && npm run build --workspace @mou/api && npm run build --workspace @mou/web",
+    "test": "npm run test --workspace @mou/api && npm run test --workspace @mou/web",
+    "typecheck": "npm run typecheck --workspace @mou/contracts && npm run typecheck --workspace @mou/api && npm run typecheck --workspace @mou/web",
+    "dev:api": "npm run start:dev --workspace @mou/api",
+    "dev:web": "npm run dev --workspace @mou/web",
+    "db:migrate": "npm run db:migrate --workspace @mou/api",
+    "db:seed": "npm run db:seed --workspace @mou/api"
+  },
+  "engines": { "node": ">=20" }
+}

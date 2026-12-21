@@ -1,0 +1,43 @@
+export type ProjectStatus = 'planned' | 'active' | 'on_hold' | 'completed' | 'archived';
+export type SiteStatus = 'planned' | 'active' | 'on_hold' | 'completed' | 'archived';
+export type OfflineOperationType = 'project.create' | 'project.update' | 'site.create' | 'site.update';
+export type OfflineOperationStatus = 'pending' | 'synced' | 'conflict' | 'failed' | 'duplicate';
+
+export interface LegalEntity { id: string; code: string; nameAr: string; nameEn: string; countryCode: string; baseCurrency: string; }
+export interface Branch { id: string; legalEntityId: string; code: string; nameAr: string; nameEn: string; }
+export interface Project {
+  id: string; code: string; nameAr: string; nameEn: string;
+  legalEntityId: string; branchId: string | null; status: ProjectStatus;
+  currency: string; startDate: string | null; plannedEndDate: string | null;
+  managerName: string | null; version: number; createdAt: string; updatedAt: string;
+}
+export interface Site {
+  id: string; projectId: string; code: string; nameAr: string; nameEn: string;
+  status: SiteStatus; address: string | null; latitude: number | null; longitude: number | null;
+  version: number; createdAt: string; updatedAt: string;
+}
+export interface CreateProjectInput {
+  id?: string; code: string; nameAr: string; nameEn: string; legalEntityId: string;
+  branchId?: string | null; status?: ProjectStatus; currency: string;
+  startDate?: string | null; plannedEndDate?: string | null; managerName?: string | null;
+}
+export interface UpdateProjectInput extends Partial<Omit<CreateProjectInput, 'id' | 'code' | 'legalEntityId'>> { expectedVersion: number; }
+export interface CreateSiteInput {
+  id?: string; projectId: string; code: string; nameAr: string; nameEn: string;
+  status?: SiteStatus; address?: string | null; latitude?: number | null; longitude?: number | null;
+}
+export interface UpdateSiteInput extends Partial<Omit<CreateSiteInput, 'id' | 'projectId' | 'code'>> { expectedVersion: number; }
+export interface OfflineOperationInput {
+  operationId: string; idempotencyKey: string; type: OfflineOperationType;
+  payload: Record<string, unknown>; baseVersion?: number; clientCreatedAt: string;
+}
+export interface OfflineOperationResult {
+  operationId: string; idempotencyKey: string; status: OfflineOperationStatus;
+  entityId: string | null; conflictId: string | null; message: string; result: unknown;
+}
+export interface SyncConflict {
+  id: string; operationId: string; entityType: 'project' | 'site'; entityId: string;
+  baseVersion: number; serverVersion: number; clientPayload: Record<string, unknown>;
+  serverSnapshot: Record<string, unknown>; status: 'open' | 'resolved_keep_server' | 'resolved_apply_client';
+  createdAt: string; resolvedAt: string | null;
+}

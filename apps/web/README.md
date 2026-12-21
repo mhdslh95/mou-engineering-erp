@@ -1,3 +1,3 @@
-# Web Application
+# Web
 
-Reserved for the future React + TypeScript frontend. No Phase 1 implementation is authorized until the Phase 0 report is approved.
+React + TypeScript strict + Tailwind + shadcn/ui-style components + Lucide. First module: Arabic RTL projects/sites UI with offline queue and conflict resolution. See `docs/phase-1/README.md`.
