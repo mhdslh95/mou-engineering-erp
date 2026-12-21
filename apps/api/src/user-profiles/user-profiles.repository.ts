@@ -1,0 +1,18 @@
+import { Injectable } from '@nestjs/common';
+import { randomUUID } from 'crypto';
+import type { CreateUserProfileInput, UpdateUserProfileInput, UserProfile } from '@mou/contracts';
+import { DatabaseService, Queryable } from '../database/database.service';
+import { containsPattern } from '../common/search';
+import type { Actor } from '../common/actor';
+type Row=Record<string,unknown>;const iso=(v:unknown)=>v instanceof Date?v.toISOString():String(v);
+@Injectable() export class UserProfilesRepository{
+ constructor(private readonly db:DatabaseService){}
+ private q(c?:Queryable){return c??this.db;}
+ private map(r:Row):UserProfile{return{id:String(r.id),legalEntityId:String(r.legal_entity_id),actorId:String(r.actor_id),employeeId:r.employee_id?String(r.employee_id):null,displayNameAr:String(r.display_name_ar),displayNameEn:String(r.display_name_en),email:r.email?String(r.email):null,status:r.status as UserProfile['status'],version:Number(r.version),createdAt:iso(r.created_at),updatedAt:iso(r.updated_at)};}
+ async validateScope(input:{legalEntityId:string;employeeId?:string|null},c?:Queryable){const{rows}=await this.q(c).query<Row>(`SELECT EXISTS(SELECT 1 FROM legal_entities WHERE id=$1) entity_ok,($2::uuid IS NULL OR EXISTS(SELECT 1 FROM employees WHERE id=$2 AND legal_entity_id=$1)) employee_ok`,[input.legalEntityId,input.employeeId??null]);return Boolean(rows[0].entity_ok&&rows[0].employee_ok);}
+ async list(entity:string,search=''){const{rows}=await this.db.query<Row>(`SELECT * FROM user_profiles WHERE legal_entity_id=$1 AND ($2='' OR actor_id ILIKE $3 ESCAPE '!' OR display_name_ar ILIKE $3 ESCAPE '!' OR display_name_en ILIKE $3 ESCAPE '!') ORDER BY display_name_ar`,[entity,search,containsPattern(search)]);return rows.map(r=>this.map(r));}
+ async get(id:string,entity:string,c?:Queryable){const{rows}=await this.q(c).query<Row>('SELECT * FROM user_profiles WHERE id=$1 AND legal_entity_id=$2',[id,entity]);return rows[0]?this.map(rows[0]):null;}
+ async create(input:CreateUserProfileInput,actor:Actor,c?:Queryable){if(!await this.validateScope(input,c))return null;const{rows}=await this.q(c).query<Row>(`INSERT INTO user_profiles(id,legal_entity_id,actor_id,employee_id,display_name_ar,display_name_en,email,status,created_by,updated_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$9) RETURNING *`,[input.id??randomUUID(),input.legalEntityId,input.actorId,input.employeeId??null,input.displayNameAr,input.displayNameEn,input.email??null,input.status??'active',actor.id]);return this.map(rows[0]);}
+ async update(id:string,input:UpdateUserProfileInput,actor:Actor,c?:Queryable){if(!await this.validateScope(input,c))return 'invalid-scope' as const;const{rows}=await this.q(c).query<Row>(`UPDATE user_profiles SET employee_id=$2,display_name_ar=COALESCE($3,display_name_ar),display_name_en=COALESCE($4,display_name_en),email=$5,status=COALESCE($6,status),version=version+1,updated_by=$7,updated_at=now() WHERE id=$1 AND legal_entity_id=$8 AND version=$9 RETURNING *`,[id,input.employeeId??null,input.displayNameAr??null,input.displayNameEn??null,input.email??null,input.status??null,actor.id,input.legalEntityId,input.expectedVersion]);return rows[0]?this.map(rows[0]):null;}
+ async audit(actor:Actor,entity:string,action:string,id:string,before:unknown,after:unknown,c?:Queryable){await this.q(c).query(`INSERT INTO audit_events(id,legal_entity_id,actor_id,actor_role,action,entity_type,entity_id,before_snapshot,after_snapshot) VALUES($1,$2,$3,$4,$5,'user_profile',$6,$7,$8)`,[randomUUID(),entity,actor.id,actor.role,action,id,before?JSON.stringify(before):null,JSON.stringify(after)]);}
+}

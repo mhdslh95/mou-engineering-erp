@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import type { Branch, CreateProjectInput, CreateSiteInput, LegalEntity, Project, Site, UpdateProjectInput, UpdateSiteInput } from '@mou/contracts';
 import { DatabaseService, Queryable } from '../database/database.service';
+import { containsPattern } from '../common/search';
 import type { Actor } from '../common/actor';
 
 type Row = Record<string, unknown>;
@@ -38,7 +39,7 @@ export class ProjectsRepository {
   }
   async listProjects(legalEntityId: string, search?: string, status?: string): Promise<Project[]> {
     const params: unknown[] = [legalEntityId]; const where: string[] = ['legal_entity_id = $1'];
-    if (search) { params.push(`%${search}%`); where.push(`(code ILIKE $${params.length} OR name_ar ILIKE $${params.length} OR name_en ILIKE $${params.length})`); }
+    if (search) { params.push(containsPattern(search)); where.push(`(code ILIKE $${params.length} ESCAPE '!' OR name_ar ILIKE $${params.length} ESCAPE '!' OR name_en ILIKE $${params.length} ESCAPE '!')`); }
     if (status) { params.push(status); where.push(`status = $${params.length}`); }
     const { rows } = await this.db.query<Row>(`SELECT * FROM projects WHERE ${where.join(' AND ')} ORDER BY created_at DESC`, params);
     return rows.map(mapProject);

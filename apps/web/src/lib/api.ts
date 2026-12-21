@@ -1,4 +1,4 @@
-import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditPage, SearchResult, Employee, OfflineOperationInput, OfflineOperationResult, Project, Site, SyncConflict } from '@mou/contracts';
+import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditPage, SearchResult, Employee, Role, RoleAssignment, UserProfile, OfflineOperationInput, OfflineOperationResult, Project, Site, SyncConflict } from '@mou/contracts';
 
 const baseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3000/api/v1';
 
@@ -51,6 +51,11 @@ export const api = {
   updateTask: (id: string, body: unknown) => request<WorkflowTask>(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   notifications: (legalEntityId: string) => request<AppNotification[]>(`/notifications?legalEntityId=${encodeURIComponent(legalEntityId)}&unreadOnly=true`),
   auditEvents: (legalEntityId: string) => request<AuditPage>(`/audit-events?legalEntityId=${encodeURIComponent(legalEntityId)}&limit=30&offset=0`),
+  userProfiles: (legalEntityId: string) => request<UserProfile[]>(`/user-profiles?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  createUserProfile: (body: unknown) => request<UserProfile>('/user-profiles', { method: 'POST', body: JSON.stringify(body) }),
+  roles: (legalEntityId: string) => request<Role[]>(`/roles?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  createRole: (body: unknown) => request<Role>('/roles', { method: 'POST', body: JSON.stringify(body) }),
+  roleAssignments: (legalEntityId: string) => request<RoleAssignment[]>(`/role-assignments?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   employees: (legalEntityId: string) => request<Employee[]>(`/employees?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createEmployee: (body: unknown) => request<Employee>('/employees', { method: 'POST', body: JSON.stringify(body) }),
   search: (legalEntityId: string, q: string) => request<SearchResult[]>(`/search?legalEntityId=${encodeURIComponent(legalEntityId)}&q=${encodeURIComponent(q)}`),

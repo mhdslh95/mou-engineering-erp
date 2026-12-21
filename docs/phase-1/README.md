@@ -125,3 +125,18 @@ GitHub Actions CI runs `npm ci`, shared-contract build, typecheck, tests, and bu
 - Audit events support from/to date filters and offset pagination (`limit` capped at 100, `offset`, `total`) instead of a fixed LIMIT.
 - Master search escapes `!`, `%`, and `_` in user input and uses `ILIKE ... ESCAPE '!'`, so wildcard-only searches do not return everything. Sites and employees are included in unified search.
 - Employees vertical: entity-scoped basic employee master data with optional branch/department scope validation, unique code, job title/contact, version/archive/audit, DTO validation, and Arabic RTL UI. Payroll/HR lifecycle remains Phase 4.
+
+
+## Roles and permissions foundation
+
+- Entity-scoped roles with a fixed permission-key catalog, unique role code, version/archive/audit, and DTO validation.
+- Role assignments bind an actor ID to a role, optionally scoped to a project/site, with duplicate active assignment protection and archive.
+- Permission check is bound to the server actor ID and legal-entity/project/site scope. This is the authorization data foundation; real identity/session and the D-08 role/financial-limit/separation-of-duties matrix remain pending owner decisions before enforcement replaces temporary actor headers.
+
+
+## Review fixes and user profiles
+
+- Employee department scope now requires the department to have no branch or the same branch selected for the employee.
+- All list/unified searches share `escapeLike`/`containsPattern` and `ILIKE ... ESCAPE '!'`.
+- Audit pagination computes `COUNT(*)` only on the first page (`offset=0`); later pages return `total: null` for the client to retain the first-page total.
+- User Profiles vertical: entity-scoped actor profile optionally linked to an employee, unique actor/employee per entity, version/archive/audit, DTO validation, and Arabic RTL UI. Credentials/session remain a later identity integration; no secrets are stored.

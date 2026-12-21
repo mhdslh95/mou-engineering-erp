@@ -22,6 +22,10 @@ import { DocumentsService } from '../src/documents/documents.service';
 import { WorkflowRepository } from '../src/workflow/workflow.repository';
 import { AuditSearchRepository } from '../src/audit-search/audit-search.repository';
 import { EmployeesRepository } from '../src/employees/employees.repository';
+import { RolesRepository } from '../src/roles/roles.repository';
+import { UserProfilesRepository } from '../src/user-profiles/user-profiles.repository';
+import { UserProfilesService } from '../src/user-profiles/user-profiles.service';
+import { RolesService } from '../src/roles/roles.service';
 import { EmployeesService } from '../src/employees/employees.service';
 import { AuditSearchService } from '../src/audit-search/audit-search.service';
 import { WorkflowService } from '../src/workflow/workflow.service';
@@ -49,14 +53,14 @@ async function setup() {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await admin.end();
     pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
     }
   } else {
     const mem = newDb();
     const { Pool } = mem.adapters.createPg();
     pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql']) {
       const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
       // pg-mem cannot parse PL/pgSQL triggers and mishandles the partial primary-contact index; real PostgreSQL runs
       // the complete migration. Trigger definitions are asserted separately.
@@ -110,7 +114,9 @@ async function setup() {
   const workflow = new WorkflowService(new WorkflowRepository(db), db);
   const auditSearch = new AuditSearchService(new AuditSearchRepository(db));
   const employees = new EmployeesService(new EmployeesRepository(db), db);
-  return { db, pool, projects, offline, organization, parties, reference, catalog, documents, workflow, auditSearch, employees };
+  const roles = new RolesService(new RolesRepository(db), db);
+  const userProfiles = new UserProfilesService(new UserProfilesRepository(db), db);
+  return { db, pool, projects, offline, organization, parties, reference, catalog, documents, workflow, auditSearch, employees, roles, userProfiles };
 }
 
 describe('Projects & Sites vertical with Offline foundation', () => {
@@ -588,5 +594,52 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     expect(page.items).toHaveLength(2);
     expect(page.total).toBeGreaterThan(2);
     expect(page.limit).toBe(2);
+  });
+
+  it('runs roles, permissions, scoped assignments, and actor checks vertically', async () => {
+    const { roles, projects } = await setup();
+    const project = await projects.createProject({ code: 'ROLE-P', nameAr: 'مشروع', nameEn: 'Project', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const role = await roles.create({
+      legalEntityId: entityId, code: 'PM', nameAr: 'مدير مشروع', nameEn: 'Project Manager',
+      permissions: ['projects.read', 'projects.write', 'tasks.write'],
+    }, actor);
+    expect(role.permissions).toContain('projects.write');
+    await expect(roles.create({ legalEntityId: entityId, code: 'PM', nameAr: 'مكرر', nameEn: 'Duplicate' }, actor))
+      .rejects.toMatchObject({ status: 409 });
+    const assignment = await roles.createAssignment({
+      legalEntityId: entityId, roleId: role.id, actorId: 'user-9', projectId: project.id,
+    }, actor);
+    const user9 = { id: 'user-9', role: 'viewer' as const };
+    expect((await roles.check(entityId, user9, 'projects.write', project.id)).allowed).toBe(true);
+    expect((await roles.check(entityId, user9, 'audit.read', project.id)).allowed).toBe(false);
+    expect((await roles.check(otherEntityId, user9, 'projects.write', project.id)).allowed).toBe(false);
+    await roles.archiveAssignment(assignment.id, entityId, actor);
+    expect((await roles.check(entityId, user9, 'projects.write', project.id)).allowed).toBe(false);
+  });
+
+  it('validates employee department branch, shared search escaping, audit total, and user profiles', async () => {
+    const { organization, employees, auditSearch, userProfiles } = await setup();
+    const branchA = await organization.createBranch({ legalEntityId: entityId, code: 'A', nameAr: 'أ', nameEn: 'A' }, actor);
+    const branchB = await organization.createBranch({ legalEntityId: entityId, code: 'B', nameAr: 'ب', nameEn: 'B' }, actor);
+    const departmentB = await organization.createDepartment({ legalEntityId: entityId, branchId: branchB.id, code: 'DEPT-B', nameAr: 'قسم ب', nameEn: 'Dept B' }, actor);
+    await expect(employees.create({
+      legalEntityId: entityId, branchId: branchA.id, departmentId: departmentB.id,
+      code: 'EMP-BAD', nameAr: 'موظف', nameEn: 'Employee',
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    const employee = await employees.create({
+      legalEntityId: entityId, branchId: branchB.id, departmentId: departmentB.id,
+      code: 'EMP-OK', nameAr: 'موظف', nameEn: 'Employee',
+    }, actor);
+    expect(await employees.list(entityId, '%%')).toHaveLength(0);
+    const secondPage = await auditSearch.audit(entityId, { limit: 2, offset: 2 });
+    expect(secondPage.total).toBeNull();
+    const profile = await userProfiles.create({
+      legalEntityId: entityId, actorId: 'user-9', employeeId: employee.id,
+      displayNameAr: 'مستخدم', displayNameEn: 'User', email: 'user@example.com',
+    }, actor);
+    await expect(userProfiles.create({
+      legalEntityId: entityId, actorId: 'user-9', displayNameAr: 'مكرر', displayNameEn: 'Duplicate',
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    expect((await userProfiles.archive(profile.id, entityId, 1, actor)).status).toBe('archived');
   });
 });

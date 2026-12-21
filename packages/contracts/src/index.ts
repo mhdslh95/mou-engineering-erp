@@ -95,7 +95,19 @@ export interface AppNotification{id:string;legalEntityId:string;recipientId:stri
 export interface AuditEvent{id:string;legalEntityId:string|null;actorId:string;actorRole:string;action:string;entityType:string;entityId:string;createdAt:string;}
 export interface SearchResult{type:string;id:string;code:string|null;titleAr:string;titleEn:string;status:string|null;}
 
-export interface AuditPage{items:AuditEvent[];total:number;limit:number;offset:number;}
+export interface AuditPage{items:AuditEvent[];total:number|null;limit:number;offset:number;}
 export interface Employee{id:string;legalEntityId:string;branchId:string|null;departmentId:string|null;code:string;nameAr:string;nameEn:string;jobTitle:string|null;email:string|null;phone:string|null;status:OrganizationStatus;version:number;createdAt:string;updatedAt:string;}
 export interface CreateEmployeeInput{id?:string;legalEntityId:string;branchId?:string|null;departmentId?:string|null;code:string;nameAr:string;nameEn:string;jobTitle?:string|null;email?:string|null;phone?:string|null;status?:OrganizationStatus;}
 export interface UpdateEmployeeInput extends Partial<Omit<CreateEmployeeInput,'id'|'legalEntityId'>>{legalEntityId:string;expectedVersion:number;}
+
+export type PermissionKey='projects.read'|'projects.write'|'documents.read'|'documents.write'|'tasks.read'|'tasks.write'|'master_data.read'|'master_data.write'|'employees.read'|'employees.write'|'audit.read'|'roles.manage';
+export interface Role{id:string;legalEntityId:string;code:string;nameAr:string;nameEn:string;description:string|null;permissions:PermissionKey[];status:OrganizationStatus;version:number;createdAt:string;updatedAt:string;}
+export interface CreateRoleInput{id?:string;legalEntityId:string;code:string;nameAr:string;nameEn:string;description?:string|null;permissions?:PermissionKey[];status?:OrganizationStatus;}
+export interface UpdateRoleInput extends Partial<Omit<CreateRoleInput,'id'|'legalEntityId'>>{legalEntityId:string;expectedVersion:number;}
+export interface RoleAssignment{id:string;legalEntityId:string;roleId:string;actorId:string;projectId:string|null;siteId:string|null;status:OrganizationStatus;createdAt:string;}
+export interface CreateRoleAssignmentInput{id?:string;legalEntityId:string;roleId:string;actorId:string;projectId?:string|null;siteId?:string|null;}
+export interface PermissionCheck{allowed:boolean;actorId:string;permission:PermissionKey;}
+
+export interface UserProfile{id:string;legalEntityId:string;actorId:string;employeeId:string|null;displayNameAr:string;displayNameEn:string;email:string|null;status:OrganizationStatus;version:number;createdAt:string;updatedAt:string;}
+export interface CreateUserProfileInput{id?:string;legalEntityId:string;actorId:string;employeeId?:string|null;displayNameAr:string;displayNameEn:string;email?:string|null;status?:OrganizationStatus;}
+export interface UpdateUserProfileInput extends Partial<Omit<CreateUserProfileInput,'id'|'legalEntityId'|'actorId'>>{legalEntityId:string;expectedVersion:number;}

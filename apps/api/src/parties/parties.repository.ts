@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import type { CreatePartyContactInput, CreatePartyInput, Party, PartyContact, PartyRole, UpdatePartyContactInput, UpdatePartyInput } from '@mou/contracts';
 import { DatabaseService, Queryable } from '../database/database.service';
+import { containsPattern } from '../common/search';
 import type { Actor } from '../common/actor';
 type Row=Record<string,unknown>; const iso=(v:unknown)=>v instanceof Date?v.toISOString():String(v);
 @Injectable() export class PartiesRepository {
@@ -14,7 +15,7 @@ type Row=Record<string,unknown>; const iso=(v:unknown)=>v instanceof Date?v.toIS
  private partySelect = `SELECT p.id,p.legal_entity_id,p.code,p.party_type,p.name_ar,p.name_en,p.tax_id,p.status,p.version,p.created_at,p.updated_at, json_agg(pr.role) AS roles
    FROM parties p LEFT JOIN party_roles pr ON pr.party_id = p.id`;
  private mapContact(r:Row):PartyContact{return{id:String(r.id),legalEntityId:String(r.legal_entity_id),partyId:String(r.party_id),name:String(r.name),jobTitle:r.job_title?String(r.job_title):null,email:r.email?String(r.email):null,phone:r.phone?String(r.phone):null,isPrimary:Boolean(r.is_primary),status:r.status as PartyContact['status'],version:Number(r.version),createdAt:iso(r.created_at),updatedAt:iso(r.updated_at)};}
- async listParties(entity:string,search=''){const{rows}=await this.db.query<Row>(`${this.partySelect} WHERE p.legal_entity_id=$1 AND ($2='' OR p.code ILIKE '%'||$2||'%' OR p.name_ar ILIKE '%'||$2||'%' OR p.name_en ILIKE '%'||$2||'%') GROUP BY p.id,p.legal_entity_id,p.code,p.party_type,p.name_ar,p.name_en,p.tax_id,p.status,p.version,p.created_at,p.updated_at ORDER BY p.code`,[entity,search]);return rows.map(r=>this.mapParty(r));}
+ async listParties(entity:string,search=''){const{rows}=await this.db.query<Row>(`${this.partySelect} WHERE p.legal_entity_id=$1 AND ($2='' OR p.code ILIKE $3 ESCAPE '!' OR p.name_ar ILIKE $3 ESCAPE '!' OR p.name_en ILIKE $3 ESCAPE '!') GROUP BY p.id,p.legal_entity_id,p.code,p.party_type,p.name_ar,p.name_en,p.tax_id,p.status,p.version,p.created_at,p.updated_at ORDER BY p.code`,[entity,search,containsPattern(search)]);return rows.map(r=>this.mapParty(r));}
  async getParty(id:string,entity:string,c?:Queryable){const{rows}=await this.q(c).query<Row>(`${this.partySelect} WHERE p.id=$1 AND p.legal_entity_id=$2 GROUP BY p.id,p.legal_entity_id,p.code,p.party_type,p.name_ar,p.name_en,p.tax_id,p.status,p.version,p.created_at,p.updated_at`,[id,entity]);return rows[0]?this.mapParty(rows[0]):null;}
  async createParty(input:CreatePartyInput,actor:Actor,c?:Queryable){
   const{rows}=await this.q(c).query<Row>(`INSERT INTO parties(id,legal_entity_id,code,party_type,name_ar,name_en,tax_id,status,created_by,updated_by)
