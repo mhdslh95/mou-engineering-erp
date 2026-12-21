@@ -1,5 +1,5 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
-import type { CreateCountryInput, CreateCurrencyInput, CreateExchangeRateInput, CreateUnitInput } from '@mou/contracts';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import type { CreateCountryInput, CreateCurrencyInput, CreateExchangeRateInput, CreateUnitInput, UpdateCountryInput, UpdateCurrencyInput, UpdateExchangeRateInput, UpdateUnitInput } from '@mou/contracts';
 import { DatabaseService } from '../database/database.service';
 import { ReferenceRepository } from './reference.repository';
 import type { Actor } from '../common/actor';
@@ -8,11 +8,17 @@ async function dup<T>(label:string,code:string,work:()=>Promise<T>):Promise<T>{t
 @Injectable() export class ReferenceService{
  constructor(private readonly repo:ReferenceRepository,private readonly db:DatabaseService){}
  listCountries(){return this.repo.listCountries();}
- createCountry(input:CreateCountryInput){return dup('Country',input.code,()=>this.repo.createCountry(input));}
+ createCountry(input:CreateCountryInput,actor:Actor){return dup('Country',input.code,()=>this.db.transaction(async c=>{const v=await this.repo.createCountry(input,c);await this.repo.audit(actor,null,'country.created','country',v.code,v,c);return v;}));}
+ updateCountry(code:string,input:UpdateCountryInput,actor:Actor){return this.db.transaction(async c=>{const before=await this.repo.getCountry(code,c);if(!before)throw new NotFoundException('Country not found');const updated=await this.repo.updateCountry(code,{...before,...input},c);if(!updated)throw new ConflictException({message:'Country version conflict',serverVersion:before.version,serverSnapshot:before});await this.repo.audit(actor,null,'country.updated','country',code,updated,c,before);return updated;});}
+ archiveCountry(code:string,version:number,actor:Actor){return this.updateCountry(code,{expectedVersion:version,status:'archived'},actor);}
  listCurrencies(){return this.repo.listCurrencies();}
- createCurrency(input:CreateCurrencyInput){return dup('Currency',input.code,()=>this.repo.createCurrency(input));}
+ createCurrency(input:CreateCurrencyInput,actor:Actor){return dup('Currency',input.code,()=>this.db.transaction(async c=>{const v=await this.repo.createCurrency(input,c);await this.repo.audit(actor,null,'currency.created','currency',v.code,v,c);return v;}));}
+ updateCurrency(code:string,input:UpdateCurrencyInput,actor:Actor){return this.db.transaction(async c=>{const before=await this.repo.getCurrency(code,c);if(!before)throw new NotFoundException('Currency not found');const updated=await this.repo.updateCurrency(code,{...before,...input},c);if(!updated)throw new ConflictException({message:'Currency version conflict',serverVersion:before.version,serverSnapshot:before});await this.repo.audit(actor,null,'currency.updated','currency',code,updated,c,before);return updated;});}
+ archiveCurrency(code:string,version:number,actor:Actor){return this.updateCurrency(code,{expectedVersion:version,status:'archived'},actor);}
  listUnits(){return this.repo.listUnits();}
- createUnit(input:CreateUnitInput){return dup('Unit code',input.code,()=>this.repo.createUnit(input));}
+ createUnit(input:CreateUnitInput,actor:Actor){return dup('Unit code',input.code,()=>this.db.transaction(async c=>{const v=await this.repo.createUnit(input,c);await this.repo.audit(actor,null,'unit.created','unit_of_measure',v.id,v,c);return v;}));}
+ updateUnit(id:string,input:UpdateUnitInput,actor:Actor){return this.db.transaction(async c=>{const before=await this.repo.getUnit(id,c);if(!before)throw new NotFoundException('Unit not found');const updated=await this.repo.updateUnit(id,{...before,...input},c);if(!updated)throw new ConflictException({message:'Unit version conflict',serverVersion:before.version,serverSnapshot:before});await this.repo.audit(actor,null,'unit.updated','unit_of_measure',id,updated,c,before);return updated;});}
+ archiveUnit(id:string,version:number,actor:Actor){return this.updateUnit(id,{expectedVersion:version,status:'archived'},actor);}
  listExchangeRates(entity:string){return this.repo.listExchangeRates(entity);}
  createExchangeRate(input:CreateExchangeRateInput,actor:Actor){
   if(input.fromCurrency.toUpperCase()===input.toCurrency.toUpperCase())throw new BadRequestException('fromCurrency and toCurrency must differ');
@@ -22,4 +28,6 @@ async function dup<T>(label:string,code:string,work:()=>Promise<T>):Promise<T>{t
    await this.repo.audit(actor,input.legalEntityId,'exchange_rate.created','exchange_rate',rate.id,rate,c);return rate;
   }));
  }
+ updateExchangeRate(id:string,input:UpdateExchangeRateInput,actor:Actor){return this.db.transaction(async c=>{const before=await this.repo.getExchangeRate(id,input.legalEntityId,c);if(!before)throw new NotFoundException('Exchange rate not found for legal entity');const updated=await this.repo.updateExchangeRate(id,{...before,...input},actor,c);if(!updated)throw new ConflictException({message:'Exchange rate version conflict',serverVersion:before.version,serverSnapshot:before});await this.repo.audit(actor,input.legalEntityId,'exchange_rate.updated','exchange_rate',id,updated,c,before);return updated;});}
+ archiveExchangeRate(id:string,entity:string,version:number,actor:Actor){return this.updateExchangeRate(id,{legalEntityId:entity,expectedVersion:version,status:'archived'},actor);}
 }
