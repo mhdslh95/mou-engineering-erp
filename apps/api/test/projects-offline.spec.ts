@@ -33,6 +33,7 @@ import { UserProfilesService } from '../src/user-profiles/user-profiles.service'
 import { RolesService } from '../src/roles/roles.service';
 import { AuthorityRepository } from '../src/authority/authority.repository';
 import { AuthorityService } from '../src/authority/authority.service';
+import { ProjectPlanService } from '../src/projects/project-plan.service';
 import { EmployeesService } from '../src/employees/employees.service';
 import { AuditSearchService } from '../src/audit-search/audit-search.service';
 import { WorkflowService } from '../src/workflow/workflow.service';
@@ -60,14 +61,14 @@ async function setup() {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await admin.end();
     pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql', '0019_project_team_and_phases.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
     }
   } else {
     const mem = newDb();
     const { Pool } = mem.adapters.createPg();
     pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql', '0019_project_team_and_phases.sql']) {
       const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
       // pg-mem cannot parse PL/pgSQL triggers, lacks char_length/btrim, and cannot replace a named
       // CHECK constraint in place; real PostgreSQL runs the complete migration. Trigger definitions
@@ -1033,4 +1034,63 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     expect(levels).toEqual(['level_1', 'level_2']);
   }, 60000);
 
+});
+
+describe('Project participants, lifecycle phases and dashboard (P1-05.2/05.4/05.5)', () => {
+  it('adds participants with party roles, rejects a duplicate active role and keeps versions', async () => {
+    const { db, projects, parties } = await setup();
+    const plan = new ProjectPlanService(db);
+    const project = await projects.createProject({
+      code: 'PRJ-TEAM', nameAr: 'مشروع فريق', nameEn: 'Team Project', legalEntityId: entityId, currency: 'EGP',
+    }, actor);
+    const party = await parties.createParty({
+      legalEntityId: entityId, code: 'PTY-1', partyType: 'company', nameAr: 'شركة مقاولات', nameEn: 'Contractor Co', roles: ['contractor'],
+    }, actor);
+    const participant = await plan.createParticipant(project.id, {
+      legalEntityId: entityId, partyId: party.id, role: 'contractor', startsOn: '2026-01-01',
+    }, actor);
+    expect(participant.partyNameEn).toBe('Contractor Co');
+    expect(participant.status).toBe('active');
+    await expect(plan.createParticipant(project.id, { legalEntityId: entityId, partyId: party.id, role: 'contractor' }, actor))
+      .rejects.toMatchObject({ status: 409 });
+    const ended = await plan.updateParticipant(participant.id, {
+      legalEntityId: entityId, expectedVersion: 1, status: 'ended', endsOn: '2026-06-30',
+    }, actor);
+    expect(ended.version).toBe(2);
+    expect(ended.status).toBe('ended');
+    expect(ended.endsOn).toBe('2026-06-30');
+    await expect(plan.updateParticipant(participant.id, { legalEntityId: entityId, expectedVersion: 1, notes: 'stale' }, actor))
+      .rejects.toMatchObject({ status: 409 });
+  }, 60000);
+
+  it('runs phases in parallel groups and reports a dashboard from real data', async () => {
+    const { db, projects } = await setup();
+    const plan = new ProjectPlanService(db);
+    const project = await projects.createProject({
+      code: 'PRJ-PH', nameAr: 'مشروع مراحل', nameEn: 'Phase Project', legalEntityId: entityId, currency: 'EGP',
+    }, actor);
+    const design = await plan.createPhase(project.id, {
+      legalEntityId: entityId, code: 'DESIGN', nameAr: 'تصميم', nameEn: 'Design', sequence: 1,
+      plannedStart: '2026-01-01', plannedEnd: '2026-02-28',
+    }, actor);
+    const permit = await plan.createPhase(project.id, {
+      legalEntityId: entityId, code: 'PERMIT', nameAr: 'تراخيص', nameEn: 'Permits', sequence: 2, parallelGroup: 'G1',
+    }, actor);
+    await plan.createPhase(project.id, {
+      legalEntityId: entityId, code: 'PROCURE', nameAr: 'مشتريات', nameEn: 'Procurement', sequence: 2, parallelGroup: 'G1',
+    }, actor);
+    await expect(plan.createPhase(project.id, { legalEntityId: entityId, code: 'DESIGN', nameAr: 'مكرر', nameEn: 'Dup' }, actor))
+      .rejects.toMatchObject({ status: 409 });
+    await plan.updatePhase(design.id, { legalEntityId: entityId, expectedVersion: 1, status: 'completed' }, actor);
+    await plan.updatePhase(permit.id, { legalEntityId: entityId, expectedVersion: 1, status: 'active' }, actor);
+    const phases = await plan.listPhases(project.id, entityId);
+    expect(phases.map((p) => p.code)).toEqual(['DESIGN', 'PERMIT', 'PROCURE']);
+    const dashboard = await plan.dashboard(project.id, entityId);
+    expect(dashboard.phases.total).toBe(3);
+    expect(dashboard.phases.byStatus.completed).toBe(1);
+    expect(dashboard.phases.byStatus.active).toBe(1);
+    expect(dashboard.phases.parallelGroups).toBe(1);
+    expect(dashboard.participants.total).toBe(0);
+    expect(dashboard.projectId).toBe(project.id);
+  }, 60000);
 });
