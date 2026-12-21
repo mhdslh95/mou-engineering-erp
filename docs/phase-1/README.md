@@ -146,8 +146,10 @@ GitHub Actions CI runs `npm ci`, shared-contract build, typecheck, tests, and bu
 
 **Important history:** Roles/permissions/user profiles in PR #12 were data structures only and were **not enforced** until this PR. This PR registers `PermissionGuard` globally in `AppModule`, annotates controllers with the required permission, resolves the actor through an active `user_profiles` row, and derives authorization solely from active `role_assignments`. The client no longer sends `x-actor-role`, and no server code trusts a client-supplied role.
 
-Development still uses `x-actor-id` only as an identity assertion selecting the profile; it is not production authentication. Staging/production reject that assertion, so a verified session/SSO principal must replace it before production enablement. First-run bootstrap is allowed only while an entity has no active user profiles, so the initial administrator profile/role can be created; after that, permission checks are enforced. `permissions/check` uses the resolved actor identity, never a client-supplied actor ID.
+Development still uses `x-actor-id` only as an identity assertion selecting the profile; it is not production authentication. Staging/production reject that assertion, so a verified session/SSO principal must replace it before production enablement. Bootstrap is fail-closed by default: an entity/global scope with no active user profiles is denied unless `ALLOW_PERMISSION_BOOTSTRAP=true` is explicitly set in a non-production-like environment. The flag is ignored in staging/production and must be turned off immediately after creating the initial administrator profile/role. `permissions/check` uses the resolved actor identity, never a client-supplied actor ID.
 
 Archiving a role with active assignments is blocked with HTTP 409 and `activeAssignments` count.
 
 Cost Centers vertical: entity-scoped cost centers optionally linked to a project/department, unique code, scope validation, version/archive/audit, DTO validation, permission enforcement, and Arabic RTL UI.
+
+

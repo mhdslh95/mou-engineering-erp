@@ -1,6 +1,7 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable, SetMetadata, createParamDecorator } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { PermissionKey } from '@mou/contracts';
+import { isUuid } from './legal-entity-id';
 import { DatabaseService } from '../database/database.service';
 export interface Request {
   header(name: string): string | undefined;
@@ -9,9 +10,12 @@ export interface Request {
   params?: Record<string, unknown>;
   actor?: Actor;
 }
-export interface Actor { id: string; role: 'admin' | 'project_manager' | 'viewer'; profileId?: string; }
+export interface Actor { id: string; role: string; profileId?: string; permissionUsed?: string; }
 export const PERMISSION_KEY = 'required_permission';
 export const RequirePermission = (permission: PermissionKey | '__identity__') => SetMetadata(PERMISSION_KEY, permission);
+export function permissionBootstrapEnabled(env = process.env): boolean {
+  return env.ALLOW_PERMISSION_BOOTSTRAP === 'true' && !isProductionLike(env.NODE_ENV);
+}
 export function isProductionLike(env = process.env.NODE_ENV): boolean {
   return env === 'production' || env === 'staging';
 }
@@ -52,13 +56,13 @@ export class PermissionGuard implements CanActivate {
     if (!entities.length) {
       const allowed = await this.allowedGlobal(actor.id, permission);
       if (!allowed) throw new ForbiddenException(`Permission denied: ${permission}`);
-      req.actor = { ...actor, role: permission === 'roles.manage' ? 'admin' : permission.endsWith('.write') ? 'project_manager' : 'viewer' };
+      req.actor = { ...actor, permissionUsed: permission, role: `permission:${permission}` };
       return true;
     }
     for (const entity of entities) {
       const result = await this.allowedForEntity(actor.id, entity, permission, req);
       if (!result.allowed) throw new ForbiddenException(`Permission denied: ${permission}`);
-      req.actor = { ...actor, profileId: result.profileId, role: result.isAdmin ? 'admin' : permission.endsWith('.write') ? 'project_manager' : 'viewer' };
+      req.actor = { ...actor, profileId: result.profileId, permissionUsed: permission, role: result.profileId ? `profile:${result.profileId}` : `permission:${permission}` };
     }
     return true;
   }
@@ -66,7 +70,7 @@ export class PermissionGuard implements CanActivate {
     const values: unknown[] = [req.query?.legalEntityId, req.body?.legalEntityId];
     const operations = req.body?.operations;
     if (Array.isArray(operations)) for (const op of operations) values.push((op as Record<string, unknown>)?.legalEntityId, ((op as Record<string, unknown>)?.payload as Record<string, unknown>)?.legalEntityId);
-    return [...new Set(values.filter((v): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/i.test(v)))];
+    return [...new Set(values.filter(isUuid))];
   }
   private async allowedGlobal(actorId: string, permission: string) {
     const { rows } = await this.db.query<Row>(`
@@ -80,7 +84,7 @@ export class PermissionGuard implements CanActivate {
           JOIN role_permissions rp ON rp.role_id=r.id AND rp.permission_key=$2
           WHERE up.actor_id=$1 AND up.status='active'
         ) AS permission_ok`, [actorId, permission]);
-    if (Number(rows[0].profiles) === 0) return true; // first-run bootstrap only
+    if (Number(rows[0].profiles) === 0) return permissionBootstrapEnabled();
     return permission === '__identity__' ? Boolean(rows[0].profile_ok) : Boolean(rows[0].permission_ok);
   }
   private async allowedForEntity(actorId: string, entity: string, permission: string, req: Request) {
@@ -107,7 +111,7 @@ export class PermissionGuard implements CanActivate {
         ) AS is_admin`,
       [entity, actorId, permission, projectId, siteId]);
     const row = rows[0];
-    if (Number(row.profiles) === 0) return { allowed: true, profileId: undefined, isAdmin: true };
+    if (Number(row.profiles) === 0) return { allowed: permissionBootstrapEnabled(), profileId: undefined, isAdmin: false };
     return {
       allowed: permission === '__identity__' ? Boolean(row.profile_id) : Boolean(row.permission_ok),
       profileId: row.profile_id ? String(row.profile_id) : undefined,
