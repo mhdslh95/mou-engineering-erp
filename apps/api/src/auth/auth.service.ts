@@ -226,12 +226,13 @@ export class AuthService {
     }
     return this.beginTotpEnrollment(userId);
   }
-  async verifyTotpEnrollment(userId: string, code: string) {
+  async verifyTotpEnrollment(userId: string, code: string, sessionId: string) {
     const { rows } = await this.db.query<Row>(`SELECT * FROM users WHERE id=$1 AND status='active'`, [userId]);
     const counter = rows[0]?.totp_secret ? verifyTotp(decryptSecret(String(rows[0].totp_secret)), code) : null;
     if (counter === null || (rows[0].totp_last_counter !== null && rows[0].totp_last_counter !== undefined && counter <= Number(rows[0].totp_last_counter))) throw new UnauthorizedException('Invalid TOTP code');
     await this.db.query(`UPDATE users SET totp_enabled=true,totp_last_counter=$2,updated_at=now() WHERE id=$1`, [userId, counter]);
-    await this.db.query(`UPDATE auth_sessions SET scope='full' WHERE user_id=$1 AND scope='totp_enrolment' AND revoked_at IS NULL`, [userId]);
+    await this.db.query(`UPDATE auth_sessions SET scope='full' WHERE id=$2 AND user_id=$1`, [userId, sessionId]);
+    await this.db.query(`UPDATE auth_sessions SET revoked_at=now() WHERE user_id=$1 AND scope='totp_enrolment' AND revoked_at IS NULL AND id<>$2`, [userId, sessionId]);
     await this.db.query(`DELETE FROM auth_recovery_codes WHERE user_id=$1`, [userId]);
     const recoveryCodes: string[] = [];
     for (let i = 0; i < 8; i++) {
