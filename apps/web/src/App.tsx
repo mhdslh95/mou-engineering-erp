@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Building2, CloudOff, FolderKanban, MapPin, Moon, Plus, RefreshCw, Search, Sun, Wifi, type LucideIcon } from 'lucide-react';
-import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditEvent, SearchResult, Employee, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
+import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditEvent, SearchResult, Employee, Role, RoleAssignment, UserProfile, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
 import { api, isHttpError } from './lib/api';
 import { enqueue, loadQueue, removeOperations } from './lib/offline-queue';
 import { Button } from './components/ui/button';
@@ -27,6 +27,9 @@ export default function App() {
   const [exchangeRates, setExchangeRates] = useState<ExchangeRate[]>([]);
   const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([]);
   const [tasks, setTasks] = useState<WorkflowTask[]>([]);
+  const [userProfiles, setUserProfiles] = useState<UserProfile[]>([]);
+  const [roles, setRoles] = useState<Role[]>([]);
+  const [roleAssignments, setRoleAssignments] = useState<RoleAssignment[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
@@ -46,6 +49,8 @@ export default function App() {
   const [selectedEntityId, setSelectedEntityId] = useState('');
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const [projectForm, setProjectForm] = useState<{ code: string; nameAr: string; nameEn: string; currency: string; managerName: string; status: ProjectStatus }>({ code: '', nameAr: '', nameEn: '', currency: 'EGP', managerName: '', status: 'planned' });
+  const [profileForm, setProfileForm] = useState({ actorId: '', displayNameAr: '', displayNameEn: '', email: '' });
+  const [roleForm, setRoleForm] = useState({ code: '', nameAr: '', nameEn: '', permissions: 'projects.read' });
   const [employeeForm, setEmployeeForm] = useState({ code: '', nameAr: '', nameEn: '', jobTitle: '', email: '' });
   const [taskForm, setTaskForm] = useState({ titleAr: '', titleEn: '', assigneeId: 'local-admin', priority: 'normal' });
   const [documentForm, setDocumentForm] = useState({ documentType: 'contract', titleAr: '', titleEn: '', referenceCode: '' });
@@ -67,10 +72,10 @@ export default function App() {
       const entityId = entityRows.some(e => e.id === selectedEntityId) ? selectedEntityId : entityRows[0]?.id ?? '';
       if (entityId !== selectedEntityId) setSelectedEntityId(entityId);
       if (!entityId) { setProjects([]); setBranches([]); setDepartments([]); setParties([]); setSelectedParty(null); setPartyContacts([]); setConflicts([]); setSelected(null); setSites([]); return; }
-      const [projectRows, branchRows, departmentRows, partyRows, conflictRows, countryRows, currencyRows, unitRows, rateRows, catalogRows, documentRows, taskRows, notificationRows, auditPage, employeeRows] = await Promise.all([
-        api.projects(entityId, search), api.branches(entityId), api.departments(entityId), api.parties(entityId), api.conflicts(entityId), api.countries(), api.currencies(), api.units(), api.exchangeRates(entityId), api.catalogItems(entityId), api.documents(entityId), api.tasks(entityId), api.notifications(entityId), api.auditEvents(entityId), api.employees(entityId),
+      const [projectRows, branchRows, departmentRows, partyRows, conflictRows, countryRows, currencyRows, unitRows, rateRows, catalogRows, documentRows, taskRows, notificationRows, auditPage, employeeRows, roleRows, assignmentRows, profileRows] = await Promise.all([
+        api.projects(entityId, search), api.branches(entityId), api.departments(entityId), api.parties(entityId), api.conflicts(entityId), api.countries(), api.currencies(), api.units(), api.exchangeRates(entityId), api.catalogItems(entityId), api.documents(entityId), api.tasks(entityId), api.notifications(entityId), api.auditEvents(entityId), api.employees(entityId), api.roles(entityId), api.roleAssignments(entityId), api.userProfiles(entityId),
       ]);
-      setProjects(projectRows); setBranches(branchRows); setDepartments(departmentRows); setParties(partyRows); setConflicts(conflictRows); setCountries(countryRows); setCurrencies(currencyRows); setUnits(unitRows); setExchangeRates(rateRows); setCatalogItems(catalogRows); setDocuments(documentRows); setTasks(taskRows); setNotifications(notificationRows); setAuditEvents(auditPage.items); setEmployees(employeeRows);
+      setProjects(projectRows); setBranches(branchRows); setDepartments(departmentRows); setParties(partyRows); setConflicts(conflictRows); setCountries(countryRows); setCurrencies(currencyRows); setUnits(unitRows); setExchangeRates(rateRows); setCatalogItems(catalogRows); setDocuments(documentRows); setTasks(taskRows); setNotifications(notificationRows); setAuditEvents(auditPage.items); setEmployees(employeeRows); setRoles(roleRows); setRoleAssignments(assignmentRows); setUserProfiles(profileRows);
       if (!branchRows.some(b => b.id === selectedBranchId)) setSelectedBranchId(branchRows[0]?.id ?? '');
       const current = selected ? projectRows.find(p => p.id === selected.id) ?? null : projectRows[0] ?? null;
       setSelected(current);
@@ -230,6 +235,20 @@ export default function App() {
     } catch (err) { setError(isHttpError(err) ? `رفض الخادم بند الكتالوج (${err.status}): ${err.message}` : 'تعذر إنشاء بند الكتالوج لانقطاع الاتصال.'); }
   }
 
+  async function submitProfile(event: FormEvent) {
+    event.preventDefault(); if (!selectedEntityId) return;
+    try {
+      await api.createUserProfile({ legalEntityId: selectedEntityId, ...profileForm, email: profileForm.email || null });
+      setProfileForm({ actorId: '', displayNameAr: '', displayNameEn: '', email: '' }); setNotice('تم إنشاء ملف المستخدم.'); await refresh();
+    } catch (err) { setError(isHttpError(err) ? `رفض الخادم ملف المستخدم (${err.status}): ${err.message}` : 'تعذر إنشاء ملف المستخدم.'); }
+  }
+  async function submitRole(event: FormEvent) {
+    event.preventDefault(); if (!selectedEntityId) return;
+    try {
+      await api.createRole({ legalEntityId: selectedEntityId, code: roleForm.code, nameAr: roleForm.nameAr, nameEn: roleForm.nameEn, permissions: roleForm.permissions.split(',').map((value) => value.trim()).filter(Boolean) });
+      setRoleForm({ code: '', nameAr: '', nameEn: '', permissions: 'projects.read' }); setNotice('تم إنشاء الدور.'); await refresh();
+    } catch (err) { setError(isHttpError(err) ? `رفض الخادم الدور (${err.status}): ${err.message}` : 'تعذر إنشاء الدور.'); }
+  }
   async function submitEmployee(event: FormEvent) {
     event.preventDefault(); if (!selectedEntityId) return;
     try {
@@ -594,6 +613,29 @@ export default function App() {
           </form>
           <div className="mt-4 grid gap-2">{employees.map(employee=><div key={employee.id} className="rounded-lg border p-3 text-sm">
             {employee.code} · {employee.nameAr} {employee.jobTitle && <Badge>{employee.jobTitle}</Badge>}</div>)}</div>
+        </CardContent></Card>
+        <Card><CardHeader><CardTitle>الأدوار والصلاحيات</CardTitle></CardHeader><CardContent>
+          <form className="grid gap-3 md:grid-cols-2" onSubmit={submitRole}>
+            <Input required placeholder="الكود" value={roleForm.code} onChange={e=>setRoleForm({...roleForm,code:e.target.value})} />
+            <Input required placeholder="اسم الدور بالعربية" value={roleForm.nameAr} onChange={e=>setRoleForm({...roleForm,nameAr:e.target.value})} />
+            <Input required placeholder="Role name in English" value={roleForm.nameEn} onChange={e=>setRoleForm({...roleForm,nameEn:e.target.value})} />
+            <Input required placeholder="projects.read, tasks.write" value={roleForm.permissions} onChange={e=>setRoleForm({...roleForm,permissions:e.target.value})} />
+            <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء دور</Button>
+          </form>
+          <div className="mt-4 grid gap-2">{roles.map(role=><div key={role.id} className="rounded-lg border p-3 text-sm">
+            {role.code} · {role.nameAr} · {role.permissions.join(', ')}</div>)}</div>
+          <div className="mt-4 text-sm text-muted-foreground">إسنادات نشطة/مؤرشفة: {roleAssignments.length}</div>
+        </CardContent></Card>
+        <Card><CardHeader><CardTitle>ملفات المستخدمين</CardTitle></CardHeader><CardContent>
+          <form className="grid gap-3 md:grid-cols-2" onSubmit={submitProfile}>
+            <Input required placeholder="Actor ID" value={profileForm.actorId} onChange={e=>setProfileForm({...profileForm,actorId:e.target.value})} />
+            <Input required placeholder="الاسم بالعربية" value={profileForm.displayNameAr} onChange={e=>setProfileForm({...profileForm,displayNameAr:e.target.value})} />
+            <Input required placeholder="Name in English" value={profileForm.displayNameEn} onChange={e=>setProfileForm({...profileForm,displayNameEn:e.target.value})} />
+            <Input type="email" placeholder="البريد الإلكتروني" value={profileForm.email} onChange={e=>setProfileForm({...profileForm,email:e.target.value})} />
+            <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء ملف مستخدم</Button>
+          </form>
+          <div className="mt-4 grid gap-2">{userProfiles.map(profile=><div key={profile.id} className="rounded-lg border p-3 text-sm">
+            {profile.actorId} · {profile.displayNameAr}</div>)}</div>
         </CardContent></Card>
       </main>
     </div>

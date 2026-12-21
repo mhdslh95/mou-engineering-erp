@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import type { CreateDocumentInput, CreateDocumentVersionInput, DocumentRecord, DocumentVersion, UpdateDocumentInput } from '@mou/contracts';
 import { DatabaseService, Queryable } from '../database/database.service';
+import { containsPattern } from '../common/search';
 import type { Actor } from '../common/actor';
 type Row=Record<string,unknown>;const iso=(v:unknown)=>v instanceof Date?v.toISOString():String(v);
 @Injectable() export class DocumentsRepository{
@@ -9,7 +10,7 @@ type Row=Record<string,unknown>;const iso=(v:unknown)=>v instanceof Date?v.toISO
  private q(c?:Queryable){return c??this.db;}
  private map(r:Row):DocumentRecord{return{id:String(r.id),legalEntityId:String(r.legal_entity_id),projectId:r.project_id?String(r.project_id):null,siteId:r.site_id?String(r.site_id):null,partyId:r.party_id?String(r.party_id):null,documentType:String(r.document_type),titleAr:String(r.title_ar),titleEn:String(r.title_en),referenceCode:r.reference_code?String(r.reference_code):null,status:r.status as DocumentRecord['status'],version:Number(r.version),createdAt:iso(r.created_at),updatedAt:iso(r.updated_at)};}
  private mapVersion(r:Row):DocumentVersion{return{id:String(r.id),legalEntityId:String(r.legal_entity_id),documentId:String(r.document_id),versionNumber:Number(r.version_number),fileName:String(r.file_name),mimeType:String(r.mime_type),sizeBytes:Number(r.size_bytes),sha256:String(r.sha256),storageKey:r.storage_key?String(r.storage_key):null,status:r.status as DocumentVersion['status'],createdAt:iso(r.created_at)};}
- async list(entity:string,search='',filters:{projectId?:string;siteId?:string;partyId?:string}={}){const{rows}=await this.db.query<Row>(`SELECT * FROM documents WHERE legal_entity_id=$1 AND ($2='' OR title_ar ILIKE '%'||$2||'%' OR title_en ILIKE '%'||$2||'%' OR COALESCE(reference_code,'') ILIKE '%'||$2||'%') AND ($3::uuid IS NULL OR project_id=$3) AND ($4::uuid IS NULL OR site_id=$4) AND ($5::uuid IS NULL OR party_id=$5) ORDER BY created_at DESC`,[entity,search,filters.projectId??null,filters.siteId??null,filters.partyId??null]);return rows.map(r=>this.map(r));}
+ async list(entity:string,search='',filters:{projectId?:string;siteId?:string;partyId?:string}={}){const{rows}=await this.db.query<Row>(`SELECT * FROM documents WHERE legal_entity_id=$1 AND ($2='' OR title_ar ILIKE $6 ESCAPE '!' OR title_en ILIKE $6 ESCAPE '!' OR COALESCE(reference_code,'') ILIKE $6 ESCAPE '!') AND ($3::uuid IS NULL OR project_id=$3) AND ($4::uuid IS NULL OR site_id=$4) AND ($5::uuid IS NULL OR party_id=$5) ORDER BY created_at DESC`,[entity,search,filters.projectId??null,filters.siteId??null,filters.partyId??null,containsPattern(search)]);return rows.map(r=>this.map(r));}
  async get(id:string,entity:string,c?:Queryable){const{rows}=await this.q(c).query<Row>('SELECT * FROM documents WHERE id=$1 AND legal_entity_id=$2',[id,entity]);return rows[0]?this.map(rows[0]):null;}
  async validateScope(input:{legalEntityId:string;projectId?:string|null;siteId?:string|null;partyId?:string|null},c?:Queryable){
   const checks=await this.q(c).query<Row>(`SELECT EXISTS(SELECT 1 FROM legal_entities WHERE id=$1) AS entity_ok,

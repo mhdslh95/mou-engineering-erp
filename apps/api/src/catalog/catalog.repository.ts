@@ -2,13 +2,14 @@ import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import type { CatalogItem, CreateCatalogItemInput, UpdateCatalogItemInput } from '@mou/contracts';
 import { DatabaseService, Queryable } from '../database/database.service';
+import { containsPattern } from '../common/search';
 import type { Actor } from '../common/actor';
 type Row=Record<string,unknown>;const iso=(v:unknown)=>v instanceof Date?v.toISOString():String(v);
 @Injectable() export class CatalogRepository{
  constructor(private readonly db:DatabaseService){}
  private q(c?:Queryable){return c??this.db;}
  private map(r:Row):CatalogItem{return{id:String(r.id),legalEntityId:String(r.legal_entity_id),itemType:r.item_type as CatalogItem['itemType'],code:String(r.code),nameAr:String(r.name_ar),nameEn:String(r.name_en),category:String(r.category),unitId:r.unit_id?String(r.unit_id):null,specification:r.specification?String(r.specification):null,status:r.status as CatalogItem['status'],version:Number(r.version),createdAt:iso(r.created_at),updatedAt:iso(r.updated_at)};}
- async list(entity:string,itemType?:string,search=''){const{rows}=await this.db.query<Row>(`SELECT * FROM catalog_items WHERE legal_entity_id=$1 AND ($2='' OR item_type=$2) AND ($3='' OR code ILIKE '%'||$3||'%' OR name_ar ILIKE '%'||$3||'%' OR name_en ILIKE '%'||$3||'%') ORDER BY item_type,category,code`,[entity,itemType??'',search]);return rows.map(r=>this.map(r));}
+ async list(entity:string,itemType?:string,search=''){const{rows}=await this.db.query<Row>(`SELECT * FROM catalog_items WHERE legal_entity_id=$1 AND ($2='' OR item_type=$2) AND ($3='' OR code ILIKE $4 ESCAPE '!' OR name_ar ILIKE $4 ESCAPE '!' OR name_en ILIKE $4 ESCAPE '!') ORDER BY item_type,category,code`,[entity,itemType??'',search,containsPattern(search)]);return rows.map(r=>this.map(r));}
  async get(id:string,entity:string,c?:Queryable){const{rows}=await this.q(c).query<Row>('SELECT * FROM catalog_items WHERE id=$1 AND legal_entity_id=$2',[id,entity]);return rows[0]?this.map(rows[0]):null;}
  async create(input:CreateCatalogItemInput,actor:Actor,c?:Queryable){
   const checks=await this.q(c).query<Row>(`SELECT EXISTS(SELECT 1 FROM legal_entities WHERE id=$1) AS entity_ok,
