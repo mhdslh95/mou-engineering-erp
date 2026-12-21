@@ -470,6 +470,22 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     await expect(reference.createExchangeRate({
       legalEntityId: entityId, fromCurrency: 'USD', toCurrency: 'EGP', rate: 51, effectiveDate: '2026-12-21',
     }, actor)).rejects.toMatchObject({ status: 409 });
+    await expect(reference.createExchangeRate({
+      legalEntityId: entityId, fromCurrency: 'USD', toCurrency: 'EGP', rate: 500, effectiveDate: '2026-12-22',
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    await expect(reference.createExchangeRate({
+      legalEntityId: entityId, fromCurrency: 'usd', toCurrency: 'egp', rate: 500, effectiveDate: '2026-12-22',
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    const confirmed = await reference.createExchangeRate({
+      legalEntityId: entityId, fromCurrency: 'USD', toCurrency: 'EGP', rate: 500, effectiveDate: '2026-12-22', confirmOutlier: true,
+    }, actor);
+    expect(confirmed.rate).toBe(500);
+    await expect(reference.createExchangeRate({
+      legalEntityId: entityId, fromCurrency: 'EUR', toCurrency: 'EGP', rate: 2000000, effectiveDate: '2026-12-22',
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    await expect(reference.createExchangeRate({
+      legalEntityId: entityId, fromCurrency: 'EGP', toCurrency: 'USD', rate: 0.02, effectiveDate: '2026-12-23',
+    }, actor)).rejects.toMatchObject({ status: 409 });
   });
 
   it('updates/archives reference data with global audit and validates dates', async () => {

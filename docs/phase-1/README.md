@@ -163,3 +163,12 @@ Permission guard notes: entity IDs are validated with the strict shared UUID hel
 
 
 Audit contract: `audit_events.actor_role` is not a role name. New permission-enforced writes store `profile:<uuid>` when the actor resolves to a user profile, otherwise `permission:<key>` for the permission used (for example `permission:projects.write`). Consumers must parse the prefix and must not treat the value as `admin`, `project_manager`, or `viewer`. Environment safety is fail-closed: only `NODE_ENV=development` or `NODE_ENV=test` are non-production-like; missing, `prod`, `qa`, `staging`, `production`, and every other value are production-like, disabling the development identity assertion and permission bootstrap flag.
+
+
+## Deferred backlog (Numbering Rules review notes)
+
+Deferred, not implemented yet: a dedicated permission for number generation; an administrative reset path for `next_value`; HTTP 409 instead of 404 when generating from an archived rule; generate/archive/edit buttons in the UI plus clearing the form after save.
+
+## Exchange-rate logical validation
+
+Exchange rates are sanity-checked before financial use: rate must be within [0.000001, 1000000]; a new/updated rate deviating more than 25% from the latest active same-pair rate or the inverse-pair implied rate is rejected with HTTP 409 (`exchange_rate_outlier`) unless the caller resends with `confirmOutlier=true` after human review. Correction policy remains archive + create-new.
