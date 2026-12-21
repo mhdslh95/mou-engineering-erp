@@ -38,5 +38,6 @@ type Row=Record<string,unknown>;const iso=(v:unknown)=>v instanceof Date?v.toISO
    SELECT 1 FROM role_assignments a JOIN roles r ON r.id=a.role_id JOIN role_permissions rp ON rp.role_id=r.id
    WHERE a.legal_entity_id=$1 AND a.actor_id=$2 AND rp.permission_key=$3 AND a.status='active' AND r.status='active'
    AND (a.project_id IS NULL OR a.project_id=$4) AND (a.site_id IS NULL OR a.site_id=$5)) allowed`,[entity,actorId,permission,projectId??null,siteId??null]);return Boolean(rows[0].allowed);}
+ async activeAssignments(roleId:string,entity:string,c?:Queryable){const{rows}=await this.q(c).query<Row>('SELECT COUNT(*) AS total FROM role_assignments WHERE role_id=$1 AND legal_entity_id=$2 AND status=\'active\'',[roleId,entity]);return Number(rows[0].total);}
  async audit(actor:Actor,entity:string,action:string,type:string,id:string,before:unknown,after:unknown,c?:Queryable){await this.q(c).query(`INSERT INTO audit_events(id,legal_entity_id,actor_id,actor_role,action,entity_type,entity_id,before_snapshot,after_snapshot) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[randomUUID(),entity,actor.id,actor.role,action,type,id,before?JSON.stringify(before):null,JSON.stringify(after)]);}
 }
