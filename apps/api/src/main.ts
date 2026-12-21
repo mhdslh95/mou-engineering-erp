@@ -4,6 +4,7 @@ import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { AuthService } from './auth/auth.service';
+import { ProjectPlanService } from './projects/project-plan.service';
 import { isProductionLike } from './common/actor';
 
 async function bootstrap(): Promise<void> {
@@ -20,6 +21,8 @@ async function bootstrap(): Promise<void> {
   }
   const cleanup = setInterval(() => { void app.get(AuthService).cleanupAuthTables(); }, 6 * 60 * 60 * 1000);
   cleanup.unref();
+  const participantExpiry = setInterval(() => { void app.get(ProjectPlanService).expireParticipants(); }, 6 * 60 * 60 * 1000);
+  participantExpiry.unref();
   await app.listen(Number(process.env.API_PORT ?? 3000));
 }
 void bootstrap();
