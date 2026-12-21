@@ -23,6 +23,10 @@ export class OfflineService {
     if (typeof value !== 'string' || !value) throw new BadRequestException('Offline payload legalEntityId is required');
     return value;
   }
+  private legalEntityIdOrNull(operation: OfflineOperationInput): string | null {
+    const value = operation.payload.legalEntityId;
+    return typeof value === 'string' && value ? value : null;
+  }
   private async existing(operation: OfflineOperationInput): Promise<OfflineOperationResult | null> {
     const legalEntityId = this.legalEntityId(operation);
     const { rows } = await this.db.query<Row>(
@@ -43,14 +47,14 @@ export class OfflineService {
       INSERT INTO offline_operations
       (operation_id,legal_entity_id,idempotency_key,operation_type,actor_id,payload,base_version,status,entity_id,conflict_id,result,message,client_created_at)
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-      [operation.operationId,this.legalEntityId(operation),operation.idempotencyKey,operation.type,actor.id,JSON.stringify(operation.payload),
+      [operation.operationId,this.legalEntityIdOrNull(operation),operation.idempotencyKey,operation.type,actor.id,JSON.stringify(operation.payload),
        operation.baseVersion ?? null,status,entityId,conflictId,result ? JSON.stringify(result) : null,message,operation.clientCreatedAt]);
   }
 
   private async syncOne(operation: OfflineOperationInput, actor: Actor): Promise<OfflineOperationResult> {
-    const duplicate = await this.existing(operation);
-    if (duplicate) return duplicate;
     try {
+      const duplicate = await this.existing(operation);
+      if (duplicate) return duplicate;
       return await this.db.transaction(async (client) => {
         let entity: { id: string };
         if (operation.type === 'project.create') entity = await this.projects.createProject(operation.payload as never, actor, client);

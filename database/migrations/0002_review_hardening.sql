@@ -15,6 +15,22 @@ CREATE INDEX IF NOT EXISTS offline_operations_status_created_idx
   ON offline_operations(status, created_at);
 CREATE INDEX IF NOT EXISTS offline_operations_legal_entity_status_created_idx
   ON offline_operations(legal_entity_id, status, created_at);
+-- Preflight: fail with an actionable message instead of a raw unique-index
+-- error when legacy data contains duplicate conflicts for one operation.
+-- Inspect duplicates with:
+--   SELECT operation_id, count(*) FROM sync_conflicts
+--   GROUP BY operation_id HAVING count(*) > 1;
+-- Resolve/merge duplicates deliberately (keep the open or latest reviewed
+-- conflict and archive the rest in audit notes) before re-running.
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM sync_conflicts GROUP BY operation_id HAVING count(*) > 1
+  ) THEN
+    RAISE EXCEPTION 'sync_conflicts contains duplicate operation_id rows; inspect and clean duplicates before applying unique index';
+  END IF;
+END $$;
+
 CREATE UNIQUE INDEX IF NOT EXISTS sync_conflicts_operation_id_unique_idx
   ON sync_conflicts(operation_id);
 CREATE INDEX IF NOT EXISTS sync_conflicts_legal_entity_status_idx

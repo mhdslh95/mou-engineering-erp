@@ -30,11 +30,11 @@ export class ProjectsRepository {
 
   async listLegalEntities(): Promise<LegalEntity[]> {
     const { rows } = await this.db.query<Row>('SELECT * FROM legal_entities ORDER BY code');
-    return rows.map(r => ({ id: String(r.id), code: String(r.code), nameAr: String(r.name_ar), nameEn: String(r.name_en), countryCode: String(r.country_code), baseCurrency: String(r.base_currency) }));
+    return rows.map(r => ({ id: String(r.id), code: String(r.code), nameAr: String(r.name_ar), nameEn: String(r.name_en), countryCode: String(r.country_code), baseCurrency: String(r.base_currency), status: r.status as LegalEntity['status'], version: Number(r.version), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at) }));
   }
   async listBranches(legalEntityId: string): Promise<Branch[]> {
     const { rows } = await this.db.query<Row>('SELECT * FROM branches WHERE legal_entity_id=$1 ORDER BY code', [legalEntityId]);
-    return rows.map(r => ({ id: String(r.id), legalEntityId: String(r.legal_entity_id), code: String(r.code), nameAr: String(r.name_ar), nameEn: String(r.name_en) }));
+    return rows.map(r => ({ id: String(r.id), legalEntityId: String(r.legal_entity_id), code: String(r.code), nameAr: String(r.name_ar), nameEn: String(r.name_en), status: r.status as Branch['status'], version: Number(r.version), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at) }));
   }
   async listProjects(legalEntityId: string, search?: string, status?: string): Promise<Project[]> {
     const params: unknown[] = [legalEntityId]; const where: string[] = ['legal_entity_id = $1'];
@@ -51,7 +51,7 @@ export class ProjectsRepository {
     const id = input.id ?? randomUUID();
     const { rows } = await this.q(client).query<Row>(`
       INSERT INTO projects (id,code,name_ar,name_en,legal_entity_id,branch_id,status,currency,start_date,planned_end_date,manager_name,created_by,updated_by)
-      SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12 WHERE $6::uuid IS NULL OR EXISTS (SELECT 1 FROM branches WHERE id=$6 AND legal_entity_id=$5) RETURNING *`,
+      SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12 WHERE EXISTS (SELECT 1 FROM legal_entities WHERE id=$5) AND ($6::uuid IS NULL OR EXISTS (SELECT 1 FROM branches WHERE id=$6 AND legal_entity_id=$5)) RETURNING *`,
       [id,input.code,input.nameAr,input.nameEn,input.legalEntityId,input.branchId ?? null,input.status ?? 'planned',input.currency,input.startDate ?? null,input.plannedEndDate ?? null,input.managerName ?? null,actor.id]);
     return rows[0] ? mapProject(rows[0]) : null;
   }

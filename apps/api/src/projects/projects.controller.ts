@@ -16,9 +16,6 @@ function legalEntityId(value?: string): string {
 @Controller()
 export class ProjectsController {
   constructor(private readonly service: ProjectsService) {}
-  @Get('legal-entities') legalEntities() { return this.service.listLegalEntities(); }
-  @Get('branches') @ApiQuery({ name: 'legalEntityId', required: true })
-  branches(@Query('legalEntityId') entity?: string) { return this.service.listBranches(legalEntityId(entity)); }
   @Get('projects') @ApiQuery({ name: 'legalEntityId', required: true })
   projects(@Query('legalEntityId') entity?: string, @Query('search') search?: string, @Query('status') status?: string) {
     return this.service.listProjects(legalEntityId(entity), search, status);

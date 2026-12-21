@@ -53,3 +53,15 @@ GitHub Actions CI runs `npm ci`, shared-contract build, typecheck, tests, and bu
 - Migration `0002_review_hardening.sql` adds legal-entity scope columns, `offline_operations(status, created_at)`, a unique index on `sync_conflicts(operation_id)`, supporting entity/status indexes, `sync_conflicts.updated_at`, and `updated_at` triggers for legal entities, branches, projects, sites, offline operations, and sync conflicts.
 - API tests use a real PostgreSQL service in CI through `TEST_DATABASE_URL`, with an isolated schema per setup, full migrations, concurrent idempotency replay, failed-operation persistence, audit assertions, and rollback verification. Without `TEST_DATABASE_URL`, local tests fall back to `pg-mem` and the rollback-only test is skipped because pg-mem does not implement transaction rollback.
 - Web UI now selects legal entity, branch, project status, and site status explicitly; archive/resolve errors are shown to the user; stats icons are typed without `@ts-expect-error`.
+
+
+## Organization master data and review notes
+
+- Organization vertical slice: legal entities, branches, and departments with create/list/update/archive, optimistic versions, legal-entity scoping, audit events, API DTO validation, and Arabic RTL UI forms/lists.
+- **Important security boundary:** the client-supplied `legalEntityId` filter is data **scoping**, not access control. It prevents accidental cross-entity mixing in queries, but it does not prove the caller is authorized for that entity. When the identity/session module is built, the authorized legal entity (and branch/project/site scopes) must come from the authenticated session and server-side permissions; client values may only select among scopes the session already grants.
+- Offline batches isolate every operation, including validation failures before duplicate lookup; a missing-field operation returns/records `failed` and later operations still run.
+- Idempotency uniqueness is composite `(legal_entity_id, idempotency_key)` from migration `0003_organization_and_idempotency_scope.sql`, so the same client key can be reused under different legal entities.
+- Creating a project with a nonexistent legal entity returns HTTP 400 with a clear message instead of a database 500.
+- Before applying the `sync_conflicts(operation_id)` unique index to a database that may contain legacy duplicates, run:
+  `SELECT operation_id, count(*) FROM sync_conflicts GROUP BY operation_id HAVING count(*) > 1;`
+  Deliberately resolve/merge duplicates first (keep the open or latest reviewed conflict; preserve the rest in audit notes). Migrations 0002/0003 include a preflight check that fails with an actionable message if duplicates remain.

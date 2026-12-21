@@ -18,7 +18,7 @@ export class ProjectsService {
   async createProject(input: CreateProjectInput, actor: Actor, client?: Queryable) {
     const run = async (c?: Queryable) => {
       const p = await this.repo.createProject(input, actor, c);
-      if (!p) throw new BadRequestException('Branch does not belong to legal entity');
+      if (!p) throw new BadRequestException('Legal entity does not exist, or branch does not belong to legal entity');
       await this.repo.audit(actor, input.legalEntityId, 'project.created', 'project', p.id, null, p, c);
       return p;
     };
