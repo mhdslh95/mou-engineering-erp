@@ -773,7 +773,8 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     const login2 = await auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'StrongPass123', deviceId: 'device-2' });
     const enrollment = await auth.enrollTotp(user.id);
     const enrollmentCode = totpCode(enrollment.secret);
-    const verified = await auth.verifyTotpEnrollment(user.id, enrollmentCode);
+    const enrollmentSession = await auth.resolveAccessToken(login2.accessToken);
+    const verified = await auth.verifyTotpEnrollment(user.id, enrollmentCode, String(enrollmentSession?.sessionId));
     expect(verified.recoveryCodes).toHaveLength(8);
     await expect(auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'StrongPass123', deviceId: 'device-3' })).rejects.toMatchObject({ status: 401 });
     await expect(auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'StrongPass123', deviceId: 'device-3', totpCode: enrollmentCode })).rejects.toMatchObject({ status: 401 });
@@ -812,7 +813,8 @@ describe('Projects & Sites vertical with Offline foundation', () => {
       query: { legalEntityId: entityId }, body: {}, originalUrl: `/api/v1/parties?legalEntityId=${entityId}&x=/auth/totp/verify`,
     }) }) } as never;
     await expect(guard.canActivate(bypassCtx)).rejects.toMatchObject({ status: 403 });
-    await auth.verifyTotpEnrollment(boss.id, totpCode((login as { totpSecret: string }).totpSecret));
+    const bossSession = await auth.resolveAccessToken(login.accessToken);
+    await auth.verifyTotpEnrollment(boss.id, totpCode((login as { totpSecret: string }).totpSecret), String(bossSession?.sessionId));
     expect((await auth.resolveAccessToken(login.accessToken))?.scope).toBe('full');
   }, 60000);
 });
