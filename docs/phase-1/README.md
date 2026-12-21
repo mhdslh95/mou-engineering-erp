@@ -188,3 +188,7 @@ CORS exposes `X-Total-Count` and `X-Truncated` so browser clients can read expor
 
 
 Process note: the `EXCHANGE_RATE_MAX` config change reached `develop` outside the PR that documented it; from now on there are no direct commits to `develop` — every change goes through a PR. Parties export now uses SQL `LIMIT 1001` plus a separate `COUNT(*)` instead of loading all rows. Catalog CSV export (`GET /catalog-items/export.csv`) follows the same pattern and audits as `catalog.exported`.
+
+
+Identity login (P1-03.1): local users with bcrypt password hashing (cost 12) and password policy, opaque access (15m) + refresh (30d) sessions stored hashed, session/device list and revoke, password change/reset revoking all sessions, forgot-password via internal outbox only (no real email), local TOTP enrolment/verification with bcrypt-hashed recovery codes, mandatory TOTP enrolment flag for admin (roles.manage) users. Google SSO deferred. Development x-actor-id remains dev-only and rejected in staging/production.
+Backlog (optional, non-blocking): catalog export unit_id as code/name instead of UUID; export COUNT+LIMIT Promise.all consistency under concurrent writes.

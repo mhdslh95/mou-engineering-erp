@@ -3,6 +3,7 @@ import { Reflector } from '@nestjs/core';
 import type { PermissionKey } from '@mou/contracts';
 import { isUuid } from './legal-entity-id';
 import { DatabaseService } from '../database/database.service';
+import { createHash } from 'crypto';
 export interface Request {
   header(name: string): string | undefined;
   query?: Record<string, unknown>;
@@ -52,7 +53,16 @@ export class PermissionGuard implements CanActivate {
     const permission = this.reflector.getAllAndOverride<PermissionKey | '__identity__'>(PERMISSION_KEY, [ctx.getHandler(), ctx.getClass()]);
     if (!permission) return true;
     const req = ctx.switchToHttp().getRequest<Request>();
-    const actor = actorFromRequest(req);
+    let actor = actorFromRequest(req);
+    const authorization = req.header('authorization') ?? '';
+    if (authorization.startsWith('Bearer ')) {
+      const hash = createHash('sha256').update(authorization.slice(7)).digest('hex');
+      const { rows } = await this.db.query<Row>(
+        `SELECT u.actor_id FROM auth_sessions s JOIN users u ON u.id=s.user_id
+         WHERE s.access_token_hash=$1 AND s.revoked_at IS NULL AND s.access_expires_at>now() AND u.status='active'`, [hash]);
+      if (!rows[0]) throw new ForbiddenException('Invalid or expired access token');
+      actor = { id: String(rows[0].actor_id), role: 'viewer' };
+    }
     const entities = this.entities(req);
     if (!entities.length) {
       const allowed = await this.allowedGlobal(actor.id, permission);

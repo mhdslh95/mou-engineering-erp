@@ -1,0 +1,183 @@
+import { BadRequestException, ConflictException, Injectable, UnauthorizedException } from '@nestjs/common';
+import * as bcrypt from 'bcryptjs';
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'crypto';
+import { DatabaseService } from '../database/database.service';
+
+type Row = Record<string, unknown>;
+const sha256 = (v: string) => createHash('sha256').update(v).digest('hex');
+const token = () => randomBytes(32).toString('base64url');
+export function passwordPolicy(password: string) {
+  if (password.length < 12 || !/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/[0-9]/.test(password))
+    throw new BadRequestException('Password must be at least 12 characters with upper, lower, and digit');
+}
+const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+export function base32Encode(buf: Buffer) {
+  let bits = 0, value = 0, out = '';
+  for (const b of buf) { value = (value << 8) | b; bits += 8; while (bits >= 5) { out += B32[(value >>> (bits - 5)) & 31]; bits -= 5; } }
+  if (bits > 0) out += B32[(value << (5 - bits)) & 31];
+  return out;
+}
+function base32Decode(s: string) {
+  let bits = 0, value = 0; const bytes: number[] = [];
+  for (const c of s.replace(/=+$/, '').toUpperCase()) { value = (value << 5) | B32.indexOf(c); bits += 5; if (bits >= 8) { bytes.push((value >>> (bits - 8)) & 255); bits -= 8; } }
+  return Buffer.from(bytes);
+}
+export function totpCode(secret: string, at = Date.now()) {
+  const counter = Math.floor(at / 30000); const msg = Buffer.alloc(8); msg.writeBigUInt64BE(BigInt(counter));
+  const digest = createHmac('sha1', base32Decode(secret)).update(msg).digest();
+  const offset = digest[digest.length - 1] & 15;
+  const code = ((digest[offset] & 127) << 24) | (digest[offset + 1] << 16) | (digest[offset + 2] << 8) | digest[offset + 3];
+  return String(code % 1000000).padStart(6, '0');
+}
+export function verifyTotp(secret: string, code: string) {
+  return [-1, 0, 1].some(step => {
+    const expected = totpCode(secret, Date.now() + step * 30000);
+    return expected.length === code.length && timingSafeEqual(Buffer.from(expected), Buffer.from(code));
+  });
+}
+
+@Injectable()
+export class AuthService {
+  constructor(private readonly db: DatabaseService) {}
+  private async audit(entity: string, actorId: string, action: string, userId: string, after: unknown) {
+    await this.db.query(`INSERT INTO audit_events(id,legal_entity_id,actor_id,actor_role,action,entity_type,entity_id,after_snapshot)
+      VALUES($1::uuid,$2::uuid,$3::text,$4::text,$5::text,'user',$6::text,$7::jsonb)`,
+      [randomUUID(), entity, actorId, 'permission:auth', action, userId, JSON.stringify(after)]);
+  }
+  async createUser(input: { legalEntityId: string; actorId: string; email: string; password: string }) {
+    passwordPolicy(input.password);
+    const hash = await bcrypt.hash(input.password, 12);
+    try {
+      const { rows } = await this.db.query<Row>(
+        `INSERT INTO users(id,legal_entity_id,actor_id,email,password_hash) VALUES($1,$2,$3,$4,$5) RETURNING id,legal_entity_id,actor_id,email,totp_enabled,status`,
+        [randomUUID(), input.legalEntityId, input.actorId, input.email.toLowerCase(), hash]);
+      const u = rows[0];
+      await this.audit(input.legalEntityId, input.actorId, 'user.created', String(u.id), { email: u.email });
+      return { id: String(u.id), legalEntityId: String(u.legal_entity_id), actorId: String(u.actor_id), email: String(u.email), totpEnabled: Boolean(u.totp_enabled), status: String(u.status) };
+    } catch (e) {
+      if (typeof e === 'object' && e !== null && (e as { code?: string }).code === '23505') throw new ConflictException('User email or actor already exists for legal entity');
+      throw e;
+    }
+  }
+  private async isAdmin(user: Row) {
+    const { rows } = await this.db.query<Row>(
+      `SELECT EXISTS(SELECT 1 FROM role_assignments a JOIN roles r ON r.id=a.role_id AND r.status='active'
+        JOIN role_permissions rp ON rp.role_id=r.id AND rp.permission_key='roles.manage'
+        WHERE a.legal_entity_id=$1 AND a.actor_id=$2 AND a.status='active') AS is_admin`,
+      [user.legal_entity_id, user.actor_id]);
+    return Boolean(rows[0].is_admin);
+  }
+  private async issueSession(user: Row, deviceId: string, deviceName?: string) {
+    const accessToken = token(), refreshToken = token();
+    const { rows } = await this.db.query<Row>(
+      `INSERT INTO auth_sessions(id,user_id,device_id,device_name,access_token_hash,refresh_token_hash,access_expires_at,refresh_expires_at)
+       VALUES($1,$2,$3,$4,$5,$6,now()+interval '15 minutes',now()+interval '30 days') RETURNING id,device_id,access_expires_at,refresh_expires_at`,
+      [randomUUID(), user.id, deviceId, deviceName ?? null, sha256(accessToken), sha256(refreshToken)]);
+    return { sessionId: String(rows[0].id), deviceId, accessToken, refreshToken, accessExpiresAt: rows[0].access_expires_at, refreshExpiresAt: rows[0].refresh_expires_at,
+      user: { id: String(user.id), legalEntityId: String(user.legal_entity_id), actorId: String(user.actor_id), email: String(user.email), totpEnabled: Boolean(user.totp_enabled) } };
+  }
+  async login(input: { legalEntityId: string; email: string; password: string; deviceId: string; deviceName?: string; totpCode?: string; recoveryCode?: string }) {
+    const { rows } = await this.db.query<Row>(`SELECT * FROM users WHERE legal_entity_id=$1 AND email=$2 AND status='active'`, [input.legalEntityId, input.email.toLowerCase()]);
+    const user = rows[0];
+    if (!user || !(await bcrypt.compare(input.password, String(user.password_hash)))) throw new UnauthorizedException('Invalid credentials');
+    const admin = await this.isAdmin(user);
+    if (admin && !user.totp_enabled) {
+      // Mandatory enrolment: issue a session flagged so the client must enrol before admin work.
+      const session = await this.issueSession(user, input.deviceId, input.deviceName);
+      return { ...session, totpEnrollmentRequired: true };
+    }
+    if (user.totp_enabled) {
+      const ok = input.totpCode ? verifyTotp(String(user.totp_secret), input.totpCode)
+        : input.recoveryCode ? await this.consumeRecoveryCode(String(user.id), input.recoveryCode) : false;
+      if (!ok) throw new UnauthorizedException('TOTP or recovery code required/invalid');
+    }
+    const session = await this.issueSession(user, input.deviceId, input.deviceName);
+    await this.audit(String(user.legal_entity_id), String(user.actor_id), 'user.login', String(user.id), { deviceId: input.deviceId });
+    return { ...session, totpEnrollmentRequired: false };
+  }
+  private async consumeRecoveryCode(userId: string, code: string) {
+    const { rows } = await this.db.query<Row>(`SELECT id,code_hash FROM auth_recovery_codes WHERE user_id=$1 AND used_at IS NULL`, [userId]);
+    for (const r of rows) if (await bcrypt.compare(code, String(r.code_hash))) {
+      await this.db.query(`UPDATE auth_recovery_codes SET used_at=now() WHERE id=$1`, [r.id]); return true;
+    }
+    return false;
+  }
+  async resolveAccessToken(accessToken: string) {
+    const { rows } = await this.db.query<Row>(
+      `SELECT u.id,u.legal_entity_id,u.actor_id,u.email,u.totp_enabled,s.id AS session_id,s.device_id
+       FROM auth_sessions s JOIN users u ON u.id=s.user_id
+       WHERE s.access_token_hash=$1 AND s.revoked_at IS NULL AND s.access_expires_at>now() AND u.status='active'`, [sha256(accessToken)]);
+    if (!rows[0]) return null;
+    const r = rows[0];
+    return { userId: String(r.id), legalEntityId: String(r.legal_entity_id), actorId: String(r.actor_id), email: String(r.email), totpEnabled: Boolean(r.totp_enabled), sessionId: String(r.session_id), deviceId: String(r.device_id) };
+  }
+  async refresh(refreshToken: string) {
+    const { rows } = await this.db.query<Row>(
+      `SELECT s.*,u.legal_entity_id,u.actor_id,u.email,u.totp_enabled FROM auth_sessions s JOIN users u ON u.id=s.user_id
+       WHERE s.refresh_token_hash=$1 AND s.revoked_at IS NULL AND s.refresh_expires_at>now() AND u.status='active'`, [sha256(refreshToken)]);
+    if (!rows[0]) throw new UnauthorizedException('Invalid refresh token');
+    await this.db.query(`UPDATE auth_sessions SET revoked_at=now() WHERE id=$1`, [rows[0].id]);
+    return this.issueSession({ id: rows[0].user_id, legal_entity_id: rows[0].legal_entity_id, actor_id: rows[0].actor_id, email: rows[0].email, totp_enabled: rows[0].totp_enabled }, String(rows[0].device_id), rows[0].device_name ? String(rows[0].device_name) : undefined);
+  }
+  async listSessions(userId: string) {
+    const { rows } = await this.db.query<Row>(`SELECT id,device_id,device_name,access_expires_at,refresh_expires_at,revoked_at,created_at,last_seen_at FROM auth_sessions WHERE user_id=$1 ORDER BY created_at DESC`, [userId]);
+    return rows.map(r => ({ id: String(r.id), deviceId: String(r.device_id), deviceName: r.device_name ? String(r.device_name) : null, accessExpiresAt: r.access_expires_at, refreshExpiresAt: r.refresh_expires_at, revokedAt: r.revoked_at, createdAt: r.created_at, lastSeenAt: r.last_seen_at }));
+  }
+  async revokeSession(userId: string, sessionId: string) {
+    const { rows } = await this.db.query<Row>(`UPDATE auth_sessions SET revoked_at=now() WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL RETURNING id`, [sessionId, userId]);
+    return { revoked: rows.length > 0 };
+  }
+  async revokeDevice(userId: string, deviceId: string) {
+    const { rows } = await this.db.query<Row>(`UPDATE auth_sessions SET revoked_at=now() WHERE user_id=$1 AND device_id=$2 AND revoked_at IS NULL RETURNING id`, [userId, deviceId]);
+    return { revoked: rows.length };
+  }
+  async changePassword(userId: string, currentPassword: string, newPassword: string) {
+    passwordPolicy(newPassword);
+    const { rows } = await this.db.query<Row>(`SELECT * FROM users WHERE id=$1 AND status='active'`, [userId]);
+    if (!rows[0] || !(await bcrypt.compare(currentPassword, String(rows[0].password_hash)))) throw new UnauthorizedException('Invalid credentials');
+    await this.db.query(`UPDATE users SET password_hash=$2,password_changed_at=now(),updated_at=now() WHERE id=$1`, [userId, await bcrypt.hash(newPassword, 12)]);
+    await this.db.query(`UPDATE auth_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL`, [userId]);
+    await this.audit(String(rows[0].legal_entity_id), String(rows[0].actor_id), 'user.password_changed', userId, {});
+    return { changed: true, sessionsRevoked: true };
+  }
+  async forgotPassword(legalEntityId: string, email: string) {
+    const { rows } = await this.db.query<Row>(`SELECT id FROM users WHERE legal_entity_id=$1 AND email=$2 AND status='active'`, [legalEntityId, email.toLowerCase()]);
+    if (rows[0]) {
+      const resetToken = token();
+      await this.db.query(`INSERT INTO auth_reset_tokens(id,user_id,token_hash,expires_at) VALUES($1,$2,$3,now()+interval '1 hour')`, [randomUUID(), rows[0].id, sha256(resetToken)]);
+      // Internal outbox only; no real email is sent. Payload holds the token for the future mailer.
+      await this.db.query(`INSERT INTO auth_outbox(id,user_id,kind,recipient,payload) VALUES($1,$2,'password_reset',$3,$4)`,
+        [randomUUID(), rows[0].id, email.toLowerCase(), JSON.stringify({ resetToken })]);
+    }
+    return { accepted: true };
+  }
+  async resetPassword(resetToken: string, newPassword: string) {
+    passwordPolicy(newPassword);
+    const { rows } = await this.db.query<Row>(`SELECT * FROM auth_reset_tokens WHERE token_hash=$1 AND used_at IS NULL AND expires_at>now()`, [sha256(resetToken)]);
+    if (!rows[0]) throw new UnauthorizedException('Invalid or expired reset token');
+    await this.db.query(`UPDATE auth_reset_tokens SET used_at=now() WHERE id=$1`, [rows[0].id]);
+    await this.db.query(`UPDATE users SET password_hash=$2,password_changed_at=now(),updated_at=now() WHERE id=$1`, [rows[0].user_id, await bcrypt.hash(newPassword, 12)]);
+    await this.db.query(`UPDATE auth_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL`, [rows[0].user_id]);
+    return { reset: true, sessionsRevoked: true };
+  }
+  async enrollTotp(userId: string) {
+    const secret = base32Encode(randomBytes(20));
+    const { rows } = await this.db.query<Row>(`UPDATE users SET totp_secret=$2,totp_enabled=false,updated_at=now() WHERE id=$1 AND status='active' RETURNING email`, [userId, secret]);
+    if (!rows[0]) throw new UnauthorizedException('User not found');
+    return { secret, otpauthUrl: `otpauth://totp/MOu:${encodeURIComponent(String(rows[0].email))}?secret=${secret}&issuer=MOu` };
+  }
+  async verifyTotpEnrollment(userId: string, code: string) {
+    const { rows } = await this.db.query<Row>(`SELECT * FROM users WHERE id=$1 AND status='active'`, [userId]);
+    if (!rows[0]?.totp_secret || !verifyTotp(String(rows[0].totp_secret), code)) throw new UnauthorizedException('Invalid TOTP code');
+    await this.db.query(`UPDATE users SET totp_enabled=true,updated_at=now() WHERE id=$1`, [userId]);
+    await this.db.query(`DELETE FROM auth_recovery_codes WHERE user_id=$1`, [userId]);
+    const recoveryCodes: string[] = [];
+    for (let i = 0; i < 8; i++) {
+      const codeValue = randomBytes(5).toString('hex');
+      recoveryCodes.push(codeValue);
+      await this.db.query(`INSERT INTO auth_recovery_codes(id,user_id,code_hash) VALUES($1,$2,$3)`, [randomUUID(), userId, await bcrypt.hash(codeValue, 10)]);
+    }
+    await this.audit(String(rows[0].legal_entity_id), String(rows[0].actor_id), 'user.totp_enabled', userId, {});
+    return { totpEnabled: true, recoveryCodes };
+  }
+}

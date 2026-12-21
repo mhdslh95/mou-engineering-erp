@@ -17,6 +17,7 @@ import { ReferenceService } from '../src/reference/reference.service';
 import { CreateExchangeRateDto } from '../src/reference/reference.dto';
 import { CatalogRepository } from '../src/catalog/catalog.repository';
 import { CatalogService } from '../src/catalog/catalog.service';
+import { AuthService, totpCode } from '../src/auth/auth.service';
 import { DocumentsRepository } from '../src/documents/documents.repository';
 import { DocumentsService } from '../src/documents/documents.service';
 import { WorkflowRepository } from '../src/workflow/workflow.repository';
@@ -57,14 +58,14 @@ async function setup() {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await admin.end();
     pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
     }
   } else {
     const mem = newDb();
     const { Pool } = mem.adapters.createPg();
     pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql']) {
       const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
       // pg-mem cannot parse PL/pgSQL triggers and mishandles the partial primary-contact index; real PostgreSQL runs
       // the complete migration. Trigger definitions are asserted separately.
@@ -122,7 +123,8 @@ async function setup() {
   const userProfiles = new UserProfilesService(new UserProfilesRepository(db), db);
   const costCenters = new CostCentersService(new CostCentersRepository(db), db);
   const numbering = new NumberingService(new NumberingRepository(db), db);
-  return { db, pool, projects, offline, organization, parties, reference, catalog, documents, workflow, auditSearch, employees, roles, userProfiles, costCenters, numbering };
+  const auth = new AuthService(db);
+  return { db, pool, projects, offline, organization, parties, reference, catalog, documents, workflow, auditSearch, employees, roles, userProfiles, costCenters, numbering, auth };
 }
 
 describe('Projects & Sites vertical with Offline foundation', () => {
@@ -552,7 +554,7 @@ describe('Projects & Sites vertical with Offline foundation', () => {
   });
 
   it('runs catalog master data vertically', async () => {
-    const { catalog, reference } = await setup();
+    const { catalog, reference, pool } = await setup();
     const unit = await reference.createUnit({ code: 'M3', nameAr: 'متر مكعب', nameEn: 'Cubic Meter', symbol: 'm³', category: 'volume' }, actor);
     const material = await catalog.create({ legalEntityId: entityId, itemType: 'material', code: 'CONC-C30', nameAr: 'خرسانة C30', nameEn: 'Concrete C30', category: 'concrete', unitId: unit.id }, actor);
     await catalog.create({ legalEntityId: entityId, itemType: 'equipment_type', code: 'EXC-20T', nameAr: 'حفار 20 طن', nameEn: '20t Excavator', category: 'earthworks' }, actor);
@@ -562,6 +564,13 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     const catalogExport = await catalog.exportCsv(entityId, 'material', 'CONC', actor);
     expect(catalogExport.csv).toContain('CONC-C30');
     expect(catalogExport.total).toBe(1);
+    const bulkCatalog = Array.from({ length: 1001 }, (_, i) => `('00000000-0000-4000-8000-${String(i).padStart(12, '0')}'::uuid,'${entityId}'::uuid,'material','BULK-${i}','Bulk','Bulk','bulk','active','test','test')`).join(',');
+    await pool.query(`INSERT INTO catalog_items(id,legal_entity_id,item_type,code,name_ar,name_en,category,status,created_by,updated_by) VALUES ${bulkCatalog}`);
+    const truncatedCatalog = await catalog.exportCsv(entityId, 'material', 'BULK-', actor);
+    expect(truncatedCatalog.truncated).toBe(true);
+    expect(truncatedCatalog.total).toBe(1001);
+    expect(truncatedCatalog.rowCount).toBe(1000);
+    expect(truncatedCatalog.csv).toContain('# truncated');
     await expect(catalog.create({ legalEntityId: entityId, itemType: 'material', code: 'CONC-C30', nameAr: 'خرسانة', nameEn: 'Concrete', category: 'concrete' }, actor))
       .rejects.toMatchObject({ status: 409 });
     expect((await catalog.archive(material.id, entityId, 1, actor)).status).toBe('archived');
@@ -748,4 +757,36 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     await numbering.archive(rule.id, entityId, 1, actor);
     await expect(numbering.generate(rule.id, entityId, actor)).rejects.toMatchObject({ status: 404 });
   });
+
+  it('runs identity login with sessions, revoke, password change, and TOTP', async () => {
+    const { auth, pool } = await setup();
+    await expect(auth.createUser({ legalEntityId: entityId, actorId: 'weak', email: 'weak@example.com', password: 'short' })).rejects.toMatchObject({ status: 400 });
+    const user = await auth.createUser({ legalEntityId: entityId, actorId: 'admin-1', email: 'Admin@Example.com', password: 'StrongPass123' });
+    const login = await auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'StrongPass123', deviceId: 'device-1', deviceName: 'Laptop' });
+    expect(login.accessToken).toBeTruthy();
+    expect((await auth.resolveAccessToken(login.accessToken))?.actorId).toBe('admin-1');
+    const refreshed = await auth.refresh(login.refreshToken);
+    expect(await auth.resolveAccessToken(login.accessToken)).toBeNull();
+    expect((await auth.listSessions(user.id)).length).toBeGreaterThanOrEqual(2);
+    await auth.revokeDevice(user.id, 'device-1');
+    expect(await auth.resolveAccessToken(refreshed.accessToken)).toBeNull();
+    const login2 = await auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'StrongPass123', deviceId: 'device-2' });
+    const enrollment = await auth.enrollTotp(user.id);
+    const verified = await auth.verifyTotpEnrollment(user.id, totpCode(enrollment.secret));
+    expect(verified.recoveryCodes).toHaveLength(8);
+    await expect(auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'StrongPass123', deviceId: 'device-3' })).rejects.toMatchObject({ status: 401 });
+    const loginTotp = await auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'StrongPass123', deviceId: 'device-3', totpCode: totpCode(enrollment.secret) });
+    expect(loginTotp.accessToken).toBeTruthy();
+    const loginRecovery = await auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'StrongPass123', deviceId: 'device-4', recoveryCode: verified.recoveryCodes[0] });
+    expect(loginRecovery.accessToken).toBeTruthy();
+    await auth.changePassword(user.id, 'StrongPass123', 'NewStrongPass456');
+    expect(await auth.resolveAccessToken(login2.accessToken)).toBeNull();
+    expect(await auth.resolveAccessToken(loginRecovery.accessToken)).toBeNull();
+    await auth.forgotPassword(entityId, 'admin@example.com');
+    const outbox = await pool.query(`SELECT payload FROM auth_outbox WHERE kind='password_reset' ORDER BY created_at DESC LIMIT 1`);
+    const payload = typeof outbox.rows[0].payload === 'string' ? JSON.parse(outbox.rows[0].payload) : outbox.rows[0].payload;
+    await auth.resetPassword(payload.resetToken, 'ResetStrongPass789');
+    const login3 = await auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'ResetStrongPass789', deviceId: 'device-5', totpCode: totpCode(enrollment.secret) });
+    expect(login3.accessToken).toBeTruthy();
+  }, 60000);
 });
