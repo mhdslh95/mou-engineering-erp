@@ -36,7 +36,7 @@ npm test
 npm run build
 ```
 
-API tests run the real migration and repository/service logic against `pg-mem` (in-memory PostgreSQL-compatible test database), covering project/site persistence, version updates, idempotent offline replay, conflict recording/resolution, and viewer write denial. Web tests cover Arabic UI rendering and the offline queue.
+GitHub Actions CI runs `npm ci`, shared-contract build, typecheck, tests, and build on every PR to `develop`. API tests run the real migration and repository/service logic against `pg-mem` (in-memory PostgreSQL-compatible test database), covering project/site persistence, version updates, offline DTO validation and batch limits, per-operation failure isolation, idempotent replay with stored conflict/failed status, conflict recording/resolution, and viewer write denial. Web tests cover Arabic UI rendering, the offline queue, and HTTP-error versus network-failure classification: only fetch rejections enter the offline queue; HTTP errors are shown with the server message.
 
 ## Boundaries and next Phase 1 work
 

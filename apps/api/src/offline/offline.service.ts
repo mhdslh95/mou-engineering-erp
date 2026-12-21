@@ -24,9 +24,11 @@ export class OfflineService {
       [operation.operationId, operation.idempotencyKey]);
     if (!rows[0]) return null;
     const r = rows[0];
-    return { operationId: String(r.operation_id), idempotencyKey: String(r.idempotency_key), status: 'duplicate',
+    const storedStatus = String(r.status);
+    const status = storedStatus === 'conflict' || storedStatus === 'failed' ? storedStatus : 'duplicate';
+    return { operationId: String(r.operation_id), idempotencyKey: String(r.idempotency_key), status,
       entityId: r.entity_id ? String(r.entity_id) : null, conflictId: r.conflict_id ? String(r.conflict_id) : null,
-      message: 'Operation already processed; stored result returned', result: parseJson(r.result) };
+      message: String(r.message || 'Operation already processed; stored result returned'), result: parseJson(r.result) };
   }
 
   private async record(client: Queryable, operation: OfflineOperationInput, actor: Actor,
@@ -64,7 +66,8 @@ export class OfflineService {
         const entityType = operation.type.startsWith('project.') ? 'project' : 'site';
         const entityId = String(operation.payload.id ?? '');
         const conflictId = randomUUID();
-        await this.db.transaction(async (client) => {
+        try {
+          await this.db.transaction(async (client) => {
           await this.record(client, operation, actor, 'conflict', entityId || null, conflictId, 'Version conflict', response.serverSnapshot ?? null);
           await client.query(`
             INSERT INTO sync_conflicts
@@ -72,12 +75,64 @@ export class OfflineService {
             VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
             [conflictId,operation.operationId,entityType,entityId,operation.baseVersion ?? 0,response.serverVersion ?? 0,
              JSON.stringify(operation.payload),JSON.stringify(response.serverSnapshot ?? {})]);
-        });
+          });
+        } catch (recordError) {
+          if (this.isUniqueViolation(recordError)) {
+            const raced = await this.existing(operation);
+            if (raced) return raced;
+          }
+          return this.recordFailure(operation, actor, recordError);
+        }
         return { operationId: operation.operationId, idempotencyKey: operation.idempotencyKey, status: 'conflict',
           entityId, conflictId, message: 'Version conflict requires resolution', result: response.serverSnapshot ?? null };
       }
-      throw error;
+      if (this.isUniqueViolation(error)) {
+        const raced = await this.existing(operation);
+        if (raced) return raced;
+      }
+      return this.recordFailure(operation, actor, error);
     }
+  }
+
+  private isUniqueViolation(error: unknown): boolean {
+    if (!error || typeof error !== 'object') return false;
+    const candidate = error as { code?: unknown; cause?: unknown };
+    return candidate.code === '23505' || this.isUniqueViolation(candidate.cause);
+  }
+
+  private errorMessage(error: unknown): string {
+    if (error instanceof Error && error.message) return error.message.slice(0, 500);
+    return 'Operation failed';
+  }
+
+  private async recordFailure(
+    operation: OfflineOperationInput,
+    actor: Actor,
+    error: unknown,
+  ): Promise<OfflineOperationResult> {
+    const message = this.errorMessage(error);
+    const payloadId = typeof operation.payload.id === 'string' ? operation.payload.id : null;
+    try {
+      await this.db.transaction(async (client) => {
+        await this.record(client, operation, actor, 'failed', payloadId, null, message, null);
+      });
+    } catch (recordError) {
+      if (this.isUniqueViolation(recordError)) {
+        const raced = await this.existing(operation);
+        if (raced) return raced;
+      }
+      // Even if recording the failure itself fails, return a per-operation
+      // result so one bad operation never stops the rest of the batch.
+    }
+    return {
+      operationId: operation.operationId,
+      idempotencyKey: operation.idempotencyKey,
+      status: 'failed',
+      entityId: payloadId,
+      conflictId: null,
+      message,
+      result: null,
+    };
   }
 
   async listConflicts(status = 'open'): Promise<SyncConflict[]> {

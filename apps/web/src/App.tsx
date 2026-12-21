@@ -1,7 +1,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Building2, CloudOff, FolderKanban, MapPin, Moon, Plus, RefreshCw, Search, Sun, Wifi } from 'lucide-react';
 import type { Branch, LegalEntity, Project, Site, SyncConflict } from '@mou/contracts';
-import { api } from './lib/api';
+import { api, isHttpError } from './lib/api';
 import { enqueue, loadQueue, removeOperations } from './lib/offline-queue';
 import { Button } from './components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './components/ui/card';
@@ -62,7 +62,10 @@ export default function App() {
       setNotice('أُضيف المشروع إلى قائمة Offline وسيُزامن بمعرّف عملية وIdempotency Key.');
     } else {
       try { await api.createProject(payload); setNotice('تم إنشاء المشروع وحفظه في قاعدة البيانات.'); await refresh(); }
-      catch { enqueue('project.create', payload); setQueueCount(loadQueue().length); setError('فشل الاتصال، فحُفظت العملية في قائمة Offline بدل فقدها.'); }
+      catch (err) {
+        if (isHttpError(err)) setError(`رفض الخادم إنشاء المشروع (${err.status}): ${err.message}`);
+        else { enqueue('project.create', payload); setQueueCount(loadQueue().length); setError('انقطع الاتصال، فحُفظت العملية في قائمة Offline بدل فقدها.'); }
+      }
     }
     setProjectForm({ code: '', nameAr: '', nameEn: '', currency: 'EGP', managerName: '' });
   }
@@ -75,7 +78,10 @@ export default function App() {
       enqueue('site.create', payload); setQueueCount(loadQueue().length); setNotice('أُضيف الموقع إلى قائمة Offline.');
     } else {
       try { await api.createSite(selected.id, payload); setNotice('تم إنشاء الموقع.'); await refresh(); }
-      catch { enqueue('site.create', payload); setQueueCount(loadQueue().length); setError('فشل الاتصال، فحُفظ الموقع في قائمة Offline.'); }
+      catch (err) {
+        if (isHttpError(err)) setError(`رفض الخادم إنشاء الموقع (${err.status}): ${err.message}`);
+        else { enqueue('site.create', payload); setQueueCount(loadQueue().length); setError('انقطع الاتصال، فحُفظ الموقع في قائمة Offline.'); }
+      }
     }
     setSiteForm({ code: '', nameAr: '', nameEn: '', address: '' });
   }
@@ -85,12 +91,17 @@ export default function App() {
     if (!queue.length) { setNotice('قائمة Offline فارغة.'); return; }
     try {
       const results = await api.sync(queue);
-      const done = results.filter(r => r.status === 'synced' || r.status === 'duplicate').map(r => r.operationId);
+      const done = results.filter(r => r.status === 'synced' || r.status === 'duplicate' || r.status === 'failed').map(r => r.operationId);
       removeOperations(done); setQueueCount(loadQueue().length);
       const conflictCount = results.filter(r => r.status === 'conflict').length;
-      setNotice(conflictCount ? `تمت مزامنة ${done.length} عملية، وظهر ${conflictCount} تعارض يحتاج قرارًا.` : `تمت مزامنة ${done.length} عملية بنجاح.`);
+      const failed = results.filter(r => r.status === 'failed');
+      if (failed.length) setError(`فشلت ${failed.length} عملية على الخادم: ${failed.map(r => r.message).join('؛ ')}`);
+      setNotice(conflictCount ? `اكتملت المزامنة، وظهر ${conflictCount} تعارض يحتاج قرارًا.` : 'اكتملت المزامنة.');
       await refresh();
-    } catch { setError('تعذرت المزامنة الآن؛ العمليات ما زالت محفوظة محليًا.'); }
+    } catch (err) {
+      if (isHttpError(err)) setError(`رفض الخادم المزامنة (${err.status}): ${err.message} — العمليات ما زالت محفوظة محليًا.`);
+      else setError('تعذرت المزامنة لانقطاع الاتصال؛ العمليات ما زالت محفوظة محليًا.');
+    }
   }
 
   async function resolve(conflict: SyncConflict, resolution: 'keep_server' | 'apply_client') {
