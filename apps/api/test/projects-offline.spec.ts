@@ -807,6 +807,11 @@ describe('Projects & Sites vertical with Offline foundation', () => {
       query: { legalEntityId: entityId }, body: {}, originalUrl: '/api/v1/parties',
     }) }) } as never;
     await expect(guard.canActivate(ctx)).rejects.toMatchObject({ status: 403 });
+    const bypassCtx = { getHandler: () => ({}), getClass: () => ({}), switchToHttp: () => ({ getRequest: () => ({
+      header: (n: string) => n === 'authorization' ? `Bearer ${login.accessToken}` : undefined,
+      query: { legalEntityId: entityId }, body: {}, originalUrl: `/api/v1/parties?legalEntityId=${entityId}&x=/auth/totp/verify`,
+    }) }) } as never;
+    await expect(guard.canActivate(bypassCtx)).rejects.toMatchObject({ status: 403 });
     await auth.verifyTotpEnrollment(boss.id, totpCode((login as { totpSecret: string }).totpSecret));
     expect((await auth.resolveAccessToken(login.accessToken))?.scope).toBe('full');
   }, 60000);

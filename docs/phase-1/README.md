@@ -195,3 +195,6 @@ Backlog (optional, non-blocking): catalog export unit_id as code/name instead of
 
 
 Identity hardening: session scope (`full`/`totp_enrolment`) enforced in the guard — admin users without TOTP never receive a full session; enrolment tokens may only verify TOTP or manage sessions. Argon2id replaces bcryptjs. Login lockout per user and per IP with `user.login_failed` audit, forgot-password rate limit, TOTP replay protection via `totp_last_counter`, TOTP secret and reset-token payload encrypted with `TOTP_ENCRYPTION_KEY`, reset audited as `user.password_reset`, same-password change/reset rejected, `last_seen_at` updated on token resolution. Warning: never reuse a retired user's `actorId` for a new user — role assignments and audit history are keyed by it.
+
+
+Pre-production identity notes: startup fails in production-like environments when `TOTP_ENCRYPTION_KEY` is missing/default; forgot-password always returns `accepted:true` (rate limit applied silently) so it never leaks account existence; per-IP lockout requires `TRUST_PROXY=true` behind a trusted reverse proxy, otherwise all users share the proxy IP; `cleanupAuthTables()` prunes stale login attempts/outbox/reset tokens and must be scheduled periodically before real operation.

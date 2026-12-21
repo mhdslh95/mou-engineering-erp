@@ -181,7 +181,7 @@ export class AuthService {
   }
   async forgotPassword(legalEntityId: string, email: string) {
     const recent = await this.db.query<Row>(`SELECT COUNT(*) AS total FROM auth_outbox WHERE kind='password_reset' AND recipient=$1 AND created_at>now()-interval '1 hour'`, [email.toLowerCase()]);
-    if (Number(recent.rows[0].total) >= 3) throw new UnauthorizedException('Too many password reset requests; try later');
+    if (Number(recent.rows[0].total) >= 3) return { accepted: true }; // rate-limited silently; never leak account existence
     const { rows } = await this.db.query<Row>(`SELECT id FROM users WHERE legal_entity_id=$1 AND email=$2 AND status='active'`, [legalEntityId, email.toLowerCase()]);
     if (rows[0]) {
       const resetToken = token(); const resetTokenId = randomUUID();
@@ -203,6 +203,12 @@ export class AuthService {
     await this.db.query(`UPDATE auth_sessions SET revoked_at=now() WHERE user_id=$1 AND revoked_at IS NULL`, [rows[0].user_id]);
     if (userRows[0]) await this.audit(String(userRows[0].legal_entity_id), String(userRows[0].actor_id), 'user.password_reset', String(rows[0].user_id), {});
     return { reset: true, sessionsRevoked: true };
+  }
+  async cleanupAuthTables() {
+    await this.db.query(`DELETE FROM auth_login_attempts WHERE last_attempt_at<now()-interval '1 day' AND (locked_until IS NULL OR locked_until<now())`);
+    await this.db.query(`DELETE FROM auth_outbox WHERE created_at<now()-interval '30 days'`);
+    await this.db.query(`DELETE FROM auth_reset_tokens WHERE expires_at<now()-interval '7 days'`);
+    return { cleaned: true };
   }
   private async beginTotpEnrollment(userId: string) {
     const secret = base32Encode(randomBytes(20));

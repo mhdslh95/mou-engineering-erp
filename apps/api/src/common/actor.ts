@@ -59,8 +59,9 @@ export class PermissionGuard implements CanActivate {
       if (auth0.startsWith('Bearer ')) {
         const hash0 = createHash('sha256').update(auth0.slice(7)).digest('hex');
         const { rows: scopeRows } = await this.db.query<Row>(`SELECT scope FROM auth_sessions WHERE access_token_hash=$1 AND revoked_at IS NULL AND access_expires_at>now()`, [hash0]);
-        const path0 = String(req0.originalUrl ?? req0.url ?? '');
-        if (scopeRows[0] && scopeRows[0].scope !== 'full' && !path0.includes('/auth/totp/verify') && !path0.includes('/auth/sessions'))
+        const url0 = String(req0.originalUrl ?? req0.url ?? '').split('?')[0];
+        const allowEnrolment0 = url0.endsWith('/auth/totp/verify') || /\/auth\/sessions(\/[^/]+)?$/.test(url0);
+        if (scopeRows[0] && scopeRows[0].scope !== 'full' && !allowEnrolment0)
           throw new ForbiddenException('TOTP enrolment required before full access');
       }
       return true;
@@ -74,8 +75,9 @@ export class PermissionGuard implements CanActivate {
         `SELECT u.actor_id,s.scope FROM auth_sessions s JOIN users u ON u.id=s.user_id
          WHERE s.access_token_hash=$1 AND s.revoked_at IS NULL AND s.access_expires_at>now() AND u.status='active'`, [hash]);
       if (!rows[0]) throw new ForbiddenException('Invalid or expired access token');
-      const path = String(req.originalUrl ?? req.url ?? '');
-      if (rows[0].scope !== 'full' && !path.includes('/auth/totp/verify') && !path.includes('/auth/sessions'))
+      const url = String(req.originalUrl ?? req.url ?? '').split('?')[0];
+      const allowEnrolment = url.endsWith('/auth/totp/verify') || /\/auth\/sessions(\/[^/]+)?$/.test(url);
+      if (rows[0].scope !== 'full' && !allowEnrolment)
         throw new ForbiddenException('TOTP enrolment required before full access');
       actor = { id: String(rows[0].actor_id), role: 'viewer' };
     }

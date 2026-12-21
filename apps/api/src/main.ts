@@ -6,7 +6,10 @@ import { AppModule } from './app.module';
 import { isProductionLike } from './common/actor';
 
 async function bootstrap(): Promise<void> {
+  if (isProductionLike() && (!process.env.TOTP_ENCRYPTION_KEY || process.env.TOTP_ENCRYPTION_KEY === 'change-me-local-only'))
+    throw new Error('TOTP_ENCRYPTION_KEY must be set to a real secret outside development/test');
   const app = await NestFactory.create(AppModule);
+  if (process.env.TRUST_PROXY === 'true') app.getHttpAdapter().getInstance().set('trust proxy', true);
   app.setGlobalPrefix('api/v1');
   app.enableCors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:5173', exposedHeaders: ['X-Total-Count', 'X-Truncated'] });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
