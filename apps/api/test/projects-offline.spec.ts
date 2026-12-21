@@ -19,6 +19,8 @@ import { CatalogRepository } from '../src/catalog/catalog.repository';
 import { CatalogService } from '../src/catalog/catalog.service';
 import { DocumentsRepository } from '../src/documents/documents.repository';
 import { DocumentsService } from '../src/documents/documents.service';
+import { WorkflowRepository } from '../src/workflow/workflow.repository';
+import { WorkflowService } from '../src/workflow/workflow.service';
 import { seedDemo } from '../src/database/seed-demo';
 import { ActorHeadersGuard, WriteAccessGuard } from '../src/common/actor';
 import { plainToInstance } from 'class-transformer';
@@ -43,14 +45,14 @@ async function setup() {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await admin.end();
     pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
     }
   } else {
     const mem = newDb();
     const { Pool } = mem.adapters.createPg();
     pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql']) {
       const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
       // pg-mem cannot parse PL/pgSQL triggers and mishandles the partial primary-contact index; real PostgreSQL runs
       // the complete migration. Trigger definitions are asserted separately.
@@ -94,7 +96,8 @@ async function setup() {
   const reference = new ReferenceService(new ReferenceRepository(db), db);
   const catalog = new CatalogService(new CatalogRepository(db), db);
   const documents = new DocumentsService(new DocumentsRepository(db), db);
-  return { db, pool, projects, offline, organization, parties, reference, catalog, documents };
+  const workflow = new WorkflowService(new WorkflowRepository(db), db);
+  return { db, pool, projects, offline, organization, parties, reference, catalog, documents, workflow };
 }
 
 describe('Projects & Sites vertical with Offline foundation', () => {
@@ -514,5 +517,24 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     await expect(documents.createVersion(doc.id, {
       legalEntityId: entityId, fileName: 'drawing.pdf', mimeType: 'application/pdf', sizeBytes: 10, sha256: 'b'.repeat(64),
     }, actor)).rejects.toMatchObject({ status: 409, message: expect.stringContaining('archived document') });
+  });
+
+  it('runs workflow tasks, comments, transitions, and notifications vertically', async () => {
+    const { workflow, projects } = await setup();
+    const project = await projects.createProject({ code: 'WF-P', nameAr: 'مشروع', nameEn: 'Project', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const task = await workflow.create({
+      legalEntityId: entityId, projectId: project.id, titleAr: 'مراجعة', titleEn: 'Review', assigneeId: 'user-1', priority: 'high',
+    }, actor);
+    expect(await workflow.notifications(entityId, 'user-1', true)).toHaveLength(1);
+    await expect(workflow.update(task.id, { legalEntityId: entityId, expectedVersion: 1, status: 'done' }, actor))
+      .rejects.toMatchObject({ status: 409 });
+    const started = await workflow.update(task.id, { legalEntityId: entityId, expectedVersion: 1, status: 'in_progress' }, actor);
+    expect(started.status).toBe('in_progress');
+    await workflow.createComment(task.id, entityId, 'بدأت المراجعة', actor);
+    expect(await workflow.listComments(task.id, entityId)).toHaveLength(1);
+    const notes = await workflow.notifications(entityId, 'user-1', true);
+    expect(notes.length).toBeGreaterThanOrEqual(3);
+    expect((await workflow.markNotificationRead(notes[0].id, entityId, 'user-1')).readAt).toBeTruthy();
+    expect(await workflow.list(otherEntityId)).toHaveLength(0);
   });
 });
