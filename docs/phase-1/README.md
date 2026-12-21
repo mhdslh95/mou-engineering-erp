@@ -229,3 +229,13 @@ Authority hardening: cumulative ceilings are now enforced atomically — `reques
 `GET /projects/{id}/dashboard` returns one read for the project page: participant totals with a per-role breakdown, phase totals by status and the number of parallel groups, non-archived sites, task totals with the open count, and the document count. Every number comes from the database, not from the client.
 
 Not in this slice: project templates (they need the phase model to settle first, tracked as backlog), the dashboard UI in `apps/web`, and resource assignments with cost loading. Participants are not yet connected to the workflow approval engine; that arrives with procurement.
+
+## Document access, temporary links, and upload policy (P1-06.3 + P1-06.4)
+
+`document_policies` holds one policy per legal entity: a size ceiling, an allow-list of mime types, and an optional retention window. The policy is enforced when a version is created (`documents.service.createVersion` calls the access service before the row is written), so an oversized file or a disallowed type is refused with 400 before anything is stored. `retention_until` on `documents` carries the retention date derived from the policy; it is set from the policy window when a version is added and is returned by link redemption so a caller knows when the document may be purged. With no policy configured, uploads are unrestricted, which is the current Phase 1 default.
+
+`document_shares` grants one permission (`view`, `download`, `edit`) to an actor or a party, optionally with an expiry. Only one active row exists per document, grantee, and permission; revoking sets `status='revoked'` and keeps the row for audit. A party grantee must belong to the same legal entity as the document.
+
+`document_access_links` issues temporary links: the caller receives a random token once, and only its SHA-256 is stored, so a database reader cannot reconstruct a working link. Redemption checks revocation, expiry, and the use count, increments the count, and returns the document identity plus its retention date. Links are created with a mandatory future expiry and an optional `max_uses`.
+
+Every policy change, share, link, revocation, and redemption is written to `audit_events`. Not in this slice: the actual file bytes and storage backend (versions still carry metadata plus `storage_key`), per-version download authorization in the storage layer, and the retention purge job.
