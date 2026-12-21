@@ -21,7 +21,9 @@ async function bootstrap(): Promise<void> {
   }
   const cleanup = setInterval(() => { void app.get(AuthService).cleanupAuthTables(); }, 6 * 60 * 60 * 1000);
   cleanup.unref();
-  const participantExpiry = setInterval(() => { void app.get(ProjectPlanService).expireParticipants(); }, 6 * 60 * 60 * 1000);
+  const projectPlan = app.get(ProjectPlanService);
+  void projectPlan.expireParticipants();
+  const participantExpiry = setInterval(() => { void projectPlan.expireParticipants(); }, 6 * 60 * 60 * 1000);
   participantExpiry.unref();
   await app.listen(Number(process.env.API_PORT ?? 3000));
 }
