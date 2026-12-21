@@ -31,6 +31,8 @@ import { NumberingService } from '../src/numbering/numbering.service';
 import { CostCentersService } from '../src/cost-centers/cost-centers.service';
 import { UserProfilesService } from '../src/user-profiles/user-profiles.service';
 import { RolesService } from '../src/roles/roles.service';
+import { AuthorityRepository } from '../src/authority/authority.repository';
+import { AuthorityService } from '../src/authority/authority.service';
 import { EmployeesService } from '../src/employees/employees.service';
 import { AuditSearchService } from '../src/audit-search/audit-search.service';
 import { WorkflowService } from '../src/workflow/workflow.service';
@@ -58,18 +60,19 @@ async function setup() {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await admin.end();
     pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
     }
   } else {
     const mem = newDb();
     const { Pool } = mem.adapters.createPg();
     pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql']) {
       const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
-      // pg-mem cannot parse PL/pgSQL triggers and mishandles the partial primary-contact index; real PostgreSQL runs
-      // the complete migration. Trigger definitions are asserted separately.
-      await pool.query(sql.split('CREATE OR REPLACE FUNCTION set_updated_at')[0].replace(/DO \$\$[\s\S]*?END \$\$;/g, '').replace(/DROP TRIGGER[\s\S]*?;/g, '').replace(/CREATE TRIGGER[\s\S]*?;/g, '').replace(/CREATE UNIQUE INDEX IF NOT EXISTS party_contacts_one_primary_idx[\s\S]*?;/g, '').replace(/ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text USING entity_id::text;/g, 'ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text;').replace(/ CHECK \(sha256 ~ '\^\[0-9a-f\]\{64\}\$'\)/g, ''));
+      // pg-mem cannot parse PL/pgSQL triggers, lacks char_length/btrim, and cannot replace a named
+      // CHECK constraint in place; real PostgreSQL runs the complete migration. Trigger definitions
+      // and the permission-key constraint are asserted separately.
+      await pool.query(sql.split('CREATE OR REPLACE FUNCTION set_updated_at')[0].replace(/DO \$\$[\s\S]*?END \$\$;/g, '').replace(/DROP TRIGGER[\s\S]*?;/g, '').replace(/CREATE TRIGGER[\s\S]*?;/g, '').replace(/CREATE UNIQUE INDEX IF NOT EXISTS party_contacts_one_primary_idx[\s\S]*?;/g, '').replace(/ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text USING entity_id::text;/g, 'ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text;').replace(/ CHECK \(sha256 ~ '\^\[0-9a-f\]\{64\}\$'\)/g, '').replace(/ AND char_length\(currency\) = 3/g, '').replace(/ CHECK \(char_length\(btrim\(reason\)\) >= 10\)/g, '').replace(/ALTER TABLE role_permissions ADD CONSTRAINT role_permissions_permission_key_check CHECK \(permission_key IN \([\s\S]*?\)\);/g, '').replace(/ CHECK \(permission_key IN \([\s\S]*?\)\)/g, ''));
     }
   }
   await pool.query(`INSERT INTO legal_entities(id,code,name_ar,name_en,country_code,base_currency)
@@ -124,7 +127,8 @@ async function setup() {
   const costCenters = new CostCentersService(new CostCentersRepository(db), db);
   const numbering = new NumberingService(new NumberingRepository(db), db);
   const auth = new AuthService(db);
-  return { db, pool, projects, offline, organization, parties, reference, catalog, documents, workflow, auditSearch, employees, roles, userProfiles, costCenters, numbering, auth };
+  const authority = new AuthorityService(new AuthorityRepository(db), db);
+  return { db, pool, projects, offline, organization, parties, reference, catalog, documents, workflow, auditSearch, employees, roles, userProfiles, costCenters, numbering, auth, authority };
 }
 
 describe('Projects & Sites vertical with Offline foundation', () => {
@@ -817,4 +821,193 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     await auth.verifyTotpEnrollment(boss.id, totpCode((login as { totpSecret: string }).totpSecret), String(bossSession?.sessionId));
     expect((await auth.resolveAccessToken(login.accessToken))?.scope).toBe('full');
   }, 60000);
+
+  it('enforces authority limits by scope, version, and archive', async () => {
+    const { authority, roles, projects, userProfiles, organization, pool } = await setup();
+    const projectA = await projects.createProject({ code: 'AUTH-A', nameAr: 'مشروع أ', nameEn: 'Project A', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const projectB = await projects.createProject({ code: 'AUTH-B', nameAr: 'مشروع ب', nameEn: 'Project B', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const branch = await organization.createBranch({ legalEntityId: entityId, code: 'BR-A', nameAr: 'فرع', nameEn: 'Branch A' }, actor);
+    const department = await organization.createDepartment({ legalEntityId: entityId, branchId: branch.id, code: 'DP-A', nameAr: 'قسم', nameEn: 'Dept A' }, actor);
+    await userProfiles.create({ legalEntityId: entityId, actorId: 'requester-1', displayNameAr: 'طالب', displayNameEn: 'Requester' }, actor);
+
+    const requesterRole = await roles.create({ legalEntityId: entityId, code: 'REQ', nameAr: 'طالب اعتماد', nameEn: 'Requester', permissions: ['finance.request'] }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: requesterRole.id, actorId: 'requester-1' }, actor);
+    const requester = { id: 'requester-1', role: 'viewer' as const };
+
+    await expect(authority.createLimit({ legalEntityId: entityId, operation: 'payment.release', currency: 'EGP', maxAmount: 100 }, actor)).rejects.toMatchObject({ status: 400 });
+    await expect(authority.createLimit({ legalEntityId: entityId, roleId: requesterRole.id, actorId: 'requester-1', operation: 'payment.release', currency: 'EGP', maxAmount: 100 }, actor)).rejects.toMatchObject({ status: 400 });
+    await expect(authority.createLimit({ legalEntityId: entityId, actorId: 'ghost-actor', operation: 'payment.release', currency: 'EGP', maxAmount: 100 }, actor)).rejects.toMatchObject({ status: 400 });
+    await expect(authority.createLimit({ legalEntityId: entityId, roleId: requesterRole.id, operation: 'payment.release', currency: 'EGP', maxAmount: 100, projectId: '00000000-0000-4000-8000-000000000999' }, actor)).rejects.toMatchObject({ status: 400 });
+
+    const entityLimit = await authority.createLimit({ legalEntityId: entityId, roleId: requesterRole.id, operation: 'payment.release', currency: 'EGP', maxAmount: 10000 }, actor);
+    const approverRole = await roles.create({ legalEntityId: entityId, code: 'APP', nameAr: 'معتمد', nameEn: 'Approver', permissions: ['finance.approve'] }, actor);
+    await authority.createLimit({ legalEntityId: entityId, roleId: approverRole.id, operation: 'payment.release', currency: 'EGP', maxAmount: 50000 }, actor);
+    await expect(authority.createLimit({ legalEntityId: entityId, roleId: requesterRole.id, operation: 'payment.release', currency: 'EGP', maxAmount: 20000 }, actor))
+      .rejects.toMatchObject({ status: 409 });
+    const scopedLimit = await authority.createLimit({ legalEntityId: entityId, roleId: requesterRole.id, operation: 'contract.award', currency: 'EGP', maxAmount: 100000, projectId: projectA.id }, actor);
+
+    expect((await authority.evaluate(requester, { legalEntityId: entityId, operation: 'payment.release', amount: 5000, currency: 'EGP' })))
+      .toMatchObject({ allowed: true, level: 'level_1', source: 'role_limit', maxAmount: 10000 });
+    expect((await authority.evaluate(requester, { legalEntityId: entityId, operation: 'payment.release', amount: 20000, currency: 'EGP' })))
+      .toMatchObject({ allowed: false, level: 'level_2', escalationTarget: null, highestEntityLimit: 50000 });
+    expect((await authority.evaluate(requester, { legalEntityId: entityId, operation: 'payment.release', amount: 20000, currency: 'USD' })))
+      .toMatchObject({ allowed: false, level: 'level_3', escalationTarget: 'entity_owner' });
+    expect((await authority.evaluate(requester, { legalEntityId: entityId, operation: 'contract.award', amount: 90000, currency: 'EGP', projectId: projectA.id })))
+      .toMatchObject({ allowed: true, limitId: scopedLimit.id });
+    expect((await authority.evaluate(requester, { legalEntityId: entityId, operation: 'contract.award', amount: 90000, currency: 'EGP', projectId: projectB.id })))
+      .toMatchObject({ allowed: false, level: 'level_3' });
+    expect((await authority.evaluate(requester, { legalEntityId: entityId, operation: 'contract.award', amount: 90000, currency: 'EGP' })))
+      .toMatchObject({ allowed: false, level: 'level_3' });
+    await expect(authority.evaluate({ id: 'nobody', role: 'viewer' }, { legalEntityId: entityId, operation: 'payment.release', amount: 1, currency: 'EGP' }))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(authority.evaluate(requester, { legalEntityId: entityId, operation: 'payment.release', amount: 0, currency: 'EGP' }))
+      .rejects.toMatchObject({ status: 400 });
+
+    await expect(authority.updateLimit(entityLimit.id, { legalEntityId: entityId, expectedVersion: 99, maxAmount: 12000 }, actor))
+      .rejects.toMatchObject({ status: 409 });
+    const raised = await authority.updateLimit(entityLimit.id, { legalEntityId: entityId, expectedVersion: 1, maxAmount: 12000 }, actor);
+    expect(raised).toMatchObject({ maxAmount: 12000, version: 2 });
+    expect((await authority.evaluate(requester, { legalEntityId: entityId, operation: 'payment.release', amount: 11000, currency: 'EGP' })).allowed).toBe(true);
+    expect((await authority.archiveLimit(entityLimit.id, entityId, 2, actor)).status).toBe('archived');
+    expect((await authority.evaluate(requester, { legalEntityId: entityId, operation: 'payment.release', amount: 5000, currency: 'EGP' })).allowed).toBe(false);
+
+    const branchRole = await roles.create({ legalEntityId: entityId, code: 'BR-READ', nameAr: 'قراءة فرع', nameEn: 'Branch reader', permissions: ['projects.read'] }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: branchRole.id, actorId: 'branch-reader', branchId: branch.id, departmentId: department.id }, actor);
+    const branchReader = { id: 'branch-reader', role: 'viewer' as const };
+    expect((await roles.check(entityId, branchReader, 'projects.read', undefined, undefined, branch.id, department.id)).allowed).toBe(true);
+    expect((await roles.check(entityId, branchReader, 'projects.read')).allowed).toBe(false);
+    expect((await roles.check(entityId, branchReader, 'projects.read', undefined, undefined, '00000000-0000-4000-8000-000000000999', department.id)).allowed).toBe(false);
+
+    const audits = await pool.query(`SELECT action FROM audit_events WHERE entity_type='authority_limit' ORDER BY created_at`);
+    expect(audits.rows.map(r => r.action).sort()).toEqual(['authority_limit.created', 'authority_limit.created', 'authority_limit.created', 'authority_limit.updated', 'authority_limit.updated']);
+  }, 60000);
+
+  it('bounds delegation to the delegator permissions, scope, and window', async () => {
+    const { authority, roles, userProfiles, pool, db } = await setup();
+    await userProfiles.create({ legalEntityId: entityId, actorId: 'head-1', displayNameAr: 'مدير', displayNameEn: 'Head' }, actor);
+    await userProfiles.create({ legalEntityId: entityId, actorId: 'deputy-1', displayNameAr: 'نائب', displayNameEn: 'Deputy' }, actor);
+    const headRole = await roles.create({ legalEntityId: entityId, code: 'HEAD', nameAr: 'مدير مالي', nameEn: 'Finance head', permissions: ['finance.request', 'finance.approve'] }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: headRole.id, actorId: 'head-1' }, actor);
+
+    await expect(authority.createDelegation({
+      legalEntityId: entityId, delegatorActorId: 'head-1', delegateActorId: 'deputy-1',
+      permissions: ['roles.manage'], reason: 'vacation coverage', endsAt: new Date(Date.now() + 86400000).toISOString(),
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    await expect(authority.createDelegation({
+      legalEntityId: entityId, delegatorActorId: 'head-1', delegateActorId: 'deputy-1',
+      permissions: ['finance.approve'], reason: 'short', endsAt: new Date(Date.now() + 86400000).toISOString(),
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    await expect(authority.createDelegation({
+      legalEntityId: entityId, delegatorActorId: 'head-1', delegateActorId: 'deputy-1',
+      permissions: ['finance.approve'], reason: 'annual leave coverage', endsAt: new Date(Date.now() + 120 * 86400000).toISOString(),
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    await expect(authority.createDelegation({
+      legalEntityId: entityId, delegatorActorId: 'head-1', delegateActorId: 'head-1',
+      permissions: ['finance.approve'], reason: 'self delegation attempt', endsAt: new Date(Date.now() + 86400000).toISOString(),
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    await expect(authority.createDelegation({
+      legalEntityId: entityId, delegatorActorId: 'head-1', delegateActorId: 'no-profile',
+      permissions: ['finance.approve'], reason: 'no profile delegate', endsAt: new Date(Date.now() + 86400000).toISOString(),
+    }, actor)).rejects.toMatchObject({ status: 400 });
+
+    const active = await authority.createDelegation({
+      legalEntityId: entityId, delegatorActorId: 'head-1', delegateActorId: 'deputy-1',
+      permissions: ['finance.approve'], reason: 'annual leave coverage', endsAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+    }, actor);
+    expect(active.permissions).toEqual(['finance.approve']);
+    const deputy = { id: 'deputy-1', role: 'viewer' as const };
+    expect((await roles.check(entityId, deputy, 'finance.approve')).allowed).toBe(true);
+    expect((await roles.check(entityId, deputy, 'finance.request')).allowed).toBe(false);
+
+    const guard = new PermissionGuard({ getAllAndOverride: () => 'finance.approve' } as never, db);
+    const ctx = (actorId: string) => ({ getHandler: () => ({}), getClass: () => ({}), switchToHttp: () => ({ getRequest: () => ({
+      header: (n: string) => n === 'x-actor-id' ? actorId : undefined, query: { legalEntityId: entityId }, body: {}, originalUrl: '/api/v1/authority/approvals',
+    }) }) } as never);
+    await expect(guard.canActivate(ctx('deputy-1'))).resolves.toBe(true);
+    await expect(guard.canActivate(ctx('stranger-1'))).rejects.toMatchObject({ status: 403 });
+
+    const headAssignments = await roles.listAssignments(entityId, 'head-1');
+    await roles.archiveAssignment(headAssignments[0].id, entityId, actor);
+    expect((await roles.check(entityId, deputy, 'finance.approve')).allowed).toBe(false);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: headRole.id, actorId: 'head-1' }, actor);
+
+    expect((await authority.revokeDelegation(active.id, entityId, actor)).status).toBe('revoked');
+    expect((await roles.check(entityId, deputy, 'finance.approve')).allowed).toBe(false);
+    await expect(authority.revokeDelegation(active.id, entityId, actor)).rejects.toMatchObject({ status: 404 });
+
+    const expired = await authority.createDelegation({
+      legalEntityId: entityId, delegatorActorId: 'head-1', delegateActorId: 'deputy-1',
+      permissions: ['finance.approve'], reason: 'expired window coverage',
+      startsAt: new Date(Date.now() - 7200000).toISOString(), endsAt: new Date(Date.now() - 3600000).toISOString(),
+    }, actor);
+    expect(expired.status).toBe('active');
+    expect((await roles.check(entityId, deputy, 'finance.approve')).allowed).toBe(false);
+
+    const audits = await pool.query(`SELECT action FROM audit_events WHERE entity_type='authority_delegation' ORDER BY created_at`);
+    expect(audits.rows.map(r => r.action).sort()).toEqual(['authority_delegation.created', 'authority_delegation.created', 'authority_delegation.revoked']);
+  }, 60000);
+
+  it('separates requester from approver and escalates above every limit', async () => {
+    const { authority, roles, userProfiles, pool } = await setup();
+    for (const actorId of ['requester-1', 'approver-1', 'approver-small', 'owner-1']) {
+      await userProfiles.create({ legalEntityId: entityId, actorId, displayNameAr: 'مستخدم', displayNameEn: 'User' }, actor);
+    }
+    const requesterRole = await roles.create({ legalEntityId: entityId, code: 'REQ2', nameAr: 'طالب', nameEn: 'Requester', permissions: ['finance.request'] }, actor);
+    const approverRole = await roles.create({ legalEntityId: entityId, code: 'APP2', nameAr: 'معتمد', nameEn: 'Approver', permissions: ['finance.approve'] }, actor);
+    const ownerRole = await roles.create({ legalEntityId: entityId, code: 'OWN2', nameAr: 'مالك', nameEn: 'Owner', permissions: ['roles.manage', 'finance.approve'] }, actor);
+    const smallApproverRole = await roles.create({ legalEntityId: entityId, code: 'APP-SMALL', nameAr: 'معتمد محدود', nameEn: 'Small approver', permissions: ['finance.approve'] }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: requesterRole.id, actorId: 'requester-1' }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: approverRole.id, actorId: 'approver-1' }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: smallApproverRole.id, actorId: 'approver-small' }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: ownerRole.id, actorId: 'owner-1' }, actor);
+    await authority.createLimit({ legalEntityId: entityId, roleId: requesterRole.id, operation: 'expense.approve', currency: 'EGP', maxAmount: 10000, period: 'per_day' }, actor);
+    await authority.createLimit({ legalEntityId: entityId, roleId: approverRole.id, operation: 'expense.approve', currency: 'EGP', maxAmount: 50000 }, actor);
+    await authority.createLimit({ legalEntityId: entityId, actorId: 'approver-small', operation: 'expense.approve', currency: 'EGP', maxAmount: 1000 }, actor);
+
+    const requester = { id: 'requester-1', role: 'viewer' as const };
+    const approver = { id: 'approver-1', role: 'viewer' as const };
+
+    const first = await authority.requestApproval(requester, {
+      legalEntityId: entityId, operation: 'expense.approve', entityType: 'expense', entityId: 'EXP-1', amount: 4000, currency: 'EGP',
+    });
+    expect(first).toMatchObject({ status: 'pending', requiredLevel: 'level_1', requestedBy: 'requester-1' });
+
+    await expect(authority.decide(requester, first.id, { legalEntityId: entityId, decision: 'approve' }))
+      .rejects.toMatchObject({ status: 409, response: { code: 'segregation_of_duties' } });
+    await expect(authority.decide({ id: 'approver-small', role: 'viewer' }, first.id, { legalEntityId: entityId, decision: 'approve' }))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(authority.decide(approver, first.id, { legalEntityId: entityId, decision: 'reject' })).rejects.toMatchObject({ status: 400 });
+
+    const approved = await authority.decide(approver, first.id, { legalEntityId: entityId, decision: 'approve', reason: 'within budget' });
+    expect(approved).toMatchObject({ status: 'approved', decidedBy: 'approver-1' });
+    await expect(authority.decide(approver, first.id, { legalEntityId: entityId, decision: 'approve' })).rejects.toMatchObject({ status: 409 });
+
+    const second = await authority.requestApproval(requester, {
+      legalEntityId: entityId, operation: 'expense.approve', entityType: 'expense', entityId: 'EXP-2', amount: 7000, currency: 'EGP',
+    });
+    expect(second).toMatchObject({ status: 'pending', requiredLevel: 'level_2' });
+    expect((await authority.evaluate(requester, { legalEntityId: entityId, operation: 'expense.approve', amount: 7000, currency: 'EGP' })))
+      .toMatchObject({ allowed: false, usedAmount: 11000, level: 'level_2' });
+    expect((await authority.evaluate(requester, { legalEntityId: entityId, operation: 'expense.approve', amount: 1000, currency: 'EGP' })))
+      .toMatchObject({ allowed: false, level: 'level_2' });
+
+    const escalated = await authority.requestApproval(requester, {
+      legalEntityId: entityId, operation: 'expense.approve', entityType: 'expense', entityId: 'EXP-3', amount: 90000, currency: 'EGP',
+    });
+    expect(escalated).toMatchObject({ status: 'escalated', requiredLevel: 'level_3' });
+    await expect(authority.decide(approver, escalated.id, { legalEntityId: entityId, decision: 'approve' }))
+      .rejects.toMatchObject({ status: 403 });
+    const cleared = await authority.decide({ id: 'owner-1', role: 'viewer' }, escalated.id, { legalEntityId: entityId, decision: 'approve', reason: 'owner override, budgeted capex' });
+    expect(cleared).toMatchObject({ status: 'approved', decidedBy: 'owner-1' });
+
+    await expect(pool.query(`UPDATE authority_approvals SET decided_by=requested_by, status='approved' WHERE id=$1`, [first.id]))
+      .rejects.toThrow(/authority_approvals_separation/);
+
+    const decisions = await pool.query(`SELECT action FROM audit_events WHERE entity_type='authority_approval' ORDER BY created_at`);
+    expect(decisions.rows.map(r => r.action).sort()).toEqual([
+      'authority_approval.approved', 'authority_approval.approved_escalated',
+      'authority_approval.requested', 'authority_approval.requested', 'authority_approval.requested',
+    ]);
+  }, 60000);
+
 });

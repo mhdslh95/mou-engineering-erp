@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import type { CreateRoleAssignmentInput, CreateRoleInput, PermissionKey, Role, RoleAssignment, UpdateRoleInput } from '@mou/contracts';
 import { DatabaseService, Queryable } from '../database/database.service';
 import type { Actor } from '../common/actor';
+import { PERMISSION_EXISTS } from '../common/authority-sql';
 type Row=Record<string,unknown>;const iso=(v:unknown)=>v instanceof Date?v.toISOString():String(v);
 @Injectable() export class RolesRepository{
  constructor(private readonly db:DatabaseService){}
@@ -24,20 +25,23 @@ type Row=Record<string,unknown>;const iso=(v:unknown)=>v instanceof Date?v.toISO
   if(input.permissions){await this.q(c).query('DELETE FROM role_permissions WHERE role_id=$1',[id]);for(const permission of [...new Set(input.permissions)])await this.q(c).query('INSERT INTO role_permissions(role_id,permission_key) VALUES($1,$2)',[id,permission]);}
   return this.get(id,input.legalEntityId,c);
  }
- async listAssignments(entity:string,actorId?:string){const{rows}=await this.db.query<Row>(`SELECT * FROM role_assignments WHERE legal_entity_id=$1 AND ($2::text IS NULL OR actor_id=$2) ORDER BY created_at DESC`,[entity,actorId??null]);return rows.map((r):RoleAssignment=>({id:String(r.id),legalEntityId:String(r.legal_entity_id),roleId:String(r.role_id),actorId:String(r.actor_id),projectId:r.project_id?String(r.project_id):null,siteId:r.site_id?String(r.site_id):null,status:r.status as RoleAssignment['status'],createdAt:iso(r.created_at)}));}
+ async listAssignments(entity:string,actorId?:string){const{rows}=await this.db.query<Row>(`SELECT * FROM role_assignments WHERE legal_entity_id=$1 AND ($2::text IS NULL OR actor_id=$2) ORDER BY created_at DESC`,[entity,actorId??null]);return rows.map(r=>this.mapAssignment(r));}
+ private mapAssignment(r:Row):RoleAssignment{return{id:String(r.id),legalEntityId:String(r.legal_entity_id),roleId:String(r.role_id),actorId:String(r.actor_id),branchId:r.branch_id?String(r.branch_id):null,departmentId:r.department_id?String(r.department_id):null,projectId:r.project_id?String(r.project_id):null,siteId:r.site_id?String(r.site_id):null,status:r.status as RoleAssignment['status'],createdAt:iso(r.created_at)};}
  async createAssignment(input:CreateRoleAssignmentInput,actor:Actor,c?:Queryable){
   const checks=await this.q(c).query<Row>(`SELECT EXISTS(SELECT 1 FROM roles WHERE id=$2 AND legal_entity_id=$1 AND status='active') role_ok,
    ($3::uuid IS NULL OR EXISTS(SELECT 1 FROM projects WHERE id=$3 AND legal_entity_id=$1)) project_ok,
-   ($4::uuid IS NULL OR EXISTS(SELECT 1 FROM sites s JOIN projects p ON p.id=s.project_id WHERE s.id=$4 AND p.legal_entity_id=$1)) site_ok`,[input.legalEntityId,input.roleId,input.projectId??null,input.siteId??null]);
-  const r=checks.rows[0];if(!r.role_ok||!r.project_ok||!r.site_ok)return null;
-  const{rows}=await this.q(c).query<Row>(`INSERT INTO role_assignments(id,legal_entity_id,role_id,actor_id,project_id,site_id,created_by) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING *`,[input.id??randomUUID(),input.legalEntityId,input.roleId,input.actorId,input.projectId??null,input.siteId??null,actor.id]);
-  const row=rows[0];return{id:String(row.id),legalEntityId:String(row.legal_entity_id),roleId:String(row.role_id),actorId:String(row.actor_id),projectId:row.project_id?String(row.project_id):null,siteId:row.site_id?String(row.site_id):null,status:row.status as RoleAssignment['status'],createdAt:iso(row.created_at)} as RoleAssignment;
+   ($4::uuid IS NULL OR EXISTS(SELECT 1 FROM sites s JOIN projects p ON p.id=s.project_id WHERE s.id=$4 AND p.legal_entity_id=$1)) site_ok,
+   ($5::uuid IS NULL OR EXISTS(SELECT 1 FROM branches WHERE id=$5 AND legal_entity_id=$1)) branch_ok,
+   ($6::uuid IS NULL OR EXISTS(SELECT 1 FROM departments WHERE id=$6 AND legal_entity_id=$1)) department_ok`,[input.legalEntityId,input.roleId,input.projectId??null,input.siteId??null,input.branchId??null,input.departmentId??null]);
+  const r=checks.rows[0];if(!r.role_ok||!r.project_ok||!r.site_ok||!r.branch_ok||!r.department_ok)return null;
+  const{rows}=await this.q(c).query<Row>(`INSERT INTO role_assignments(id,legal_entity_id,role_id,actor_id,branch_id,department_id,project_id,site_id,created_by) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,[input.id??randomUUID(),input.legalEntityId,input.roleId,input.actorId,input.branchId??null,input.departmentId??null,input.projectId??null,input.siteId??null,actor.id]);
+  return this.mapAssignment(rows[0]);
  }
- async archiveAssignment(id:string,entity:string,c?:Queryable){const{rows}=await this.q(c).query<Row>(`UPDATE role_assignments SET status='archived' WHERE id=$1 AND legal_entity_id=$2 RETURNING *`,[id,entity]);if(!rows[0])return null;const r=rows[0];return{id:String(r.id),legalEntityId:String(r.legal_entity_id),roleId:String(r.role_id),actorId:String(r.actor_id),projectId:r.project_id?String(r.project_id):null,siteId:r.site_id?String(r.site_id):null,status:r.status as RoleAssignment['status'],createdAt:iso(r.created_at)} as RoleAssignment;}
- async check(entity:string,actorId:string,permission:PermissionKey,projectId?:string,siteId?:string){const{rows}=await this.db.query<Row>(`SELECT EXISTS(
-   SELECT 1 FROM role_assignments a JOIN roles r ON r.id=a.role_id JOIN role_permissions rp ON rp.role_id=r.id
-   WHERE a.legal_entity_id=$1 AND a.actor_id=$2 AND rp.permission_key=$3 AND a.status='active' AND r.status='active'
-   AND (a.project_id IS NULL OR a.project_id=$4) AND (a.site_id IS NULL OR a.site_id=$5)) allowed`,[entity,actorId,permission,projectId??null,siteId??null]);return Boolean(rows[0].allowed);}
+ async archiveAssignment(id:string,entity:string,c?:Queryable){const{rows}=await this.q(c).query<Row>(`UPDATE role_assignments SET status='archived' WHERE id=$1 AND legal_entity_id=$2 RETURNING *`,[id,entity]);return rows[0]?this.mapAssignment(rows[0]):null;}
+ async check(entity:string,actorId:string,permission:PermissionKey,projectId?:string,siteId?:string,branchId?:string,departmentId?:string){
+  const{rows}=await this.db.query<Row>(`SELECT (${PERMISSION_EXISTS}) AS allowed`,[entity,actorId,permission,branchId??null,departmentId??null,projectId??null,siteId??null]);
+  return Boolean(rows[0].allowed);
+ }
  async activeAssignments(roleId:string,entity:string,c?:Queryable){const{rows}=await this.q(c).query<Row>('SELECT COUNT(*) AS total FROM role_assignments WHERE role_id=$1 AND legal_entity_id=$2 AND status=\'active\'',[roleId,entity]);return Number(rows[0].total);}
  async audit(actor:Actor,entity:string,action:string,type:string,id:string,before:unknown,after:unknown,c?:Queryable){await this.q(c).query(`INSERT INTO audit_events(id,legal_entity_id,actor_id,actor_role,action,entity_type,entity_id,before_snapshot,after_snapshot) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[randomUUID(),entity,actor.id,actor.role,action,type,id,before?JSON.stringify(before):null,JSON.stringify(after)]);}
 }

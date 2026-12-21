@@ -100,12 +100,12 @@ export interface Employee{id:string;legalEntityId:string;branchId:string|null;de
 export interface CreateEmployeeInput{id?:string;legalEntityId:string;branchId?:string|null;departmentId?:string|null;code:string;nameAr:string;nameEn:string;jobTitle?:string|null;email?:string|null;phone?:string|null;status?:OrganizationStatus;}
 export interface UpdateEmployeeInput extends Partial<Omit<CreateEmployeeInput,'id'|'legalEntityId'>>{legalEntityId:string;expectedVersion:number;}
 
-export type PermissionKey='projects.read'|'projects.write'|'documents.read'|'documents.write'|'tasks.read'|'tasks.write'|'master_data.read'|'master_data.write'|'employees.read'|'employees.write'|'audit.read'|'roles.manage';
+export type PermissionKey='projects.read'|'projects.write'|'documents.read'|'documents.write'|'tasks.read'|'tasks.write'|'master_data.read'|'master_data.write'|'employees.read'|'employees.write'|'audit.read'|'roles.manage'|'finance.request'|'finance.approve';
 export interface Role{id:string;legalEntityId:string;code:string;nameAr:string;nameEn:string;description:string|null;permissions:PermissionKey[];status:OrganizationStatus;version:number;createdAt:string;updatedAt:string;}
 export interface CreateRoleInput{id?:string;legalEntityId:string;code:string;nameAr:string;nameEn:string;description?:string|null;permissions?:PermissionKey[];status?:OrganizationStatus;}
 export interface UpdateRoleInput extends Partial<Omit<CreateRoleInput,'id'|'legalEntityId'>>{legalEntityId:string;expectedVersion:number;}
-export interface RoleAssignment{id:string;legalEntityId:string;roleId:string;actorId:string;projectId:string|null;siteId:string|null;status:OrganizationStatus;createdAt:string;}
-export interface CreateRoleAssignmentInput{id?:string;legalEntityId:string;roleId:string;actorId:string;projectId?:string|null;siteId?:string|null;}
+export interface RoleAssignment{id:string;legalEntityId:string;roleId:string;actorId:string;branchId:string|null;departmentId:string|null;projectId:string|null;siteId:string|null;status:OrganizationStatus;createdAt:string;}
+export interface CreateRoleAssignmentInput{id?:string;legalEntityId:string;roleId:string;actorId:string;branchId?:string|null;departmentId?:string|null;projectId?:string|null;siteId?:string|null;}
 export interface PermissionCheck{allowed:boolean;actorId:string;permission:PermissionKey;}
 
 export interface UserProfile{id:string;legalEntityId:string;actorId:string;employeeId:string|null;displayNameAr:string;displayNameEn:string;email:string|null;status:OrganizationStatus;version:number;createdAt:string;updatedAt:string;}
@@ -121,3 +121,21 @@ export interface NumberingRule{id:string;legalEntityId:string;projectId:string|n
 export interface CreateNumberingRuleInput{id?:string;legalEntityId:string;projectId?:string|null;documentType:NumberingDocumentType;prefix:string;padding?:number;nextValue?:number;resetPeriod?:'never'|'yearly'|'monthly';status?:OrganizationStatus;}
 export interface UpdateNumberingRuleInput extends Partial<Omit<CreateNumberingRuleInput,'id'|'legalEntityId'|'nextValue'>>{legalEntityId:string;expectedVersion:number;}
 export interface GeneratedNumber{ruleId:string;value:number;formatted:string;}
+
+// P1-03.3 scopes + P1-03.4 financial limits, delegation, and approval separation.
+export type AuthorityOperation='document.approve'|'purchase.request'|'payment.release'|'contract.award'|'expense.approve';
+export type AuthorityPeriod='per_transaction'|'per_day'|'per_month';
+export type AuthorityLevel='level_1'|'level_2'|'level_3';
+export type AuthorityDelegationStatus='active'|'revoked'|'expired';
+export type AuthorityApprovalStatus='pending'|'approved'|'rejected'|'returned'|'escalated';
+export type AuthorityDecision='approve'|'reject'|'return';
+export interface AuthorityScopeRef{branchId?:string|null;departmentId?:string|null;projectId?:string|null;siteId?:string|null;}
+export interface AuthorityLimit{id:string;legalEntityId:string;roleId:string|null;actorId:string|null;operation:AuthorityOperation;currency:string;maxAmount:number;period:AuthorityPeriod;branchId:string|null;departmentId:string|null;projectId:string|null;siteId:string|null;status:OrganizationStatus;version:number;createdAt:string;updatedAt:string;}
+export interface CreateAuthorityLimitInput extends AuthorityScopeRef{id?:string;legalEntityId:string;roleId?:string|null;actorId?:string|null;operation:AuthorityOperation;currency:string;maxAmount:number;period?:AuthorityPeriod;}
+export interface UpdateAuthorityLimitInput extends AuthorityScopeRef{legalEntityId:string;expectedVersion:number;maxAmount?:number;period?:AuthorityPeriod;status?:OrganizationStatus;}
+export interface AuthorityDelegation{id:string;legalEntityId:string;delegatorActorId:string;delegateActorId:string;permissions:PermissionKey[];branchId:string|null;departmentId:string|null;projectId:string|null;siteId:string|null;reason:string;startsAt:string;endsAt:string;status:AuthorityDelegationStatus;revokedAt:string|null;revokedBy:string|null;createdAt:string;}
+export interface CreateAuthorityDelegationInput extends AuthorityScopeRef{id?:string;legalEntityId:string;delegatorActorId:string;delegateActorId:string;permissions:PermissionKey[];reason:string;startsAt?:string;endsAt:string;}
+export interface AuthorityEvaluation{allowed:boolean;level:AuthorityLevel;operation:AuthorityOperation;currency:string;amount:number;maxAmount:number|null;limitId:string|null;source:'actor_limit'|'role_limit'|'delegated_limit'|'none';usedAmount:number;period:AuthorityPeriod|null;requiresApproval:boolean;escalationTarget:'entity_owner'|null;highestEntityLimit:number|null;}
+export interface AuthorityApproval{id:string;legalEntityId:string;operation:AuthorityOperation;entityType:string;entityId:string;amount:number;currency:string;branchId:string|null;departmentId:string|null;projectId:string|null;siteId:string|null;requestedBy:string;requestedRole:string;requiredLevel:AuthorityLevel;status:AuthorityApprovalStatus;decidedBy:string|null;decidedAt:string|null;decisionReason:string|null;createdAt:string;}
+export interface RequestAuthorityApprovalInput extends AuthorityScopeRef{legalEntityId:string;operation:AuthorityOperation;entityType:string;entityId:string;amount:number;currency:string;}
+export interface AuthorityDecisionInput{legalEntityId:string;decision:AuthorityDecision;reason?:string|null;}

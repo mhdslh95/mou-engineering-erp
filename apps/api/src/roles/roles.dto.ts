@@ -3,7 +3,7 @@ import { Type } from 'class-transformer';
 import { ArrayUnique, IsArray, IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Min } from 'class-validator';
 import type { OrganizationStatus, PermissionKey } from '@mou/contracts';
 const statuses:OrganizationStatus[]=['active','archived'];
-const permissions:PermissionKey[]=['projects.read','projects.write','documents.read','documents.write','tasks.read','tasks.write','master_data.read','master_data.write','employees.read','employees.write','audit.read','roles.manage'];
+const permissions:PermissionKey[]=['projects.read','projects.write','documents.read','documents.write','tasks.read','tasks.write','master_data.read','master_data.write','employees.read','employees.write','audit.read','roles.manage','finance.request','finance.approve'];
 export class CreateRoleDto{
  @ApiPropertyOptional() @IsOptional() @IsUUID() id?:string;
  @ApiProperty() @IsUUID() legalEntityId!:string;
@@ -30,6 +30,8 @@ export class CreateRoleAssignmentDto{
  @ApiProperty() @IsUUID() legalEntityId!:string;
  @ApiProperty() @IsUUID() roleId!:string;
  @ApiProperty() @IsString() @Length(1,160) actorId!:string;
+ @ApiPropertyOptional() @IsOptional() @IsUUID() branchId?:string|null;
+ @ApiPropertyOptional() @IsOptional() @IsUUID() departmentId?:string|null;
  @ApiPropertyOptional() @IsOptional() @IsUUID() projectId?:string|null;
  @ApiPropertyOptional() @IsOptional() @IsUUID() siteId?:string|null;
 }
