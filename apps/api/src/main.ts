@@ -8,7 +8,7 @@ import { isProductionLike } from './common/actor';
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create(AppModule);
   app.setGlobalPrefix('api/v1');
-  app.enableCors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:5173' });
+  app.enableCors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost:5173', exposedHeaders: ['X-Total-Count', 'X-Truncated'] });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
   if (!isProductionLike()) {
     const config = new DocumentBuilder().setTitle('MOu Engineering ERP API').setVersion('0.1.0').build();
