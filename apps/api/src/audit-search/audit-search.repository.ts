@@ -1,5 +1,7 @@
+import { randomUUID as cryptoRandomUUID } from 'crypto';
 import { Injectable } from '@nestjs/common';
 import type { AuditEvent, SearchResult } from '@mou/contracts';
+import type { Actor } from '../common/actor';
 import { containsPattern } from '../common/search';
 import { DatabaseService } from '../database/database.service';
 type Row=Record<string,unknown>;const iso=(v:unknown)=>v instanceof Date?v.toISOString():String(v);
@@ -13,6 +15,8 @@ type Row=Record<string,unknown>;const iso=(v:unknown)=>v instanceof Date?v.toISO
   const{rows}=await this.db.query<Row>(`SELECT id,legal_entity_id,actor_id,actor_role,action,entity_type,entity_id,created_at FROM audit_events WHERE ${where} ORDER BY created_at DESC,id DESC LIMIT $7 OFFSET $8`,[...params,limit,offset]);
   return{items:rows.map((r):AuditEvent=>({id:String(r.id),legalEntityId:r.legal_entity_id?String(r.legal_entity_id):null,actorId:String(r.actor_id),actorRole:String(r.actor_role),action:String(r.action),entityType:String(r.entity_type),entityId:String(r.entity_id),createdAt:iso(r.created_at)})),total:count?Number(count.rows[0].total):null,limit,offset};
  }
+ async auditExport(entity:string,filters:{entityType?:string;action?:string;actorId?:string;from?:string;to?:string}={}){const page=await this.audit(entity,{...filters,limit:100,offset:0});const items=[...page.items];let offset=100;while(items.length<1000&&page.total!==null&&items.length<page.total){const next=await this.audit(entity,{...filters,limit:100,offset});if(!next.items.length)break;items.push(...next.items);offset+=100;}const total=page.total??items.length;return{items:items.slice(0,1000),total,truncated:total>1000};}
+ async recordExport(actor:Actor,entity:string,filters:unknown,rowCount:number,truncated:boolean){const role=actor.profileId?`profile:${actor.profileId}`:`permission:${actor.permissionUsed??'audit.read'}`;await this.db.query(`INSERT INTO audit_events(id,legal_entity_id,actor_id,actor_role,action,entity_type,entity_id,after_snapshot) VALUES($5::uuid,$1::uuid,$2::text,$3::text,'audit.exported','audit_export',$6::text,$4::jsonb)`,[entity,actor.id,role,JSON.stringify({filters,rowCount,truncated}),cryptoRandomUUID(),entity]);}
  async search(entity:string,q:string){const like=containsPattern(q);const{rows}=await this.db.query<Row>(`
   SELECT 'project' type,id,code,name_ar title_ar,name_en title_en,status FROM projects WHERE legal_entity_id=$1 AND (code ILIKE $2 ESCAPE '!' OR name_ar ILIKE $2 ESCAPE '!' OR name_en ILIKE $2 ESCAPE '!')
   UNION ALL SELECT 'site',s.id,s.code,s.name_ar,s.name_en,s.status FROM sites s JOIN projects p ON p.id=s.project_id WHERE p.legal_entity_id=$1 AND (s.code ILIKE $2 ESCAPE '!' OR s.name_ar ILIKE $2 ESCAPE '!' OR s.name_en ILIKE $2 ESCAPE '!')

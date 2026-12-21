@@ -450,7 +450,7 @@ describe('Projects & Sites vertical with Offline foundation', () => {
   });
 
   it('enforces one primary contact and reference-data vertical', async () => {
-    const { reference } = await setup();
+    const { reference, auditSearch, pool } = await setup();
     const m5 = readFileSync(join(__dirname, '../../../database/migrations/0005_reference_data.sql'), 'utf8');
     const m4 = readFileSync(join(__dirname, '../../../database/migrations/0004_parties_contacts.sql'), 'utf8');
     expect(m5).toContain("WHERE is_primary AND status='active'");
@@ -486,6 +486,31 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     await expect(reference.createExchangeRate({
       legalEntityId: entityId, fromCurrency: 'EGP', toCurrency: 'USD', rate: 0.02, effectiveDate: '2026-12-23',
     }, actor)).rejects.toMatchObject({ status: 409 });
+    // Backdating: outlier dated before all existing rates is checked against nearest after.
+    await expect(reference.createExchangeRate({
+      legalEntityId: entityId, fromCurrency: 'USD', toCurrency: 'EGP', rate: 5, effectiveDate: '2020-01-01',
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    // Update path: outlier update rejected, confirmed update audited distinctly.
+    await expect(reference.updateExchangeRate(rate.id, {
+      legalEntityId: entityId, expectedVersion: rate.version, rate: 5000,
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    const updated = await reference.updateExchangeRate(rate.id, {
+      legalEntityId: entityId, expectedVersion: rate.version, rate: 5000, confirmOutlier: true,
+    }, actor);
+    expect(updated.rate).toBe(5000);
+    const outlierAudits = await auditSearch.audit(entityId, { action: 'exchange_rate.updated_outlier' });
+    expect(outlierAudits.items).toHaveLength(1);
+    const createdAudits = await auditSearch.audit(entityId, { action: 'exchange_rate.created_outlier' });
+    expect(createdAudits.items).toHaveLength(1);
+    const exported = await auditSearch.auditCsv(entityId, { action: 'exchange_rate.created_outlier' }, actor);
+    expect(exported.csv.split('\r\n')[0]).toContain('actor_role');
+    expect(exported.csv).toContain('exchange_rate.created_outlier');
+    expect(exported.truncated).toBe(false);
+    await pool.query(`INSERT INTO audit_events(id,legal_entity_id,actor_id,actor_role,action,entity_type,entity_id) VALUES('00000000-0000-4000-8000-000000000099'::uuid,$1,'=2+2','permission:audit.read','test.formula','test','x')`, [entityId]);
+    const formula = await auditSearch.auditCsv(entityId, { action: 'test.formula' }, actor);
+    expect(formula.csv).toContain(`"'=2+2"`);
+    const exportAudits = await auditSearch.audit(entityId, { action: 'audit.exported' });
+    expect(exportAudits.items.length).toBeGreaterThanOrEqual(2);
   });
 
   it('updates/archives reference data with global audit and validates dates', async () => {

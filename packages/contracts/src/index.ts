@@ -71,7 +71,7 @@ export interface CreateExchangeRateInput { id?:string; legalEntityId:string; fro
 export interface UpdateCountryInput extends Partial<Omit<CreateCountryInput,'code'>> { expectedVersion:number; }
 export interface UpdateCurrencyInput extends Partial<Omit<CreateCurrencyInput,'code'>> { expectedVersion:number; }
 export interface UpdateUnitInput extends Partial<Omit<CreateUnitInput,'id'|'code'>> { expectedVersion:number; }
-export interface UpdateExchangeRateInput extends Partial<Omit<CreateExchangeRateInput,'id'|'legalEntityId'|'fromCurrency'|'toCurrency'|'effectiveDate'>> { legalEntityId:string; expectedVersion:number; }
+export interface UpdateExchangeRateInput extends Partial<Omit<CreateExchangeRateInput,'id'|'legalEntityId'|'fromCurrency'|'toCurrency'|'effectiveDate'|'confirmOutlier'>> { legalEntityId:string; expectedVersion:number; confirmOutlier?:boolean; }
 
 export type CatalogItemType = 'material'|'equipment_type'|'trade';
 export interface CatalogItem { id:string; legalEntityId:string; itemType:CatalogItemType; code:string; nameAr:string; nameEn:string; category:string; unitId:string|null; specification:string|null; status:OrganizationStatus; version:number; createdAt:string; updatedAt:string; }
