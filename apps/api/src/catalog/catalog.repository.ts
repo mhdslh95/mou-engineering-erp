@@ -12,7 +12,7 @@ type Row=Record<string,unknown>;const iso=(v:unknown)=>v instanceof Date?v.toISO
  async get(id:string,entity:string,c?:Queryable){const{rows}=await this.q(c).query<Row>('SELECT * FROM catalog_items WHERE id=$1 AND legal_entity_id=$2',[id,entity]);return rows[0]?this.map(rows[0]):null;}
  async create(input:CreateCatalogItemInput,actor:Actor,c?:Queryable){
   const checks=await this.q(c).query<Row>(`SELECT EXISTS(SELECT 1 FROM legal_entities WHERE id=$1) AS entity_ok,
-   ($2::uuid IS NULL OR EXISTS(SELECT 1 FROM units_of_measure WHERE id=$2)) AS unit_ok`,[input.legalEntityId,input.unitId??null]);
+   ($2::uuid IS NULL OR EXISTS(SELECT 1 FROM units_of_measure WHERE id=$2 AND status='active')) AS unit_ok`,[input.legalEntityId,input.unitId??null]);
   if(!checks.rows[0].entity_ok||!checks.rows[0].unit_ok)return null;
   const{rows}=await this.q(c).query<Row>(`INSERT INTO catalog_items(id,legal_entity_id,item_type,code,name_ar,name_en,category,unit_id,specification,status,created_by,updated_by)
    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11) RETURNING *`,[input.id??randomUUID(),input.legalEntityId,input.itemType,input.code,input.nameAr,input.nameEn,input.category,input.unitId??null,input.specification??null,input.status??'active',actor.id]);

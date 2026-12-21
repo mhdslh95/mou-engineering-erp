@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Building2, CloudOff, FolderKanban, MapPin, Moon, Plus, RefreshCw, Search, Sun, Wifi, type LucideIcon } from 'lucide-react';
-import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
+import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
 import { api, isHttpError } from './lib/api';
 import { enqueue, loadQueue, removeOperations } from './lib/offline-queue';
 import { Button } from './components/ui/button';
@@ -26,6 +26,9 @@ export default function App() {
   const [units, setUnits] = useState<UnitOfMeasure[]>([]);
   const [exchangeRates, setExchangeRates] = useState<ExchangeRate[]>([]);
   const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([]);
+  const [documents, setDocuments] = useState<DocumentRecord[]>([]);
+  const [selectedDocument, setSelectedDocument] = useState<DocumentRecord | null>(null);
+  const [documentVersions, setDocumentVersions] = useState<DocumentVersion[]>([]);
   const [selected, setSelected] = useState<Project | null>(null);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
@@ -37,6 +40,8 @@ export default function App() {
   const [selectedEntityId, setSelectedEntityId] = useState('');
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const [projectForm, setProjectForm] = useState<{ code: string; nameAr: string; nameEn: string; currency: string; managerName: string; status: ProjectStatus }>({ code: '', nameAr: '', nameEn: '', currency: 'EGP', managerName: '', status: 'planned' });
+  const [documentForm, setDocumentForm] = useState({ documentType: 'contract', titleAr: '', titleEn: '', referenceCode: '' });
+  const [versionForm, setVersionForm] = useState({ fileName: '', mimeType: 'application/pdf', sizeBytes: '', sha256: '' });
   const [catalogForm, setCatalogForm] = useState({ itemType: 'material', code: '', nameAr: '', nameEn: '', category: '', unitId: '' });
   const [referenceForm, setReferenceForm] = useState({ countryCode: '', countryAr: '', countryEn: '', currencyCode: '', currencyAr: '', currencyEn: '', unitCode: '', unitAr: '', unitEn: '', unitSymbol: '', unitCategory: 'quantity', fromCurrency: 'USD', toCurrency: 'EGP', rate: '', effectiveDate: '' });
   const [partyForm, setPartyForm] = useState({ code: '', nameAr: '', nameEn: '', partyType: 'company', role: 'client' });
@@ -54,10 +59,10 @@ export default function App() {
       const entityId = entityRows.some(e => e.id === selectedEntityId) ? selectedEntityId : entityRows[0]?.id ?? '';
       if (entityId !== selectedEntityId) setSelectedEntityId(entityId);
       if (!entityId) { setProjects([]); setBranches([]); setDepartments([]); setParties([]); setSelectedParty(null); setPartyContacts([]); setConflicts([]); setSelected(null); setSites([]); return; }
-      const [projectRows, branchRows, departmentRows, partyRows, conflictRows, countryRows, currencyRows, unitRows, rateRows, catalogRows] = await Promise.all([
-        api.projects(entityId, search), api.branches(entityId), api.departments(entityId), api.parties(entityId), api.conflicts(entityId), api.countries(), api.currencies(), api.units(), api.exchangeRates(entityId), api.catalogItems(entityId),
+      const [projectRows, branchRows, departmentRows, partyRows, conflictRows, countryRows, currencyRows, unitRows, rateRows, catalogRows, documentRows] = await Promise.all([
+        api.projects(entityId, search), api.branches(entityId), api.departments(entityId), api.parties(entityId), api.conflicts(entityId), api.countries(), api.currencies(), api.units(), api.exchangeRates(entityId), api.catalogItems(entityId), api.documents(entityId),
       ]);
-      setProjects(projectRows); setBranches(branchRows); setDepartments(departmentRows); setParties(partyRows); setConflicts(conflictRows); setCountries(countryRows); setCurrencies(currencyRows); setUnits(unitRows); setExchangeRates(rateRows); setCatalogItems(catalogRows);
+      setProjects(projectRows); setBranches(branchRows); setDepartments(departmentRows); setParties(partyRows); setConflicts(conflictRows); setCountries(countryRows); setCurrencies(currencyRows); setUnits(unitRows); setExchangeRates(rateRows); setCatalogItems(catalogRows); setDocuments(documentRows);
       if (!branchRows.some(b => b.id === selectedBranchId)) setSelectedBranchId(branchRows[0]?.id ?? '');
       const current = selected ? projectRows.find(p => p.id === selected.id) ?? null : projectRows[0] ?? null;
       setSelected(current);
@@ -215,6 +220,28 @@ export default function App() {
       setCatalogForm({ itemType: 'material', code: '', nameAr: '', nameEn: '', category: '', unitId: '' });
       setNotice('تم إنشاء بند الكتالوج.'); await refresh();
     } catch (err) { setError(isHttpError(err) ? `رفض الخادم بند الكتالوج (${err.status}): ${err.message}` : 'تعذر إنشاء بند الكتالوج لانقطاع الاتصال.'); }
+  }
+
+  async function submitDocument(event: FormEvent) {
+    event.preventDefault(); if (!selectedEntityId) return;
+    try {
+      const doc = await api.createDocument({ legalEntityId: selectedEntityId, projectId: selected?.id ?? null, ...documentForm, referenceCode: documentForm.referenceCode || null });
+      setSelectedDocument(doc); setDocumentVersions([]); setDocumentForm({ documentType: 'contract', titleAr: '', titleEn: '', referenceCode: '' });
+      setNotice('تم إنشاء المستند.'); await refresh();
+    } catch (err) { setError(isHttpError(err) ? `رفض الخادم المستند (${err.status}): ${err.message}` : 'تعذر إنشاء المستند لانقطاع الاتصال.'); }
+  }
+  async function chooseDocument(doc: DocumentRecord) {
+    setSelectedDocument(doc);
+    try { setDocumentVersions(await api.documentVersions(doc.id, doc.legalEntityId)); }
+    catch (err) { setError(isHttpError(err) ? `تعذر تحميل إصدارات المستند (${err.status}): ${err.message}` : 'تعذر تحميل إصدارات المستند.'); }
+  }
+  async function submitDocumentVersion(event: FormEvent) {
+    event.preventDefault(); if (!selectedDocument) return;
+    try {
+      await api.createDocumentVersion(selectedDocument.id, { legalEntityId: selectedDocument.legalEntityId, fileName: versionForm.fileName, mimeType: versionForm.mimeType, sizeBytes: Number(versionForm.sizeBytes), sha256: versionForm.sha256 });
+      setVersionForm({ fileName: '', mimeType: 'application/pdf', sizeBytes: '', sha256: '' }); setNotice('تمت إضافة إصدار المستند.');
+      setDocumentVersions(await api.documentVersions(selectedDocument.id, selectedDocument.legalEntityId));
+    } catch (err) { setError(isHttpError(err) ? `رفض الخادم إصدار المستند (${err.status}): ${err.message}` : 'تعذر إضافة إصدار المستند لانقطاع الاتصال.'); }
   }
 
   return (
@@ -463,6 +490,30 @@ export default function App() {
           <Card><CardHeader><CardTitle>بنود الكتالوج</CardTitle></CardHeader><CardContent>
             <div className="grid gap-2">{catalogItems.map(item=><div key={item.id} className="flex items-center justify-between rounded-lg border p-3 text-sm">
               <span>{item.nameAr} · {item.code} · {item.category}</span><Badge>{item.itemType}</Badge></div>)}</div>
+          </CardContent></Card>
+        </section>
+        <section className="grid gap-5 lg:grid-cols-2">
+          <Card><CardHeader><CardTitle>المستندات</CardTitle></CardHeader><CardContent>
+            <form className="grid gap-3" onSubmit={submitDocument}>
+              <Input required placeholder="نوع المستند" value={documentForm.documentType} onChange={e=>setDocumentForm({...documentForm,documentType:e.target.value})} />
+              <Input required placeholder="العنوان بالعربية" value={documentForm.titleAr} onChange={e=>setDocumentForm({...documentForm,titleAr:e.target.value})} />
+              <Input required placeholder="Title in English" value={documentForm.titleEn} onChange={e=>setDocumentForm({...documentForm,titleEn:e.target.value})} />
+              <Input placeholder="كود مرجعي" value={documentForm.referenceCode} onChange={e=>setDocumentForm({...documentForm,referenceCode:e.target.value})} />
+              <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء مستند</Button>
+            </form>
+            <div className="mt-4 grid gap-2">{documents.map(doc=><button key={doc.id} type="button" onClick={()=>void chooseDocument(doc)} className="rounded-lg border p-3 text-right text-sm hover:bg-accent">
+              {doc.titleAr} · {doc.documentType} {doc.referenceCode && <Badge>{doc.referenceCode}</Badge>}</button>)}</div>
+          </CardContent></Card>
+          <Card><CardHeader><CardTitle>إصدارات {selectedDocument ? selectedDocument.titleAr : 'المستند'}</CardTitle></CardHeader><CardContent>
+            <form className="grid gap-3" onSubmit={submitDocumentVersion}>
+              <Input required placeholder="اسم الملف" value={versionForm.fileName} onChange={e=>setVersionForm({...versionForm,fileName:e.target.value})} />
+              <Input required placeholder="MIME type" value={versionForm.mimeType} onChange={e=>setVersionForm({...versionForm,mimeType:e.target.value})} />
+              <Input required type="number" min="0" placeholder="الحجم بالبايت" value={versionForm.sizeBytes} onChange={e=>setVersionForm({...versionForm,sizeBytes:e.target.value})} />
+              <Input required placeholder="SHA-256" value={versionForm.sha256} onChange={e=>setVersionForm({...versionForm,sha256:e.target.value})} />
+              <Button type="submit" disabled={!selectedDocument}><Plus />إضافة إصدار</Button>
+            </form>
+            <div className="mt-4 grid gap-2">{documentVersions.map(version=><div key={version.id} className="rounded-lg border p-3 text-sm">
+              v{version.versionNumber} · {version.fileName} · {version.sizeBytes} bytes</div>)}</div>
           </CardContent></Card>
         </section>
       </main>

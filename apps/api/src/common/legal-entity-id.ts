@@ -5,3 +5,9 @@ export function legalEntityId(value?: string): string {
   if (!UUID.test(value)) throw new BadRequestException('legalEntityId must be a UUID');
   return value;
 }
+
+export function optionalUuid(value: string | undefined, label: string): string | undefined {
+  if (!value) return undefined;
+  if (!UUID.test(value)) throw new BadRequestException(`${label} must be a UUID`);
+  return value;
+}

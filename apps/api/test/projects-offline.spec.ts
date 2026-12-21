@@ -17,6 +17,9 @@ import { ReferenceService } from '../src/reference/reference.service';
 import { CreateExchangeRateDto } from '../src/reference/reference.dto';
 import { CatalogRepository } from '../src/catalog/catalog.repository';
 import { CatalogService } from '../src/catalog/catalog.service';
+import { DocumentsRepository } from '../src/documents/documents.repository';
+import { DocumentsService } from '../src/documents/documents.service';
+import { seedDemo } from '../src/database/seed-demo';
 import { ActorHeadersGuard, WriteAccessGuard } from '../src/common/actor';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -40,18 +43,18 @@ async function setup() {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await admin.end();
     pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
     }
   } else {
     const mem = newDb();
     const { Pool } = mem.adapters.createPg();
     pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql']) {
       const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
       // pg-mem cannot parse PL/pgSQL triggers and mishandles the partial primary-contact index; real PostgreSQL runs
       // the complete migration. Trigger definitions are asserted separately.
-      await pool.query(sql.split('CREATE OR REPLACE FUNCTION set_updated_at')[0].replace(/DO \$\$[\s\S]*?END \$\$;/g, '').replace(/DROP TRIGGER[\s\S]*?;/g, '').replace(/CREATE TRIGGER[\s\S]*?;/g, '').replace(/CREATE UNIQUE INDEX IF NOT EXISTS party_contacts_one_primary_idx[\s\S]*?;/g, '').replace(/ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text USING entity_id::text;/g, 'ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text;'));
+      await pool.query(sql.split('CREATE OR REPLACE FUNCTION set_updated_at')[0].replace(/DO \$\$[\s\S]*?END \$\$;/g, '').replace(/DROP TRIGGER[\s\S]*?;/g, '').replace(/CREATE TRIGGER[\s\S]*?;/g, '').replace(/CREATE UNIQUE INDEX IF NOT EXISTS party_contacts_one_primary_idx[\s\S]*?;/g, '').replace(/ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text USING entity_id::text;/g, 'ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text;').replace(/ CHECK \(sha256 ~ '\^\[0-9a-f\]\{64\}\$'\)/g, ''));
     }
   }
   await pool.query(`INSERT INTO legal_entities(id,code,name_ar,name_en,country_code,base_currency)
@@ -90,7 +93,8 @@ async function setup() {
   const parties = new PartiesService(new PartiesRepository(db), db);
   const reference = new ReferenceService(new ReferenceRepository(db), db);
   const catalog = new CatalogService(new CatalogRepository(db), db);
-  return { db, pool, projects, offline, organization, parties, reference, catalog };
+  const documents = new DocumentsService(new DocumentsRepository(db), db);
+  return { db, pool, projects, offline, organization, parties, reference, catalog, documents };
 }
 
 describe('Projects & Sites vertical with Offline foundation', () => {
@@ -465,5 +469,50 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     await expect(catalog.create({ legalEntityId: entityId, itemType: 'material', code: 'CONC-C30', nameAr: 'خرسانة', nameEn: 'Concrete', category: 'concrete' }, actor))
       .rejects.toMatchObject({ status: 409 });
     expect((await catalog.archive(material.id, entityId, 1, actor)).status).toBe('archived');
+  });
+
+  it('separates demo seed and validates catalog unit/type', async () => {
+    const { catalog, reference, pool } = await setup();
+    delete process.env.ALLOW_DEMO_SEED;
+    await expect(seedDemo(pool as never)).rejects.toThrow('Demo seed is disabled');
+    expect(() => catalog.list(entityId, 'wrong')).toThrow('itemType must be');
+    const unit = await reference.createUnit({ code: 'OLD', nameAr: 'قديمة', nameEn: 'Old', symbol: 'old', category: 'quantity' }, actor);
+    await reference.archiveUnit(unit.id, 1, actor);
+    await expect(catalog.create({ legalEntityId: entityId, itemType: 'material', code: 'OLD-U', nameAr: 'مادة', nameEn: 'Material', category: 'test', unitId: unit.id }, actor))
+      .rejects.toMatchObject({ status: 400, message: expect.stringContaining('archived') });
+  });
+
+  it('runs documents metadata and versions vertically', async () => {
+    const { documents, projects } = await setup();
+    const project = await projects.createProject({ code: 'DOC-P', nameAr: 'مشروع', nameEn: 'Project', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const doc = await documents.create({
+      legalEntityId: entityId, projectId: project.id, documentType: 'contract',
+      titleAr: 'عقد', titleEn: 'Contract', referenceCode: 'DOC-001',
+    }, actor);
+    expect(await documents.list(otherEntityId)).toHaveLength(0);
+    const sha = 'a'.repeat(64);
+    const v1 = await documents.createVersion(doc.id, {
+      legalEntityId: entityId, fileName: 'contract.pdf', mimeType: 'application/pdf', sizeBytes: 1234, sha256: sha,
+    }, actor);
+    expect(v1.versionNumber).toBe(1);
+    await expect(documents.createVersion(doc.id, {
+      legalEntityId: entityId, fileName: 'contract-copy.pdf', mimeType: 'application/pdf', sizeBytes: 1234, sha256: sha,
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    expect((await documents.archive(doc.id, entityId, 1, actor)).status).toBe('archived');
+  });
+
+  it('validates document update scope, archived versions, and filters', async () => {
+    const { documents, projects } = await setup();
+    const project = await projects.createProject({ code: 'DOC-F', nameAr: 'مشروع', nameEn: 'Project', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const otherProject = await projects.createProject({ code: 'DOC-O', nameAr: 'آخر', nameEn: 'Other', legalEntityId: otherEntityId, currency: 'EGP' }, actor);
+    const doc = await documents.create({ legalEntityId: entityId, projectId: project.id, documentType: 'drawing', titleAr: 'رسم', titleEn: 'Drawing' }, actor);
+    await expect(documents.update(doc.id, { legalEntityId: entityId, expectedVersion: 1, projectId: otherProject.id }, actor))
+      .rejects.toMatchObject({ status: 400, message: expect.stringContaining('scope does not belong') });
+    expect(await documents.list(entityId, '', { projectId: project.id })).toHaveLength(1);
+    expect(await documents.list(entityId, '', { projectId: otherProject.id })).toHaveLength(0);
+    await documents.archive(doc.id, entityId, 1, actor);
+    await expect(documents.createVersion(doc.id, {
+      legalEntityId: entityId, fileName: 'drawing.pdf', mimeType: 'application/pdf', sizeBytes: 10, sha256: 'b'.repeat(64),
+    }, actor)).rejects.toMatchObject({ status: 409, message: expect.stringContaining('archived document') });
   });
 });
