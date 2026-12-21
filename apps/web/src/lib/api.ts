@@ -1,4 +1,4 @@
-import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, OfflineOperationInput, OfflineOperationResult, Project, Site, SyncConflict } from '@mou/contracts';
+import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditEvent, SearchResult, OfflineOperationInput, OfflineOperationResult, Project, Site, SyncConflict } from '@mou/contracts';
 
 const baseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3000/api/v1';
 
@@ -49,7 +49,9 @@ export const api = {
   tasks: (legalEntityId: string) => request<WorkflowTask[]>(`/tasks?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createTask: (body: unknown) => request<WorkflowTask>('/tasks', { method: 'POST', body: JSON.stringify(body) }),
   updateTask: (id: string, body: unknown) => request<WorkflowTask>(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
-  notifications: (legalEntityId: string, recipientId: string) => request<AppNotification[]>(`/notifications?legalEntityId=${encodeURIComponent(legalEntityId)}&recipientId=${encodeURIComponent(recipientId)}&unreadOnly=true`),
+  notifications: (legalEntityId: string) => request<AppNotification[]>(`/notifications?legalEntityId=${encodeURIComponent(legalEntityId)}&unreadOnly=true`),
+  auditEvents: (legalEntityId: string) => request<AuditEvent[]>(`/audit-events?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  search: (legalEntityId: string, q: string) => request<SearchResult[]>(`/search?legalEntityId=${encodeURIComponent(legalEntityId)}&q=${encodeURIComponent(q)}`),
   documents: (legalEntityId: string) => request<DocumentRecord[]>(`/documents?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createDocument: (body: unknown) => request<DocumentRecord>('/documents', { method: 'POST', body: JSON.stringify(body) }),
   documentVersions: (id: string, legalEntityId: string) => request<DocumentVersion[]>(`/documents/${id}/versions?legalEntityId=${encodeURIComponent(legalEntityId)}`),

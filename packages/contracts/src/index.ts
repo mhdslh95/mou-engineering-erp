@@ -91,3 +91,6 @@ export interface CreateWorkflowTaskInput{id?:string;legalEntityId:string;project
 export interface UpdateWorkflowTaskInput extends Partial<Omit<CreateWorkflowTaskInput,'id'|'legalEntityId'>>{legalEntityId:string;expectedVersion:number;}
 export interface TaskComment{id:string;legalEntityId:string;taskId:string;body:string;createdBy:string;createdAt:string;}
 export interface AppNotification{id:string;legalEntityId:string;recipientId:string;taskId:string|null;type:string;title:string;body:string;readAt:string|null;createdAt:string;}
+
+export interface AuditEvent{id:string;legalEntityId:string|null;actorId:string;actorRole:string;action:string;entityType:string;entityId:string;createdAt:string;}
+export interface SearchResult{type:string;id:string;code:string|null;titleAr:string;titleEn:string;status:string|null;}

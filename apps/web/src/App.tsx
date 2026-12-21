@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Building2, CloudOff, FolderKanban, MapPin, Moon, Plus, RefreshCw, Search, Sun, Wifi, type LucideIcon } from 'lucide-react';
-import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
+import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditEvent, SearchResult, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
 import { api, isHttpError } from './lib/api';
 import { enqueue, loadQueue, removeOperations } from './lib/offline-queue';
 import { Button } from './components/ui/button';
@@ -27,6 +27,9 @@ export default function App() {
   const [exchangeRates, setExchangeRates] = useState<ExchangeRate[]>([]);
   const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([]);
   const [tasks, setTasks] = useState<WorkflowTask[]>([]);
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [selectedDocument, setSelectedDocument] = useState<DocumentRecord | null>(null);
@@ -62,10 +65,10 @@ export default function App() {
       const entityId = entityRows.some(e => e.id === selectedEntityId) ? selectedEntityId : entityRows[0]?.id ?? '';
       if (entityId !== selectedEntityId) setSelectedEntityId(entityId);
       if (!entityId) { setProjects([]); setBranches([]); setDepartments([]); setParties([]); setSelectedParty(null); setPartyContacts([]); setConflicts([]); setSelected(null); setSites([]); return; }
-      const [projectRows, branchRows, departmentRows, partyRows, conflictRows, countryRows, currencyRows, unitRows, rateRows, catalogRows, documentRows, taskRows, notificationRows] = await Promise.all([
-        api.projects(entityId, search), api.branches(entityId), api.departments(entityId), api.parties(entityId), api.conflicts(entityId), api.countries(), api.currencies(), api.units(), api.exchangeRates(entityId), api.catalogItems(entityId), api.documents(entityId), api.tasks(entityId), api.notifications(entityId, "local-admin"),
+      const [projectRows, branchRows, departmentRows, partyRows, conflictRows, countryRows, currencyRows, unitRows, rateRows, catalogRows, documentRows, taskRows, notificationRows, auditRows] = await Promise.all([
+        api.projects(entityId, search), api.branches(entityId), api.departments(entityId), api.parties(entityId), api.conflicts(entityId), api.countries(), api.currencies(), api.units(), api.exchangeRates(entityId), api.catalogItems(entityId), api.documents(entityId), api.tasks(entityId), api.notifications(entityId), api.auditEvents(entityId),
       ]);
-      setProjects(projectRows); setBranches(branchRows); setDepartments(departmentRows); setParties(partyRows); setConflicts(conflictRows); setCountries(countryRows); setCurrencies(currencyRows); setUnits(unitRows); setExchangeRates(rateRows); setCatalogItems(catalogRows); setDocuments(documentRows); setTasks(taskRows); setNotifications(notificationRows);
+      setProjects(projectRows); setBranches(branchRows); setDepartments(departmentRows); setParties(partyRows); setConflicts(conflictRows); setCountries(countryRows); setCurrencies(currencyRows); setUnits(unitRows); setExchangeRates(rateRows); setCatalogItems(catalogRows); setDocuments(documentRows); setTasks(taskRows); setNotifications(notificationRows); setAuditEvents(auditRows);
       if (!branchRows.some(b => b.id === selectedBranchId)) setSelectedBranchId(branchRows[0]?.id ?? '');
       const current = selected ? projectRows.find(p => p.id === selected.id) ?? null : projectRows[0] ?? null;
       setSelected(current);
@@ -225,6 +228,11 @@ export default function App() {
     } catch (err) { setError(isHttpError(err) ? `رفض الخادم بند الكتالوج (${err.status}): ${err.message}` : 'تعذر إنشاء بند الكتالوج لانقطاع الاتصال.'); }
   }
 
+  async function submitSearch(event: FormEvent) {
+    event.preventDefault(); if (!selectedEntityId) return;
+    try { setSearchResults(await api.search(selectedEntityId, searchQuery)); }
+    catch (err) { setError(isHttpError(err) ? `تعذر البحث (${err.status}): ${err.message}` : 'تعذر البحث.'); }
+  }
   async function submitTask(event: FormEvent) {
     event.preventDefault(); if (!selectedEntityId) return;
     try {
@@ -550,6 +558,20 @@ export default function App() {
           </CardContent></Card>
           <Card><CardHeader><CardTitle>الإشعارات غير المقروءة</CardTitle></CardHeader><CardContent>
             <div className="grid gap-2">{notifications.map(note=><div key={note.id} className="rounded-lg border p-3 text-sm"><strong>{note.title}</strong><div>{note.body}</div></div>)}</div>
+          </CardContent></Card>
+        </section>
+        <section className="grid gap-5 lg:grid-cols-2">
+          <Card><CardHeader><CardTitle>البحث الشامل</CardTitle></CardHeader><CardContent>
+            <form className="flex gap-2" onSubmit={submitSearch}>
+              <Input required minLength={2} placeholder="ابحث بالكود أو الاسم" value={searchQuery} onChange={e=>setSearchQuery(e.target.value)} />
+              <Button type="submit" disabled={!selectedEntityId}>بحث</Button>
+            </form>
+            <div className="mt-4 grid gap-2">{searchResults.map(result=><div key={`${result.type}-${result.id}`} className="rounded-lg border p-3 text-sm">
+              <Badge>{result.type}</Badge> {result.code ?? ''} {result.titleAr}</div>)}</div>
+          </CardContent></Card>
+          <Card><CardHeader><CardTitle>سجل التدقيق</CardTitle></CardHeader><CardContent>
+            <div className="grid max-h-80 gap-2 overflow-auto">{auditEvents.slice(0,30).map(event=><div key={event.id} className="rounded-lg border p-3 text-sm">
+              {event.action} · {event.entityType} · {event.actorId}</div>)}</div>
           </CardContent></Card>
         </section>
       </main>

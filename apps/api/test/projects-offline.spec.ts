@@ -20,6 +20,8 @@ import { CatalogService } from '../src/catalog/catalog.service';
 import { DocumentsRepository } from '../src/documents/documents.repository';
 import { DocumentsService } from '../src/documents/documents.service';
 import { WorkflowRepository } from '../src/workflow/workflow.repository';
+import { AuditSearchRepository } from '../src/audit-search/audit-search.repository';
+import { AuditSearchService } from '../src/audit-search/audit-search.service';
 import { WorkflowService } from '../src/workflow/workflow.service';
 import { seedDemo } from '../src/database/seed-demo';
 import { ActorHeadersGuard, WriteAccessGuard } from '../src/common/actor';
@@ -45,14 +47,14 @@ async function setup() {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await admin.end();
     pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
     }
   } else {
     const mem = newDb();
     const { Pool } = mem.adapters.createPg();
     pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql']) {
       const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
       // pg-mem cannot parse PL/pgSQL triggers and mishandles the partial primary-contact index; real PostgreSQL runs
       // the complete migration. Trigger definitions are asserted separately.
@@ -97,7 +99,8 @@ async function setup() {
   const catalog = new CatalogService(new CatalogRepository(db), db);
   const documents = new DocumentsService(new DocumentsRepository(db), db);
   const workflow = new WorkflowService(new WorkflowRepository(db), db);
-  return { db, pool, projects, offline, organization, parties, reference, catalog, documents, workflow };
+  const auditSearch = new AuditSearchService(new AuditSearchRepository(db));
+  return { db, pool, projects, offline, organization, parties, reference, catalog, documents, workflow, auditSearch };
 }
 
 describe('Projects & Sites vertical with Offline foundation', () => {
@@ -525,16 +528,36 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     const task = await workflow.create({
       legalEntityId: entityId, projectId: project.id, titleAr: 'مراجعة', titleEn: 'Review', assigneeId: 'user-1', priority: 'high',
     }, actor);
-    expect(await workflow.notifications(entityId, 'user-1', true)).toHaveLength(1);
+    expect(await workflow.notifications(entityId, { id: 'user-1', role: 'admin' }, true)).toHaveLength(1);
     await expect(workflow.update(task.id, { legalEntityId: entityId, expectedVersion: 1, status: 'done' }, actor))
       .rejects.toMatchObject({ status: 409 });
     const started = await workflow.update(task.id, { legalEntityId: entityId, expectedVersion: 1, status: 'in_progress' }, actor);
     expect(started.status).toBe('in_progress');
     await workflow.createComment(task.id, entityId, 'بدأت المراجعة', actor);
     expect(await workflow.listComments(task.id, entityId)).toHaveLength(1);
-    const notes = await workflow.notifications(entityId, 'user-1', true);
+    const notes = await workflow.notifications(entityId, { id: 'user-1', role: 'admin' }, true);
     expect(notes.length).toBeGreaterThanOrEqual(3);
-    expect((await workflow.markNotificationRead(notes[0].id, entityId, 'user-1')).readAt).toBeTruthy();
+    expect((await workflow.markNotificationRead(notes[0].id, entityId, { id: 'user-1', role: 'admin' })).readAt).toBeTruthy();
     expect(await workflow.list(otherEntityId)).toHaveLength(0);
+  });
+
+  it('scopes notifications to actor, merges updates, audits comments, and searches', async () => {
+    const { workflow, auditSearch, projects } = await setup();
+    const project = await projects.createProject({ code: 'SRCH-1', nameAr: 'مشروع بحث', nameEn: 'Search Project', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const selfTask = await workflow.create({ legalEntityId: entityId, projectId: project.id, titleAr: 'مهمتي', titleEn: 'Mine', assigneeId: actor.id }, actor);
+    expect(await workflow.notifications(entityId, actor, true)).toHaveLength(0);
+    const reassigned = await workflow.update(selfTask.id, {
+      legalEntityId: entityId, expectedVersion: 1, assigneeId: 'user-2', status: 'in_progress',
+    }, actor);
+    const user2 = { id: 'user-2', role: 'admin' as const };
+    const notes = await workflow.notifications(entityId, user2, true);
+    expect(notes).toHaveLength(1);
+    expect(notes[0].type).toBe('task.updated');
+    await expect(workflow.markNotificationRead(notes[0].id, entityId, actor)).rejects.toMatchObject({ status: 404 });
+    await workflow.createComment(reassigned.id, entityId, 'تعليق موثق', actor);
+    const audit = await auditSearch.audit(entityId, { entityType: 'task_comment' });
+    expect(audit.some((event) => event.action === 'task_comment.created')).toBe(true);
+    expect((await auditSearch.search(entityId, 'SRCH')).some((result) => result.type === 'project')).toBe(true);
+    expect(await auditSearch.search(otherEntityId, 'SRCH')).toHaveLength(0);
   });
 });
