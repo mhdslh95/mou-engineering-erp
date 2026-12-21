@@ -85,3 +85,13 @@ GitHub Actions CI runs `npm ci`, shared-contract build, typecheck, tests, and bu
 - `legalEntityId` UUID validation is centralized in `apps/api/src/common/legal-entity-id.ts` and used by Projects, Organization, Offline, Parties, and Reference controllers.
 - **tax_id decision:** `parties.tax_id` is intentionally not unique. The same real-world party may appear under multiple legal entities/roles, identifiers differ by country, and imported/legacy values may repeat. It is indexed for lookup and duplicate review, but duplicate tax_id alone does not block creation.
 - Reference Data vertical: countries, currencies, units of measure, and legal-entity-scoped exchange rates with effective dates, duplicate 409 handling, audit for exchange rates, DTO validation, and Arabic RTL UI.
+
+
+## Catalog and reference-data completion
+
+- Exchange rates and global reference data (countries, currencies, units) support PATCH update and archive with optimistic versions.
+- Global reference changes are audited with `legal_entity_id = NULL`; migration 0006 changes `audit_events.entity_id` to text so code-identified records such as EG/EGP can be audited.
+- Exchange-rate effective dates use `@IsDateString`, so impossible dates such as 2026-13-45 return validation 400 instead of database 500.
+- Seed includes Egypt and regional countries, EGP plus nine major/regional currencies, and basic construction units so the UI has usable reference data after `npm run db:seed`.
+- Backlog P1-04.3a records logical exchange-rate validation before financial calculations: pair-specific reasonable bounds, deviation from latest/inverse rate, and human review for outliers.
+- Catalog vertical: entity-scoped materials, equipment types, and trades with category, optional unit, specification, duplicate-code 409, version/archive/audit, DTO validation, and Arabic RTL UI.

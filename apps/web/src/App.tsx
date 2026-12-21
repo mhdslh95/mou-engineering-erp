@@ -1,6 +1,6 @@
 import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Building2, CloudOff, FolderKanban, MapPin, Moon, Plus, RefreshCw, Search, Sun, Wifi, type LucideIcon } from 'lucide-react';
-import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
+import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
 import { api, isHttpError } from './lib/api';
 import { enqueue, loadQueue, removeOperations } from './lib/offline-queue';
 import { Button } from './components/ui/button';
@@ -25,6 +25,7 @@ export default function App() {
   const [currencies, setCurrencies] = useState<Currency[]>([]);
   const [units, setUnits] = useState<UnitOfMeasure[]>([]);
   const [exchangeRates, setExchangeRates] = useState<ExchangeRate[]>([]);
+  const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([]);
   const [selected, setSelected] = useState<Project | null>(null);
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
@@ -36,6 +37,7 @@ export default function App() {
   const [selectedEntityId, setSelectedEntityId] = useState('');
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const [projectForm, setProjectForm] = useState<{ code: string; nameAr: string; nameEn: string; currency: string; managerName: string; status: ProjectStatus }>({ code: '', nameAr: '', nameEn: '', currency: 'EGP', managerName: '', status: 'planned' });
+  const [catalogForm, setCatalogForm] = useState({ itemType: 'material', code: '', nameAr: '', nameEn: '', category: '', unitId: '' });
   const [referenceForm, setReferenceForm] = useState({ countryCode: '', countryAr: '', countryEn: '', currencyCode: '', currencyAr: '', currencyEn: '', unitCode: '', unitAr: '', unitEn: '', unitSymbol: '', unitCategory: 'quantity', fromCurrency: 'USD', toCurrency: 'EGP', rate: '', effectiveDate: '' });
   const [partyForm, setPartyForm] = useState({ code: '', nameAr: '', nameEn: '', partyType: 'company', role: 'client' });
   const [contactForm, setContactForm] = useState({ name: '', jobTitle: '', email: '', phone: '' });
@@ -52,10 +54,10 @@ export default function App() {
       const entityId = entityRows.some(e => e.id === selectedEntityId) ? selectedEntityId : entityRows[0]?.id ?? '';
       if (entityId !== selectedEntityId) setSelectedEntityId(entityId);
       if (!entityId) { setProjects([]); setBranches([]); setDepartments([]); setParties([]); setSelectedParty(null); setPartyContacts([]); setConflicts([]); setSelected(null); setSites([]); return; }
-      const [projectRows, branchRows, departmentRows, partyRows, conflictRows, countryRows, currencyRows, unitRows, rateRows] = await Promise.all([
-        api.projects(entityId, search), api.branches(entityId), api.departments(entityId), api.parties(entityId), api.conflicts(entityId), api.countries(), api.currencies(), api.units(), api.exchangeRates(entityId),
+      const [projectRows, branchRows, departmentRows, partyRows, conflictRows, countryRows, currencyRows, unitRows, rateRows, catalogRows] = await Promise.all([
+        api.projects(entityId, search), api.branches(entityId), api.departments(entityId), api.parties(entityId), api.conflicts(entityId), api.countries(), api.currencies(), api.units(), api.exchangeRates(entityId), api.catalogItems(entityId),
       ]);
-      setProjects(projectRows); setBranches(branchRows); setDepartments(departmentRows); setParties(partyRows); setConflicts(conflictRows); setCountries(countryRows); setCurrencies(currencyRows); setUnits(unitRows); setExchangeRates(rateRows);
+      setProjects(projectRows); setBranches(branchRows); setDepartments(departmentRows); setParties(partyRows); setConflicts(conflictRows); setCountries(countryRows); setCurrencies(currencyRows); setUnits(unitRows); setExchangeRates(rateRows); setCatalogItems(catalogRows);
       if (!branchRows.some(b => b.id === selectedBranchId)) setSelectedBranchId(branchRows[0]?.id ?? '');
       const current = selected ? projectRows.find(p => p.id === selected.id) ?? null : projectRows[0] ?? null;
       setSelected(current);
@@ -204,6 +206,15 @@ export default function App() {
       if (referenceForm.rate && selectedEntityId) await api.createExchangeRate({ legalEntityId: selectedEntityId, fromCurrency: referenceForm.fromCurrency, toCurrency: referenceForm.toCurrency, rate: Number(referenceForm.rate), effectiveDate: referenceForm.effectiveDate });
       setNotice('تم حفظ البيانات المرجعية.'); await refresh();
     } catch (err) { setError(isHttpError(err) ? `رفض الخادم البيانات المرجعية (${err.status}): ${err.message}` : 'تعذر حفظ البيانات المرجعية لانقطاع الاتصال.'); }
+  }
+
+  async function submitCatalog(event: FormEvent) {
+    event.preventDefault(); if (!selectedEntityId) return;
+    try {
+      await api.createCatalogItem({ legalEntityId: selectedEntityId, ...catalogForm, unitId: catalogForm.unitId || null });
+      setCatalogForm({ itemType: 'material', code: '', nameAr: '', nameEn: '', category: '', unitId: '' });
+      setNotice('تم إنشاء بند الكتالوج.'); await refresh();
+    } catch (err) { setError(isHttpError(err) ? `رفض الخادم بند الكتالوج (${err.status}): ${err.message}` : 'تعذر إنشاء بند الكتالوج لانقطاع الاتصال.'); }
   }
 
   return (
@@ -431,6 +442,27 @@ export default function App() {
               <div><strong>الوحدات:</strong> {units.map(u=>`${u.nameAr} (${u.symbol})`).join('، ') || 'لا يوجد'}</div>
               <div><strong>أسعار الصرف:</strong> {exchangeRates.map(r=>`${r.fromCurrency}/${r.toCurrency} ${r.rate} @ ${r.effectiveDate}`).join('، ') || 'لا يوجد'}</div>
             </div>
+          </CardContent></Card>
+        </section>
+        <section className="grid gap-5 lg:grid-cols-2">
+          <Card><CardHeader><CardTitle>كتالوج المواد والمعدات والمهن</CardTitle></CardHeader><CardContent>
+            <form className="grid gap-3" onSubmit={submitCatalog}>
+              <select className="h-10 rounded-md border bg-background px-3" value={catalogForm.itemType} onChange={e=>setCatalogForm({...catalogForm,itemType:e.target.value})}>
+                <option value="material">مادة</option><option value="equipment_type">نوع معدة</option><option value="trade">مهنة</option>
+              </select>
+              <Input required placeholder="الكود" value={catalogForm.code} onChange={e=>setCatalogForm({...catalogForm,code:e.target.value})} />
+              <Input required placeholder="الاسم بالعربية" value={catalogForm.nameAr} onChange={e=>setCatalogForm({...catalogForm,nameAr:e.target.value})} />
+              <Input required placeholder="Name in English" value={catalogForm.nameEn} onChange={e=>setCatalogForm({...catalogForm,nameEn:e.target.value})} />
+              <Input required placeholder="التصنيف" value={catalogForm.category} onChange={e=>setCatalogForm({...catalogForm,category:e.target.value})} />
+              <select className="h-10 rounded-md border bg-background px-3" value={catalogForm.unitId} onChange={e=>setCatalogForm({...catalogForm,unitId:e.target.value})}>
+                <option value="">بدون وحدة</option>{units.map(unit=><option key={unit.id} value={unit.id}>{unit.nameAr} ({unit.symbol})</option>)}
+              </select>
+              <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء بند</Button>
+            </form>
+          </CardContent></Card>
+          <Card><CardHeader><CardTitle>بنود الكتالوج</CardTitle></CardHeader><CardContent>
+            <div className="grid gap-2">{catalogItems.map(item=><div key={item.id} className="flex items-center justify-between rounded-lg border p-3 text-sm">
+              <span>{item.nameAr} · {item.code} · {item.category}</span><Badge>{item.itemType}</Badge></div>)}</div>
           </CardContent></Card>
         </section>
       </main>

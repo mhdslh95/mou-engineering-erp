@@ -1,4 +1,4 @@
-import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, OfflineOperationInput, OfflineOperationResult, Project, Site, SyncConflict } from '@mou/contracts';
+import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, OfflineOperationInput, OfflineOperationResult, Project, Site, SyncConflict } from '@mou/contracts';
 
 const baseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3000/api/v1';
 
@@ -46,6 +46,10 @@ export const api = {
   legalEntities: () => request<LegalEntity[]>('/legal-entities'),
   createLegalEntity: (body: unknown) => request<LegalEntity>('/legal-entities', { method: 'POST', body: JSON.stringify(body) }),
   createBranch: (body: unknown) => request<Branch>('/branches', { method: 'POST', body: JSON.stringify(body) }),
+  catalogItems: (legalEntityId: string) => request<CatalogItem[]>(`/catalog-items?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  createCatalogItem: (body: unknown) => request<CatalogItem>('/catalog-items', { method: 'POST', body: JSON.stringify(body) }),
+  archiveCatalogItem: (id: string, legalEntityId: string, expectedVersion: number) => request<CatalogItem>(`/catalog-items/${id}/archive`, { method: 'POST', body: JSON.stringify({ legalEntityId, expectedVersion }) }),
+  archiveExchangeRate: (id: string, legalEntityId: string, expectedVersion: number) => request<ExchangeRate>(`/reference/exchange-rates/${id}/archive`, { method: 'POST', body: JSON.stringify({ legalEntityId, expectedVersion }) }),
   countries: () => request<Country[]>('/reference/countries'),
   createCountry: (body: unknown) => request<Country>('/reference/countries', { method: 'POST', body: JSON.stringify(body) }),
   currencies: () => request<Currency[]>('/reference/currencies'),

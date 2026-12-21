@@ -14,6 +14,9 @@ import { PartiesService } from '../src/parties/parties.service';
 import { legalEntityId } from '../src/common/legal-entity-id';
 import { ReferenceRepository } from '../src/reference/reference.repository';
 import { ReferenceService } from '../src/reference/reference.service';
+import { CreateExchangeRateDto } from '../src/reference/reference.dto';
+import { CatalogRepository } from '../src/catalog/catalog.repository';
+import { CatalogService } from '../src/catalog/catalog.service';
 import { ActorHeadersGuard, WriteAccessGuard } from '../src/common/actor';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -37,18 +40,18 @@ async function setup() {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await admin.end();
     pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
     }
   } else {
     const mem = newDb();
     const { Pool } = mem.adapters.createPg();
     pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql']) {
       const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
       // pg-mem cannot parse PL/pgSQL triggers and mishandles the partial primary-contact index; real PostgreSQL runs
       // the complete migration. Trigger definitions are asserted separately.
-      await pool.query(sql.split('CREATE OR REPLACE FUNCTION set_updated_at')[0].replace(/DO \$\$[\s\S]*?END \$\$;/g, '').replace(/DROP TRIGGER[\s\S]*?;/g, '').replace(/CREATE TRIGGER[\s\S]*?;/g, '').replace(/CREATE UNIQUE INDEX IF NOT EXISTS party_contacts_one_primary_idx[\s\S]*?;/g, ''));
+      await pool.query(sql.split('CREATE OR REPLACE FUNCTION set_updated_at')[0].replace(/DO \$\$[\s\S]*?END \$\$;/g, '').replace(/DROP TRIGGER[\s\S]*?;/g, '').replace(/CREATE TRIGGER[\s\S]*?;/g, '').replace(/CREATE UNIQUE INDEX IF NOT EXISTS party_contacts_one_primary_idx[\s\S]*?;/g, '').replace(/ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text USING entity_id::text;/g, 'ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text;'));
     }
   }
   await pool.query(`INSERT INTO legal_entities(id,code,name_ar,name_en,country_code,base_currency)
@@ -86,7 +89,8 @@ async function setup() {
   const organization = new OrganizationService(new OrganizationRepository(db), db);
   const parties = new PartiesService(new PartiesRepository(db), db);
   const reference = new ReferenceService(new ReferenceRepository(db), db);
-  return { db, pool, projects, offline, organization, parties, reference };
+  const catalog = new CatalogService(new CatalogRepository(db), db);
+  return { db, pool, projects, offline, organization, parties, reference, catalog };
 }
 
 describe('Projects & Sites vertical with Offline foundation', () => {
@@ -410,11 +414,11 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     expect(m5).toContain("WHERE is_primary AND status='active'");
     expect(m5).toContain('tax_id is intentionally NOT unique');
     expect(m4).not.toContain('legal_entities_code_unique_idx');
-    await reference.createCountry({ code: 'EG', nameAr: 'مصر', nameEn: 'Egypt' });
-    await expect(reference.createCountry({ code: 'EG', nameAr: 'مصر', nameEn: 'Egypt' })).rejects.toMatchObject({ status: 409 });
-    await reference.createCurrency({ code: 'EGP', nameAr: 'جنيه مصري', nameEn: 'Egyptian Pound', symbol: 'E£' });
-    await reference.createCurrency({ code: 'USD', nameAr: 'دولار', nameEn: 'US Dollar', symbol: '$' });
-    const unit = await reference.createUnit({ code: 'M3', nameAr: 'متر مكعب', nameEn: 'Cubic Meter', symbol: 'm³', category: 'volume' });
+    await reference.createCountry({ code: 'EG', nameAr: 'مصر', nameEn: 'Egypt' }, actor);
+    await expect(reference.createCountry({ code: 'EG', nameAr: 'مصر', nameEn: 'Egypt' }, actor)).rejects.toMatchObject({ status: 409 });
+    await reference.createCurrency({ code: 'EGP', nameAr: 'جنيه مصري', nameEn: 'Egyptian Pound', symbol: 'E£' }, actor);
+    await reference.createCurrency({ code: 'USD', nameAr: 'دولار', nameEn: 'US Dollar', symbol: '$' }, actor);
+    const unit = await reference.createUnit({ code: 'M3', nameAr: 'متر مكعب', nameEn: 'Cubic Meter', symbol: 'm³', category: 'volume' }, actor);
     expect(unit.code).toBe('M3');
     const rate = await reference.createExchangeRate({
       legalEntityId: entityId, fromCurrency: 'USD', toCurrency: 'EGP', rate: 50.25, effectiveDate: '2026-12-21',
@@ -424,5 +428,42 @@ describe('Projects & Sites vertical with Offline foundation', () => {
     await expect(reference.createExchangeRate({
       legalEntityId: entityId, fromCurrency: 'USD', toCurrency: 'EGP', rate: 51, effectiveDate: '2026-12-21',
     }, actor)).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('updates/archives reference data with global audit and validates dates', async () => {
+    const { reference, pool } = await setup();
+    await reference.createCountry({ code: 'EG', nameAr: 'مصر', nameEn: 'Egypt' }, actor);
+    const country = await reference.updateCountry('EG', { expectedVersion: 1, nameEn: 'Arab Republic of Egypt' }, actor);
+    expect(country.version).toBe(2);
+    expect((await reference.archiveCountry('EG', 2, actor)).status).toBe('archived');
+    await reference.createCurrency({ code: 'EGP', nameAr: 'جنيه', nameEn: 'Pound' }, actor);
+    await reference.createCurrency({ code: 'USD', nameAr: 'دولار', nameEn: 'Dollar' }, actor);
+    expect((await reference.archiveCurrency('USD', 1, actor)).status).toBe('archived');
+    const unit = await reference.createUnit({ code: 'M', nameAr: 'متر', nameEn: 'Meter', symbol: 'm', category: 'length' }, actor);
+    expect((await reference.archiveUnit(unit.id, 1, actor)).status).toBe('archived');
+    const rate = await reference.createExchangeRate({ legalEntityId: entityId, fromCurrency: 'EGP', toCurrency: 'USD', rate: 0.02, effectiveDate: '2026-12-21' }, actor);
+    const updatedRate = await reference.updateExchangeRate(rate.id, { legalEntityId: entityId, expectedVersion: 1, rate: 0.021 }, actor);
+    expect(updatedRate.rate).toBe(0.021);
+    expect((await reference.archiveExchangeRate(rate.id, entityId, 2, actor)).status).toBe('archived');
+    const globalAudits = await pool.query('SELECT count(*)::int AS count FROM audit_events WHERE legal_entity_id IS NULL');
+    expect(Number(globalAudits.rows[0].count)).toBeGreaterThanOrEqual(6);
+    const dto = Object.assign(new CreateExchangeRateDto(), {
+      legalEntityId: entityId, fromCurrency: 'USD', toCurrency: 'EGP', rate: 50, effectiveDate: '2026-13-45',
+    });
+    const errors = await validate(dto);
+    expect(errors.some(e => e.property === 'effectiveDate')).toBe(true);
+  });
+
+  it('runs catalog master data vertically', async () => {
+    const { catalog, reference } = await setup();
+    const unit = await reference.createUnit({ code: 'M3', nameAr: 'متر مكعب', nameEn: 'Cubic Meter', symbol: 'm³', category: 'volume' }, actor);
+    const material = await catalog.create({ legalEntityId: entityId, itemType: 'material', code: 'CONC-C30', nameAr: 'خرسانة C30', nameEn: 'Concrete C30', category: 'concrete', unitId: unit.id }, actor);
+    await catalog.create({ legalEntityId: entityId, itemType: 'equipment_type', code: 'EXC-20T', nameAr: 'حفار 20 طن', nameEn: '20t Excavator', category: 'earthworks' }, actor);
+    await catalog.create({ legalEntityId: entityId, itemType: 'trade', code: 'CARP', nameAr: 'نجار', nameEn: 'Carpenter', category: 'labor' }, actor);
+    expect(await catalog.list(entityId)).toHaveLength(3);
+    expect(await catalog.list(otherEntityId)).toHaveLength(0);
+    await expect(catalog.create({ legalEntityId: entityId, itemType: 'material', code: 'CONC-C30', nameAr: 'خرسانة', nameEn: 'Concrete', category: 'concrete' }, actor))
+      .rejects.toMatchObject({ status: 409 });
+    expect((await catalog.archive(material.id, entityId, 1, actor)).status).toBe('archived');
   });
 });
