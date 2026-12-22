@@ -11,7 +11,7 @@
     "db:seed": "ts-node --transpile-only src/database/seed.ts",
     "test": "jest --runInBand",
     "db:seed:reference": "ts-node --transpile-only src/database/seed-reference.ts",
-    "db:seed:synthetic": "ts-node src/database/seed-synthetic-cli.ts",
+    "db:seed:synthetic": "ts-node --transpile-only src/database/seed-synthetic-cli.ts",
     "db:seed:demo": "ts-node --transpile-only src/database/seed-demo.ts"
   },
   "dependencies": {
