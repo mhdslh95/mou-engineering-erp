@@ -35,6 +35,7 @@ import { AuthorityRepository } from '../src/authority/authority.repository';
 import { AuthorityService } from '../src/authority/authority.service';
 import { ProjectPlanService } from '../src/projects/project-plan.service';
 import { DocumentAccessService } from '../src/documents/document-access.service';
+import { ApprovalWorkflowService } from '../src/workflow/approval.service';
 import { EmployeesService } from '../src/employees/employees.service';
 import { AuditSearchService } from '../src/audit-search/audit-search.service';
 import { WorkflowService } from '../src/workflow/workflow.service';
@@ -65,14 +66,14 @@ async function setup() {
     await admin.query(`CREATE SCHEMA ${schema}`);
     await admin.end();
     pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql', '0019_project_team_and_phases.sql', '0020_project_plan_integrity.sql', '0021_document_access_and_policy.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql', '0019_project_team_and_phases.sql', '0020_project_plan_integrity.sql', '0021_document_access_and_policy.sql', '0022_workflow_definitions.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
     }
   } else {
     const mem = newDb();
     const { Pool } = mem.adapters.createPg();
     pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql', '0019_project_team_and_phases.sql', '0020_project_plan_integrity.sql', '0021_document_access_and_policy.sql']) {
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql', '0019_project_team_and_phases.sql', '0020_project_plan_integrity.sql', '0021_document_access_and_policy.sql', '0022_workflow_definitions.sql']) {
       const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
       // pg-mem cannot parse PL/pgSQL triggers, lacks char_length/btrim, and cannot replace a named
       // CHECK constraint in place; real PostgreSQL runs the complete migration. Trigger definitions
@@ -126,6 +127,7 @@ async function setup() {
   const documentAccess = new DocumentAccessService(db);
   const documents = new DocumentsService(new DocumentsRepository(db), db, documentAccess);
   const workflow = new WorkflowService(new WorkflowRepository(db), db);
+  const approvals = new ApprovalWorkflowService(db);
   const auditSearch = new AuditSearchService(new AuditSearchRepository(db));
   const employees = new EmployeesService(new EmployeesRepository(db), db);
   const roles = new RolesService(new RolesRepository(db), db);
@@ -134,7 +136,7 @@ async function setup() {
   const numbering = new NumberingService(new NumberingRepository(db), db);
   const auth = new AuthService(db);
   const authority = new AuthorityService(new AuthorityRepository(db), db);
-  return { db, pool, projects, offline, organization, parties, reference, catalog, documents, documentAccess, workflow, auditSearch, employees, roles, userProfiles, costCenters, numbering, auth, authority };
+  return { db, pool, projects, offline, organization, parties, reference, catalog, documents, documentAccess, approvals, workflow, auditSearch, employees, roles, userProfiles, costCenters, numbering, auth, authority };
 }
 
 describe('Projects & Sites vertical with Offline foundation', () => {
@@ -1286,5 +1288,78 @@ describe('Document access, temporary links and upload policy (P1-06.3 + P1-06.4)
     expect(first.uses).toBe(1);
     await expect(documentAccess.redeemLink(link.token, actor)).rejects.toMatchObject({ status: 403 });
     await expect(documentAccess.redeemLink('0'.repeat(48), actor)).rejects.toMatchObject({ status: 404 });
+  }, 60000);
+});
+
+describe('Workflow definitions and approval transitions (P1-07.1 + P1-07.2)', () => {
+  const requester = { id: 'requester-1', role: 'project_manager' as const };
+  const stepOne = { id: 'approver-1', role: 'finance_manager' as const };
+
+  it('runs a two-step route, refuses self approval, and requires a reason to reject', async () => {
+    const { db, approvals } = await setup();
+    const definition = await approvals.createDefinition({
+      legalEntityId: entityId, code: 'PO-APPROVAL', nameAr: 'اعتماد أمر شراء', nameEn: 'Purchase order approval',
+      documentType: 'purchase_order',
+      steps: [
+        { sequence: 1, nameAr: 'مراجعة مالية', nameEn: 'Finance review', assigneeType: 'actor', assigneeId: 'approver-1', maxAmount: 50000 },
+        { sequence: 2, nameAr: 'اعتماد مدير', nameEn: 'Manager approval', assigneeType: 'actor', assigneeId: 'approver-2' },
+      ],
+    }, actor);
+    expect(definition.steps).toHaveLength(2);
+    const started = await approvals.start({ legalEntityId: entityId, workflowId: definition.id, amount: 12000, currency: 'egp' }, requester);
+    expect(started.status).toBe('running');
+    expect(started.currentSequence).toBe(1);
+    await expect(approvals.decide(started.id, { legalEntityId: entityId, action: 'approve' }, requester))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(approvals.decide(started.id, { legalEntityId: entityId, action: 'approve' }, { id: 'stranger', role: 'viewer' }))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(approvals.decide(started.id, { legalEntityId: entityId, action: 'reject' }, stepOne))
+      .rejects.toMatchObject({ status: 400 });
+    const afterFirst = await approvals.decide(started.id, { legalEntityId: entityId, action: 'approve' }, stepOne);
+    expect(afterFirst.currentSequence).toBe(2);
+    expect(afterFirst.status).toBe('running');
+    const final = await approvals.decide(started.id, { legalEntityId: entityId, action: 'approve' }, { id: 'approver-2', role: 'finance_manager' });
+    expect(final.status).toBe('approved');
+    expect(final.history.map((h) => h.action)).toEqual(['start', 'approve', 'approve']);
+    await expect(approvals.decide(started.id, { legalEntityId: entityId, action: 'approve' }, { id: 'approver-2', role: 'finance_manager' }))
+      .rejects.toMatchObject({ status: 409 });
+  }, 60000);
+
+  it('returns a request to the first step with the reason recorded', async () => {
+    const { db, approvals } = await setup();
+    const definition = await approvals.createDefinition({
+      legalEntityId: entityId, code: 'EXP-APPROVAL', nameAr: 'اعتماد مصروف', nameEn: 'Expense approval',
+      documentType: 'expense',
+      steps: [
+        { sequence: 1, nameAr: 'مراجعة', nameEn: 'Review', assigneeType: 'actor', assigneeId: 'approver-3' },
+        { sequence: 2, nameAr: 'اعتماد', nameEn: 'Approve', assigneeType: 'actor', assigneeId: 'approver-4' },
+      ],
+    }, actor);
+    const started = await approvals.start({ legalEntityId: entityId, workflowId: definition.id, amount: 900, currency: 'EGP' }, requester);
+    await approvals.decide(started.id, { legalEntityId: entityId, action: 'approve' }, { id: 'approver-3', role: 'viewer' });
+    const returned = await approvals.decide(started.id, { legalEntityId: entityId, action: 'return', reason: 'missing invoice copy' }, { id: 'approver-4', role: 'viewer' });
+    expect(returned.status).toBe('returned');
+    expect(returned.currentSequence).toBe(1);
+    expect(returned.history.at(-1)?.reason).toBe('missing invoice copy');
+    await expect(approvals.createDefinition({
+      legalEntityId: entityId, code: 'BAD-RANGE', nameAr: 'نطاق خطأ', nameEn: 'Bad range', documentType: 'expense',
+      steps: [{ sequence: 1, nameAr: 'خطوة', nameEn: 'Step', assigneeType: 'actor', assigneeId: 'x', minAmount: 500, maxAmount: 100 }],
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    // A route with a gap would let an approval skip steps, so it is refused.
+    await expect(approvals.createDefinition({
+      legalEntityId: entityId, code: 'GAPPED', nameAr: 'مسار متقطع', nameEn: 'Gapped route', documentType: 'expense',
+      steps: [
+        { sequence: 1, nameAr: 'أولى', nameEn: 'First', assigneeType: 'actor', assigneeId: 'x' },
+        { sequence: 5, nameAr: 'خامسة', nameEn: 'Fifth', assigneeType: 'actor', assigneeId: 'y' },
+      ],
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    // A step with an amount band cannot decide a request that carries no amount.
+    const banded = await approvals.createDefinition({
+      legalEntityId: entityId, code: 'BANDED', nameAr: 'نطاق مبلغ', nameEn: 'Banded route', documentType: 'expense',
+      steps: [{ sequence: 1, nameAr: 'مراجعة', nameEn: 'Review', assigneeType: 'actor', assigneeId: 'approver-5', maxAmount: 1000 }],
+    }, actor);
+    const noAmount = await approvals.start({ legalEntityId: entityId, workflowId: banded.id }, requester);
+    await expect(approvals.decide(noAmount.id, { legalEntityId: entityId, action: 'approve' }, { id: 'approver-5', role: 'viewer' }))
+      .rejects.toMatchObject({ status: 400 });
   }, 60000);
 });
