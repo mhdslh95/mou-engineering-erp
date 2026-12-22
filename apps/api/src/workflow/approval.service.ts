@@ -57,6 +57,9 @@ export class ApprovalWorkflowService {
   async createDefinition(input: CreateWorkflowDto, actor: Actor) {
     const sequences = input.steps.map((s) => s.sequence).sort((a, b) => a - b);
     if (new Set(sequences).size !== sequences.length) throw new BadRequestException('Step sequences must be unique');
+    if (sequences.some((value, index) => value !== index + 1)) {
+      throw new BadRequestException('Step sequences must be contiguous from 1 without gaps');
+    }
     for (const step of input.steps) {
       if (step.minAmount != null && step.maxAmount != null && step.minAmount > step.maxAmount) {
         throw new BadRequestException(`Step ${step.sequence} has a minimum above its maximum`);
@@ -94,7 +97,22 @@ export class ApprovalWorkflowService {
   async listDefinitions(entity: string) {
     const { rows } = await this.db.query<Row>(
       "SELECT * FROM workflow_definitions WHERE legal_entity_id=$1::uuid AND status='active' ORDER BY code", [entity]);
-    return Promise.all(rows.map(async (r) => this.getDefinition(String(r.id), entity)));
+    if (!rows.length) return [];
+    const { rows: stepRows } = await this.db.query<Row>(
+      `SELECT s.* FROM workflow_steps s JOIN workflow_definitions d ON d.id=s.workflow_id
+       WHERE d.legal_entity_id=$1::uuid AND d.status='active' ORDER BY s.workflow_id, s.sequence`, [entity]);
+    const byWorkflow = new Map<string, WorkflowStep[]>();
+    for (const step of stepRows) {
+      const key = String(step.workflow_id);
+      const list = byWorkflow.get(key) ?? [];
+      list.push(this.mapStep(step));
+      byWorkflow.set(key, list);
+    }
+    return rows.map((row) => ({
+      id: String(row.id), legalEntityId: String(row.legal_entity_id), code: String(row.code),
+      nameAr: String(row.name_ar), nameEn: String(row.name_en), documentType: String(row.document_type),
+      status: String(row.status), version: Number(row.version), steps: byWorkflow.get(String(row.id)) ?? [],
+    }));
   }
 
   async getDefinition(id: string, entity: string, c?: Queryable): Promise<WorkflowDefinition | null> {
@@ -114,17 +132,25 @@ export class ApprovalWorkflowService {
     return this.db.transaction(async (c) => {
       const definition = await this.getDefinition(input.workflowId, input.legalEntityId, c);
       if (!definition || definition.status !== 'active') throw new NotFoundException('Workflow not found for legal entity');
-      const first = definition.steps[0];
+      const first = definition.steps.reduce<WorkflowStep | null>((min, step) => (min === null || step.sequence < min.sequence ? step : min), null);
       if (!first) throw new BadRequestException('Workflow has no steps');
+      if (input.documentId) {
+        const { rows: docRows } = await c.query<Row>(
+          'SELECT document_type FROM documents WHERE id=$1::uuid AND legal_entity_id=$2::uuid', [input.documentId, input.legalEntityId]);
+        if (!docRows[0]) throw new BadRequestException('Document does not belong to the legal entity');
+        if (String(docRows[0].document_type) !== definition.documentType) {
+          throw new BadRequestException('Document type does not match the workflow document type');
+        }
+      }
       const id = randomUUID();
       await c.query(
         `INSERT INTO workflow_instances(id,legal_entity_id,workflow_id,document_type,document_id,amount,currency,current_sequence,started_by)
-         VALUES($1,$2::uuid,$3::uuid,$4,$5::uuid,$6::numeric,$7,1,$8)`,
+         VALUES($1,$2::uuid,$3::uuid,$4,$5::uuid,$6::numeric,$7,$8::int,$9)`,
         [id, input.legalEntityId, input.workflowId, definition.documentType, input.documentId ?? null,
-          input.amount ?? null, input.currency ? input.currency.toUpperCase() : null, actor.id]);
+          input.amount ?? null, input.currency ? input.currency.toUpperCase() : null, first.sequence, actor.id]);
       await c.query(
-        "INSERT INTO workflow_actions(id,instance_id,sequence,action,actor_id) VALUES($1,$2::uuid,1,'start',$3)",
-        [randomUUID(), id, actor.id]);
+        "INSERT INTO workflow_actions(id,instance_id,sequence,action,actor_id) VALUES($1,$2::uuid,$3::int,'start',$4)",
+        [randomUUID(), id, first.sequence, actor.id]);
       const created = await this.getInstance(id, input.legalEntityId, c);
       if (!created) throw new NotFoundException('Workflow instance could not be created');
       await this.audit(actor, input.legalEntityId, 'workflow.started', 'workflow_instance', id, null, created, c);
@@ -181,22 +207,27 @@ export class ApprovalWorkflowService {
       if (actor.id === instance.startedBy && input.action === 'approve') {
         throw new ForbiddenException('The requester cannot approve their own request');
       }
+      const hasBand = step.minAmount != null || step.maxAmount != null;
+      if (hasBand && instance.amount == null) throw new BadRequestException('This step has an amount band, so the request needs an amount');
       if (instance.amount != null) {
         if (step.minAmount != null && instance.amount < step.minAmount) throw new BadRequestException('Amount is below this step minimum');
         if (step.maxAmount != null && instance.amount > step.maxAmount) throw new BadRequestException('Amount exceeds this step maximum');
       }
-      const nextSequence = instance.currentSequence + 1;
-      const isLastStep = !definition.steps.some((s) => s.sequence === nextSequence);
+      const higher = definition.steps.filter((s) => s.sequence > instance.currentSequence).map((s) => s.sequence).sort((a, b) => a - b);
+      const nextSequence = higher.length ? higher[0] : instance.currentSequence;
+      const isLastStep = higher.length === 0;
+      const firstSequence = definition.steps.reduce((min, s) => (s.sequence < min ? s.sequence : min), definition.steps[0].sequence);
       let status = instance.status;
       let currentSequence = instance.currentSequence;
       if (input.action === 'approve') {
         if (isLastStep) { status = 'approved'; } else { currentSequence = nextSequence; }
       } else if (input.action === 'reject') { status = 'rejected'; }
-      else { status = 'returned'; currentSequence = 1; }
-      await c.query(
+      else { status = 'returned'; currentSequence = firstSequence; }
+      const updated = await c.query(
         `UPDATE workflow_instances SET status=$2::text, current_sequence=$3::int, version=version+1, updated_at=now()
          WHERE id=$1::uuid AND version=$4::int`,
         [instanceId, status, currentSequence, instance.version]);
+      if (updated.rowCount === 0) throw new ConflictException('Workflow instance changed concurrently; reload and retry');
       await c.query(
         'INSERT INTO workflow_actions(id,instance_id,sequence,action,actor_id,acting_for,reason) VALUES($1,$2::uuid,$3::int,$4,$5,$6,$7)',
         [randomUUID(), instanceId, instance.currentSequence, input.action, actor.id, actingFor, input.reason ?? null]);
