@@ -1,4 +1,5 @@
 import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus } from '@nestjs/common';
+import { isProductionLike } from './actor';
 interface HttpResponse { status(code: number): { json(body: unknown): void }; }
 
 export interface ApiErrorBody {
@@ -11,8 +12,9 @@ export interface ApiErrorBody {
 
 const CODE_BY_STATUS: Record<number, string> = {
   400: 'bad_request', 401: 'unauthenticated', 403: 'forbidden', 404: 'not_found',
-  409: 'conflict', 412: 'precondition_failed', 428: 'confirmation_required', 429: 'rate_limited',
-  500: 'internal_error',
+  405: 'method_not_allowed', 409: 'conflict', 412: 'precondition_failed', 413: 'payload_too_large',
+  422: 'unprocessable_entity', 428: 'confirmation_required', 429: 'rate_limited',
+  500: 'internal_error', 503: 'service_unavailable',
 };
 
 /**
@@ -25,7 +27,7 @@ export class ApiErrorFilter implements ExceptionFilter {
   catch(exception: unknown, host: ArgumentsHost): void {
     const response = host.switchToHttp().getResponse<HttpResponse>();
     const request = host.switchToHttp().getRequest<{ originalUrl?: string; url?: string }>();
-    const path = String(request?.originalUrl ?? request?.url ?? '');
+    const path = String(request?.originalUrl ?? request?.url ?? '').split('?')[0];
     const at = new Date().toISOString();
     if (exception instanceof HttpException) {
       const status = exception.getStatus();
@@ -45,7 +47,9 @@ export class ApiErrorFilter implements ExceptionFilter {
       });
       return;
     }
-    const message = exception instanceof Error ? exception.message : 'Unexpected error';
+    // Never echo an unexpected error to the client in a production-like environment: driver
+    // messages can carry table names and key values.
+    const message = isProductionLike() ? 'Internal server error' : (exception instanceof Error ? exception.message : 'Unexpected error');
     response.status(HttpStatus.INTERNAL_SERVER_ERROR).json({ code: 'internal_error', message, path, at });
   }
 }
