@@ -38,7 +38,9 @@ import { ProjectPlanService } from '../src/projects/project-plan.service';
 import { DocumentAccessService } from '../src/documents/document-access.service';
 import { ApprovalWorkflowService } from '../src/workflow/approval.service';
 import { ConfirmationGuard } from '../src/common/confirmation';
+import { throwError } from 'rxjs';
 import { ApiErrorFilter, pageParams, pageMeta } from '../src/common/api-contract';
+import { seedSynthetic } from '../src/database/seed-synthetic';
 import { EmployeesService } from '../src/employees/employees.service';
 import { AuditSearchService } from '../src/audit-search/audit-search.service';
 import { WorkflowService } from '../src/workflow/workflow.service';
@@ -1394,6 +1396,7 @@ describe('Sensitive operation confirmation and API contract helpers (P1-08.2 + P
       'SELECT actor_id,action,target FROM operation_confirmations ORDER BY actor_id', []);
     expect(rows.rows).toHaveLength(2);
     expect(rows.rows[0].target).toBe('project-1');
+
   }, 60000);
 
   it('masks unexpected errors and keeps a stable code in the error body', async () => {
@@ -1423,4 +1426,73 @@ describe('Sensitive operation confirmation and API contract helpers (P1-08.2 + P
     expect(pageMeta(120, { limit: 25, offset: 50 })).toEqual({ total: 120, limit: 25, offset: 50, hasMore: true });
     expect(pageMeta(60, { limit: 25, offset: 50 })).toEqual({ total: 60, limit: 25, offset: 50, hasMore: false });
   });
+});
+
+describe('Phase 1 acceptance: one vertical flow end to end (P1-09.1 + P1-09.2)', () => {
+  it('takes a project from creation to an approved contract with audit evidence', async () => {
+    process.env.NODE_ENV = 'test';
+    const { db, projects, parties, documents, documentAccess, approvals } = await setup();
+    const plan = new ProjectPlanService(db);
+    const manager = { id: 'acceptance-manager', role: 'project_manager' as const };
+    const approver = { id: 'acceptance-approver', role: 'finance_manager' as const };
+
+    const project = await projects.createProject({
+      code: 'ACC-1', nameAr: 'مشروع قبول', nameEn: 'Acceptance project', legalEntityId: entityId, currency: 'EGP',
+    }, manager);
+    const party = await parties.createParty({
+      legalEntityId: entityId, code: 'ACC-PTY', partyType: 'company', nameAr: 'مقاول القبول', nameEn: 'Acceptance contractor', roles: ['contractor'],
+    }, manager);
+    const participant = await plan.createParticipant(project.id, { legalEntityId: entityId, partyId: party.id, role: 'contractor', startsOn: '2026-01-01' }, manager);
+    expect(participant.status).toBe('active');
+    expect((await plan.listParticipants(project.id, entityId))).toHaveLength(1);
+    const phase = await plan.createPhase(project.id, { legalEntityId: entityId, code: 'ACC-P1', nameAr: 'تنفيذ', nameEn: 'Execution', sequence: 1 }, manager);
+    expect(phase.sequence).toBe(1);
+
+    const document = await documents.create({
+      legalEntityId: entityId, projectId: project.id, documentType: 'contract', titleAr: 'عقد القبول', titleEn: 'Acceptance contract', referenceCode: 'ACC-DOC-1',
+    }, manager);
+    const version = await documents.createVersion(document.id, {
+      legalEntityId: entityId, fileName: 'contract.pdf', mimeType: 'application/pdf', sizeBytes: 2048, sha256: 'b'.repeat(64),
+    }, manager);
+    expect(version.versionNumber).toBe(1);
+    const share = await documentAccess.createShare(document.id, { legalEntityId: entityId, granteeType: 'party', granteeId: party.id, permission: 'view' }, manager);
+    expect(share.permission).toBe('view');
+
+    const route = await approvals.createDefinition({
+      legalEntityId: entityId, code: 'ACC-APPROVAL', nameAr: 'اعتماد القبول', nameEn: 'Acceptance approval', documentType: 'contract',
+      steps: [{ sequence: 1, nameAr: 'اعتماد', nameEn: 'Approve', assigneeType: 'actor', assigneeId: approver.id, maxAmount: 100000 }],
+    }, manager);
+    const instance = await approvals.start({
+      legalEntityId: entityId, workflowId: route.id, documentId: document.id, amount: 50000, currency: 'EGP',
+    }, manager);
+    const decided = await approvals.decide(instance.id, { legalEntityId: entityId, action: 'approve' }, approver);
+    expect(decided.status).toBe('approved');
+
+    const audit = await db.query<{ action: string }>(
+      'SELECT action FROM audit_events WHERE legal_entity_id=$1::uuid ORDER BY created_at', [entityId]);
+    const actions = audit.rows.map((r) => r.action);
+    for (const expected of ['project.created', 'party.created', 'project_participant.created', 'project_phase.created',
+      'document.created', 'document_version.created', 'document_share.created', 'workflow.created', 'workflow.started', 'workflow.approve']) {
+      expect(actions).toContain(expected);
+    }
+  }, 90000);
+
+  it('seeds a deterministic synthetic dataset idempotently', async () => {
+    const { db } = await setup();
+    const first = await seedSynthetic(db);
+    const second = await seedSynthetic(db);
+    expect(second.legalEntityId).toBe(first.legalEntityId);
+    expect(second.projectIds).toEqual(first.projectIds);
+    expect(second.partyIds).toEqual(first.partyIds);
+    expect(second.documentId).toBe(first.documentId);
+    expect(second.instanceId).toBe(first.instanceId);
+    const counts = await db.query<{ projects: string; parties: string; phases: string }>(
+      `SELECT
+         (SELECT COUNT(*) FROM projects WHERE code LIKE 'SYN-%') AS projects,
+         (SELECT COUNT(*) FROM parties WHERE code LIKE 'SYN-%') AS parties,
+         (SELECT COUNT(*) FROM project_phases WHERE code LIKE 'SYN-%') AS phases`, []);
+    expect(Number(counts.rows[0].projects)).toBe(2);
+    expect(Number(counts.rows[0].parties)).toBe(2);
+    expect(Number(counts.rows[0].phases)).toBe(3);
+  }, 90000);
 });
