@@ -24,6 +24,12 @@ function errorMessage(status: number, body: string): string {
   }
 }
 
+function newIdempotencyKey(): string {
+  const webCrypto = globalThis.crypto;
+  if (webCrypto && typeof webCrypto.randomUUID === 'function') return webCrypto.randomUUID();
+  return `idem-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   // A rejected fetch means no HTTP response was received (network/offline).
   // HTTP responses, including 400/409/500, become HttpError below.
@@ -89,8 +95,14 @@ export const api = {
   branches: (legalEntityId: string) => request<Branch[]>(`/branches?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   projects: (legalEntityId: string, search = '') => request<Project[]>(`/projects?legalEntityId=${encodeURIComponent(legalEntityId)}${search ? `&search=${encodeURIComponent(search)}` : ''}`),
   createProject: (body: unknown) => request<Project>('/projects', { method: 'POST', body: JSON.stringify(body) }),
-  archiveProject: (id: string, legalEntityId: string, expectedVersion: number) =>
-    request<Project>(`/projects/${id}/archive`, { method: 'POST', body: JSON.stringify({ legalEntityId, expectedVersion }) }),
+  // Archiving is a confirmed sensitive operation (P1-08B.4): the request has to repeat the action,
+  // name the object it acts on, and carry a replay-safe key, or the API answers 428.
+  archiveProject: (id: string, legalEntityId: string, expectedVersion: number, idempotencyKey: string = newIdempotencyKey()) =>
+    request<Project>(`/projects/${id}/archive`, {
+      method: 'POST',
+      body: JSON.stringify({ legalEntityId, expectedVersion }),
+      headers: { 'x-confirm-action': 'archive', 'x-confirm-target': id, 'x-idempotency-key': idempotencyKey },
+    }),
   sites: (projectId: string, legalEntityId: string) =>
     request<Site[]>(`/projects/${projectId}/sites?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createSite: (projectId: string, body: unknown) =>
