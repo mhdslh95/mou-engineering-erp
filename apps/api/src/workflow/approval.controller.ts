@@ -31,11 +31,11 @@ export class ApprovalWorkflowController {
   instance(@Param('id', ParseUUIDPipe) id: string, @Query('legalEntityId') entity?: string) {
     return this.service.getInstance(id, legalEntityId(entity));
   }
-  @RequirePermission('tasks.write') @Post('workflow-instances')
+  @RequirePermission('finance.request') @Post('workflow-instances')
   start(@Body() dto: StartWorkflowDto, @CurrentActor() actor: Actor) {
     return this.service.start(dto, actor);
   }
-  @RequirePermission('tasks.write') @Post('workflow-instances/:id/decisions')
+  @RequirePermission('finance.approve') @Post('workflow-instances/:id/decisions')
   decide(@Param('id', ParseUUIDPipe) id: string, @Body() dto: WorkflowDecisionDto, @CurrentActor() actor: Actor) {
     return this.service.decide(id, dto, actor);
   }
