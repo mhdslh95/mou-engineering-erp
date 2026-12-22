@@ -11,6 +11,7 @@ export interface Request {
   body?: Record<string, unknown>;
   params?: Record<string, unknown>;
   actor?: Actor;
+  confirmation?: { action: string; target: string; idempotencyKey: string };
   url?: string;
   originalUrl?: string;
 }
