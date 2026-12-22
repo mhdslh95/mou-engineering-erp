@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import { ValidationPipe } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
@@ -22,8 +23,11 @@ async function bootstrap(): Promise<void> {
   const cleanup = setInterval(() => { void app.get(AuthService).cleanupAuthTables(); }, 6 * 60 * 60 * 1000);
   cleanup.unref();
   const projectPlan = app.get(ProjectPlanService);
-  void projectPlan.expireParticipants();
-  const participantExpiry = setInterval(() => { void projectPlan.expireParticipants(); }, 6 * 60 * 60 * 1000);
+  const logger = new Logger('Bootstrap');
+  const sweepParticipants = () => projectPlan.expireParticipants()
+    .catch((error: unknown) => logger.warn(`participant expiry sweep failed: ${error instanceof Error ? error.message : String(error)}`));
+  void sweepParticipants();
+  const participantExpiry = setInterval(() => { void sweepParticipants(); }, 6 * 60 * 60 * 1000);
   participantExpiry.unref();
   await app.listen(Number(process.env.API_PORT ?? 3000));
 }

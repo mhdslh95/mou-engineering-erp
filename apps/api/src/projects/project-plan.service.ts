@@ -6,7 +6,7 @@ import type { CreateParticipantDto, CreatePhaseDto, UpdateParticipantDto, Update
 
 type Row = Record<string, unknown>;
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
-const dateOnly = (v: unknown) => (v == null ? null : iso(v).slice(0, 10));
+const dateOnly = (v: unknown) => (v == null ? null : typeof v === 'string' ? v.slice(0, 10) : iso(v).slice(0, 10));
 // One clock for every expiry rule: the Cairo calendar day (the company's working timezone),
 // formatted as YYYY-MM-DD and passed to SQL as a parameter so the sweep, the counters and the
 // derived read status can never disagree about which day it is.
@@ -89,25 +89,41 @@ export class ProjectPlanService {
   // version so a stale PATCH gets 409, and audits the batch once per project under system:expiry.
   // It runs on writes and on a timer, never on reads.
   async expireParticipants(scope: { entity?: string; projectId?: string } = {}, c?: Queryable) {
-    const queryable = c ?? this.db;
+    // Called from a write, it joins that transaction; called from the timer or at startup it owns
+    // one, so a failure can never leave rows closed without their audit event.
+    if (c) return this.runExpiry(scope, c);
+    return this.db.transaction((tx) => this.runExpiry(scope, tx));
+  }
+
+  private async runExpiry(scope: { entity?: string; projectId?: string }, queryable: Queryable) {
     const { rows } = await queryable.query<Row>(
       `UPDATE project_participants SET status='ended', version=version+1, updated_by='system:expiry', updated_at=now()
        WHERE status='active' AND ends_on IS NOT NULL AND ends_on < $3::date
          AND ($1::uuid IS NULL OR project_id=$1::uuid)
          AND ($2::uuid IS NULL OR project_id IN (SELECT id FROM projects WHERE legal_entity_id=$2::uuid))
        RETURNING id, project_id`, [scope.projectId ?? null, scope.entity ?? null, today()]);
+    if (!rows.length) return 0;
     const byProject = new Map<string, string[]>();
     for (const row of rows) {
       const projectId = String(row.project_id);
       byProject.set(projectId, [...(byProject.get(projectId) ?? []), String(row.id)]);
     }
-    const systemActor: Actor = { id: 'system:expiry', role: 'system' };
+    // One statement for the whole batch: the project's legal entity comes from the join, and one
+    // audit row per project carries the closed participant ids.
+    const params: unknown[] = [];
+    const values: string[] = [];
+    let index = 1;
     for (const [projectId, participantIds] of byProject) {
-      const { rows: projectRows } = await queryable.query<Row>('SELECT legal_entity_id FROM projects WHERE id=$1::uuid', [projectId]);
-      if (!projectRows[0]) continue;
-      await this.audit(systemActor, String(projectRows[0].legal_entity_id), 'project_participant.expired', 'project', projectId, null,
-        { expired: participantIds.length, participantIds }, queryable);
+      values.push(`($${index}::uuid, $${index + 1}::uuid, $${index + 2}::int, $${index + 3}::jsonb)`);
+      params.push(randomUUID(), projectId, participantIds.length, JSON.stringify(participantIds));
+      index += 4;
     }
+    await queryable.query(
+      `INSERT INTO audit_events(id,legal_entity_id,actor_id,actor_role,action,entity_type,entity_id,before_snapshot,after_snapshot)
+       SELECT g.id, p.legal_entity_id, 'system:expiry', 'system', 'project_participant.expired', 'project', g.project_id, NULL,
+              jsonb_build_object('expired', g.total, 'participantIds', g.ids)
+       FROM (VALUES ${values.join(', ')}) AS g(id, project_id, total, ids)
+       JOIN projects p ON p.id=g.project_id`, params);
     return rows.length;
   }
 
