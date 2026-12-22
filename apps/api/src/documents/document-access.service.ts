@@ -33,7 +33,9 @@ export class DocumentAccessService {
     return {
       id: String(r.id), legalEntityId: String(r.legal_entity_id), documentId: String(r.document_id),
       granteeType: String(r.grantee_type), granteeId: String(r.grantee_id), permission: String(r.permission),
-      expiresAt: r.expires_at ? iso(r.expires_at) : null, status: String(r.status),
+      expiresAt: r.expires_at ? iso(r.expires_at) : null,
+      status: r.expires_at && String(r.status) === 'active' && new Date(iso(r.expires_at)).getTime() <= Date.now()
+        ? 'expired' : String(r.status),
       createdBy: String(r.created_by), createdAt: iso(r.created_at),
       revokedBy: r.revoked_by ? String(r.revoked_by) : null, revokedAt: r.revoked_at ? iso(r.revoked_at) : null,
     };
@@ -139,6 +141,7 @@ export class DocumentAccessService {
 
   async listShares(documentId: string, entity: string) {
     await this.documentRow(documentId, entity);
+    await this.expireShares(entity);
     const { rows } = await this.db.query<Row>(
       'SELECT * FROM document_shares WHERE document_id=$1::uuid ORDER BY created_at DESC', [documentId]);
     return rows.map((r) => this.mapShare(r));
@@ -183,7 +186,7 @@ export class DocumentAccessService {
       if (!rows[0]) throw new NotFoundException('Document share not found');
       const before = this.mapShare(rows[0]);
       await this.documentRow(before.documentId, entity, c);
-      if (before.status !== 'active') throw new ConflictException('Document share is already revoked');
+      if (before.status !== 'active') throw new ConflictException(`Document share is already ${before.status}`);
       await c.query(
         "UPDATE document_shares SET status='revoked', revoked_by=$2, revoked_at=now() WHERE id=$1::uuid", [id, actor.id]);
       const { rows: after } = await c.query<Row>('SELECT * FROM document_shares WHERE id=$1::uuid', [id]);
@@ -261,7 +264,7 @@ export class DocumentAccessService {
       const doc = docRows[0];
       if (!doc || String(doc.status) === 'archived') throw new NotFoundException('Document is not available');
       const { rows: memberships } = await c.query<Row>(
-        'SELECT (SELECT COUNT(*) FROM user_profiles WHERE legal_entity_id=$2::uuid) AS profiles, EXISTS(SELECT 1 FROM user_profiles WHERE legal_entity_id=$2::uuid AND actor_id=$1::text AND status=\'active\') AS member',
+        "SELECT EXISTS(SELECT 1 FROM user_profiles WHERE legal_entity_id=$2::uuid AND actor_id=$1::text AND status='active') AS member",
         [actor.id, link.legalEntityId]);
       const scope = memberships[0] ?? {};
       if (!scope.member) {
