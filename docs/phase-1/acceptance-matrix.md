@@ -16,7 +16,7 @@ Every row names the artefact that proves the outcome, so a reviewer can check th
 
 ## Cross-cutting evidence
 
-- **End to end:** the acceptance flow takes one project from creation through participant, phase, document version, share, approval route, and an approved decision, then asserts the audit trail contains each action. The HTTP acceptance test repeats a vertical flow through the real routing stack — global prefix, validation pipe, permission guard, confirmation guard, error filter — and asserts the refused paths (403, 428, 409, 400) as well as the successful one.
+- **End to end:** the acceptance flow takes one project from creation through participant, phase, document version, share, approval route, and an approved decision, then asserts the audit trail contains each action. The HTTP acceptance test covers a narrower path on purpose: it creates a project and archives it through the real routing stack — global prefix, validation pipe, permission guard, confirmation guard, error filter — and asserts the refused paths (403, 428, 409, 400) alongside the successful one, not the full vertical flow.
 - **Security:** the guard derives permissions from active role assignments and delegations only, production-like environments reject the development actor header, unexpected errors are masked, and sensitive operations need an explicit confirmation key that cannot be replayed.
 - **Data integrity:** unique indexes cover active assignments, shares, limits, and confirmations; version columns guard concurrent edits; date-order and amount-band checks live in the database as well as the service.
 - **Known gaps** are listed at the end of `docs/phase-1/phase-1-report.md` rather than implied by silence.
