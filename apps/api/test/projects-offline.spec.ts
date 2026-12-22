@@ -1,8 +1,6 @@
 import { HttpException } from '@nestjs/common';
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { newDb } from 'pg-mem';
-import { Pool as PgPool } from 'pg';
 import { randomUUID } from 'crypto';
 import { DatabaseService, Queryable } from '../src/database/database.service';
 import { ProjectsRepository } from '../src/projects/projects.repository';
@@ -38,11 +36,14 @@ import { ProjectPlanService } from '../src/projects/project-plan.service';
 import { DocumentAccessService } from '../src/documents/document-access.service';
 import { ApprovalWorkflowService } from '../src/workflow/approval.service';
 import { ConfirmationGuard } from '../src/common/confirmation';
+import { throwError } from 'rxjs';
 import { ApiErrorFilter, pageParams, pageMeta } from '../src/common/api-contract';
+import { seedSynthetic } from '../src/database/seed-synthetic';
 import { EmployeesService } from '../src/employees/employees.service';
 import { AuditSearchService } from '../src/audit-search/audit-search.service';
 import { WorkflowService } from '../src/workflow/workflow.service';
 import { seedDemo } from '../src/database/seed-demo';
+import { createTestPool, wrapPool } from './support/test-db';
 import { ActorHeadersGuard, PermissionGuard } from '../src/common/actor';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -59,67 +60,10 @@ const realDatabaseUrl = process.env.TEST_DATABASE_URL;
 const itRealDatabase = realDatabaseUrl ? it : it.skip;
 
 async function setup() {
-  let pool: InstanceType<typeof PgPool>;
-  if (realDatabaseUrl) {
-    // CI provides a real PostgreSQL service. Each setup gets an isolated
-    // schema so transaction, trigger, unique-race, and rollback behavior are
-    // exercised by PostgreSQL itself, not an in-memory substitute.
-    const schema = `test_${randomUUID().replaceAll('-', '_')}`;
-    const admin = new PgPool({ connectionString: realDatabaseUrl });
-    await admin.query(`CREATE SCHEMA ${schema}`);
-    await admin.end();
-    pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql', '0019_project_team_and_phases.sql', '0020_project_plan_integrity.sql', '0021_document_access_and_policy.sql', '0022_workflow_definitions.sql', '0023_operation_confirmations.sql']) {
-      await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
-    }
-  } else {
-    const mem = newDb();
-    const { Pool } = mem.adapters.createPg();
-    pool = new Pool() as unknown as InstanceType<typeof PgPool>;
-    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql', '0019_project_team_and_phases.sql', '0020_project_plan_integrity.sql', '0021_document_access_and_policy.sql', '0022_workflow_definitions.sql', '0023_operation_confirmations.sql']) {
-      const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
-      // pg-mem cannot parse PL/pgSQL triggers, lacks char_length/btrim, and cannot replace a named
-      // CHECK constraint in place; real PostgreSQL runs the complete migration. Trigger definitions
-      // and the permission-key constraint are asserted separately.
-      await pool.query(sql.split('CREATE OR REPLACE FUNCTION set_updated_at')[0].replace(/DO \$\$[\s\S]*?END \$\$;/g, '').replace(/DROP TRIGGER[\s\S]*?;/g, '').replace(/CREATE TRIGGER[\s\S]*?;/g, '').replace(/CREATE UNIQUE INDEX IF NOT EXISTS party_contacts_one_primary_idx[\s\S]*?;/g, '').replace(/ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text USING entity_id::text;/g, 'ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text;').replace(/ CHECK \(sha256 ~ '\^\[0-9a-f\]\{64\}\$'\)/g, '').replace(/ AND char_length\(currency\) = 3/g, '').replace(/ CHECK \(char_length\(btrim\(reason\)\) >= 10\)/g, '').replace(/ALTER TABLE role_permissions ADD CONSTRAINT role_permissions_permission_key_check CHECK \(permission_key IN \([\s\S]*?\)\);/g, '').replace(/ CHECK \(permission_key IN \([\s\S]*?\)\)/g, '').replace(/ FOR UPDATE/g, ''));
-    }
-  }
+  const pool = await createTestPool();
   await pool.query(`INSERT INTO legal_entities(id,code,name_ar,name_en,country_code,base_currency)
     VALUES($1,'DEMO','شركة','Demo','EG','EGP'),($2,'OTHER','أخرى','Other','EG','EGP')`, [entityId, otherEntityId]);
-  const translate = (text: string, params: unknown[]) => process.env.TEST_DATABASE_URL ? { text, params } : {
-    // pg-mem cannot parse ILIKE ... ESCAPE; real PostgreSQL receives the original query.
-    text: text.replace(/ ESCAPE '!'/g, ''),
-    params: params.map((param) => typeof param === 'string' ? param.replace(/!!/g, '\u0000').replace(/!%/g, '\\%').replace(/!_/g, '\\_').replace(/\u0000/g, '!') : param),
-  };
-  const db = {
-    configured: true,
-    query: async (text: string, params: unknown[] = []) => {
-      const translated = translate(text, params);
-      const r = await pool.query(translated.text, translated.params as never[]);
-      return { rows: r.rows, rowCount: r.rowCount ?? 0 };
-    },
-    transaction: async <T>(work: (client: Queryable) => Promise<T>) => {
-      const client = await pool.connect();
-      const queryable: Queryable = {
-        query: async (text: string, params: unknown[] = []) => {
-          const translated = translate(text, params);
-          const r = await client.query(translated.text, translated.params as never[]);
-          return { rows: r.rows, rowCount: r.rowCount ?? 0 };
-        },
-      };
-      try {
-        await client.query('BEGIN');
-        const result = await work(queryable);
-        await client.query('COMMIT');
-        return result;
-      } catch (error) {
-        await client.query('ROLLBACK');
-        throw error;
-      } finally {
-        client.release();
-      }
-    },
-  } as unknown as DatabaseService;
+  const db = wrapPool(pool);
   const repo = new ProjectsRepository(db);
   const projects = new ProjectsService(repo, db);
   const offline = new OfflineService(db, projects);
@@ -1394,6 +1338,7 @@ describe('Sensitive operation confirmation and API contract helpers (P1-08.2 + P
       'SELECT actor_id,action,target FROM operation_confirmations ORDER BY actor_id', []);
     expect(rows.rows).toHaveLength(2);
     expect(rows.rows[0].target).toBe('project-1');
+
   }, 60000);
 
   it('masks unexpected errors and keeps a stable code in the error body', async () => {
@@ -1423,4 +1368,73 @@ describe('Sensitive operation confirmation and API contract helpers (P1-08.2 + P
     expect(pageMeta(120, { limit: 25, offset: 50 })).toEqual({ total: 120, limit: 25, offset: 50, hasMore: true });
     expect(pageMeta(60, { limit: 25, offset: 50 })).toEqual({ total: 60, limit: 25, offset: 50, hasMore: false });
   });
+});
+
+describe('Phase 1 acceptance: one vertical flow end to end (P1-09.1 + P1-09.2)', () => {
+  it('takes a project from creation to an approved contract with audit evidence', async () => {
+    process.env.NODE_ENV = 'test';
+    const { db, projects, parties, documents, documentAccess, approvals } = await setup();
+    const plan = new ProjectPlanService(db);
+    const manager = { id: 'acceptance-manager', role: 'project_manager' as const };
+    const approver = { id: 'acceptance-approver', role: 'finance_manager' as const };
+
+    const project = await projects.createProject({
+      code: 'ACC-1', nameAr: 'مشروع قبول', nameEn: 'Acceptance project', legalEntityId: entityId, currency: 'EGP',
+    }, manager);
+    const party = await parties.createParty({
+      legalEntityId: entityId, code: 'ACC-PTY', partyType: 'company', nameAr: 'مقاول القبول', nameEn: 'Acceptance contractor', roles: ['contractor'],
+    }, manager);
+    const participant = await plan.createParticipant(project.id, { legalEntityId: entityId, partyId: party.id, role: 'contractor', startsOn: '2026-01-01' }, manager);
+    expect(participant.status).toBe('active');
+    expect((await plan.listParticipants(project.id, entityId))).toHaveLength(1);
+    const phase = await plan.createPhase(project.id, { legalEntityId: entityId, code: 'ACC-P1', nameAr: 'تنفيذ', nameEn: 'Execution', sequence: 1 }, manager);
+    expect(phase.sequence).toBe(1);
+
+    const document = await documents.create({
+      legalEntityId: entityId, projectId: project.id, documentType: 'contract', titleAr: 'عقد القبول', titleEn: 'Acceptance contract', referenceCode: 'ACC-DOC-1',
+    }, manager);
+    const version = await documents.createVersion(document.id, {
+      legalEntityId: entityId, fileName: 'contract.pdf', mimeType: 'application/pdf', sizeBytes: 2048, sha256: 'b'.repeat(64),
+    }, manager);
+    expect(version.versionNumber).toBe(1);
+    const share = await documentAccess.createShare(document.id, { legalEntityId: entityId, granteeType: 'party', granteeId: party.id, permission: 'view' }, manager);
+    expect(share.permission).toBe('view');
+
+    const route = await approvals.createDefinition({
+      legalEntityId: entityId, code: 'ACC-APPROVAL', nameAr: 'اعتماد القبول', nameEn: 'Acceptance approval', documentType: 'contract',
+      steps: [{ sequence: 1, nameAr: 'اعتماد', nameEn: 'Approve', assigneeType: 'actor', assigneeId: approver.id, maxAmount: 100000 }],
+    }, manager);
+    const instance = await approvals.start({
+      legalEntityId: entityId, workflowId: route.id, documentId: document.id, amount: 50000, currency: 'EGP',
+    }, manager);
+    const decided = await approvals.decide(instance.id, { legalEntityId: entityId, action: 'approve' }, approver);
+    expect(decided.status).toBe('approved');
+
+    const audit = await db.query<{ action: string }>(
+      'SELECT action FROM audit_events WHERE legal_entity_id=$1::uuid ORDER BY created_at', [entityId]);
+    const actions = audit.rows.map((r) => r.action);
+    for (const expected of ['project.created', 'party.created', 'project_participant.created', 'project_phase.created',
+      'document.created', 'document_version.created', 'document_share.created', 'workflow.created', 'workflow.started', 'workflow.approve']) {
+      expect(actions).toContain(expected);
+    }
+  }, 90000);
+
+  it('seeds a deterministic synthetic dataset idempotently', async () => {
+    const { db } = await setup();
+    const first = await seedSynthetic(db);
+    const second = await seedSynthetic(db);
+    expect(second.legalEntityId).toBe(first.legalEntityId);
+    expect(second.projectIds).toEqual(first.projectIds);
+    expect(second.partyIds).toEqual(first.partyIds);
+    expect(second.documentId).toBe(first.documentId);
+    expect(second.instanceId).toBe(first.instanceId);
+    const counts = await db.query<{ projects: string; parties: string; phases: string }>(
+      `SELECT
+         (SELECT COUNT(*) FROM projects WHERE code LIKE 'SYN-%') AS projects,
+         (SELECT COUNT(*) FROM parties WHERE code LIKE 'SYN-%') AS parties,
+         (SELECT COUNT(*) FROM project_phases WHERE code LIKE 'SYN-%') AS phases`, []);
+    expect(Number(counts.rows[0].projects)).toBe(2);
+    expect(Number(counts.rows[0].parties)).toBe(2);
+    expect(Number(counts.rows[0].phases)).toBe(3);
+  }, 90000);
 });
