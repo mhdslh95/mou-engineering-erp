@@ -4,6 +4,7 @@ import { ProjectsService } from './projects.service';
 import { ArchiveProjectDto, CreateProjectDto, CreateSiteDto, UpdateProjectDto, UpdateSiteDto } from './projects.dto';
 import { legalEntityId } from '../common/legal-entity-id';
 import {CurrentActor, type Actor, RequirePermission } from '../common/actor';
+import { RequireConfirmation } from '../common/confirmation';
 
 @ApiTags('projects')
 @ApiHeader({ name: 'x-actor-id', required: false })
@@ -24,7 +25,7 @@ export class ProjectsController {
   updateProject(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateProjectDto, @CurrentActor() actor: Actor) {
     return this.service.updateProject(id, dto, actor);
   }
-  @RequirePermission('projects.write') @Post('projects/:id/archive')
+  @RequirePermission('projects.write') @RequireConfirmation('archive') @Post('projects/:id/archive')
   archiveProject(@Param('id', ParseUUIDPipe) id: string, @Body() dto: ArchiveProjectDto, @CurrentActor() actor: Actor) {
     return this.service.archiveProject(id, dto.legalEntityId, dto.expectedVersion, actor);
   }
