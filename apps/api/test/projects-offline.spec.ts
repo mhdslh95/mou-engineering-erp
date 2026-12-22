@@ -1345,5 +1345,21 @@ describe('Workflow definitions and approval transitions (P1-07.1 + P1-07.2)', ()
       legalEntityId: entityId, code: 'BAD-RANGE', nameAr: 'نطاق خطأ', nameEn: 'Bad range', documentType: 'expense',
       steps: [{ sequence: 1, nameAr: 'خطوة', nameEn: 'Step', assigneeType: 'actor', assigneeId: 'x', minAmount: 500, maxAmount: 100 }],
     }, actor)).rejects.toMatchObject({ status: 400 });
+    // A route with a gap would let an approval skip steps, so it is refused.
+    await expect(approvals.createDefinition({
+      legalEntityId: entityId, code: 'GAPPED', nameAr: 'مسار متقطع', nameEn: 'Gapped route', documentType: 'expense',
+      steps: [
+        { sequence: 1, nameAr: 'أولى', nameEn: 'First', assigneeType: 'actor', assigneeId: 'x' },
+        { sequence: 5, nameAr: 'خامسة', nameEn: 'Fifth', assigneeType: 'actor', assigneeId: 'y' },
+      ],
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    // A step with an amount band cannot decide a request that carries no amount.
+    const banded = await approvals.createDefinition({
+      legalEntityId: entityId, code: 'BANDED', nameAr: 'نطاق مبلغ', nameEn: 'Banded route', documentType: 'expense',
+      steps: [{ sequence: 1, nameAr: 'مراجعة', nameEn: 'Review', assigneeType: 'actor', assigneeId: 'approver-5', maxAmount: 1000 }],
+    }, actor);
+    const noAmount = await approvals.start({ legalEntityId: entityId, workflowId: banded.id }, requester);
+    await expect(approvals.decide(noAmount.id, { legalEntityId: entityId, action: 'approve' }, { id: 'approver-5', role: 'viewer' }))
+      .rejects.toMatchObject({ status: 400 });
   }, 60000);
 });
