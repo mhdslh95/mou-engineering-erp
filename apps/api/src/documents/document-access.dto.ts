@@ -8,7 +8,7 @@ const permissions = ['view', 'download', 'edit'] as const;
 export class CreateDocumentShareDto {
   @ApiProperty() @IsUUID() legalEntityId!: string;
   @ApiProperty({ enum: granteeTypes }) @IsIn(granteeTypes) granteeType!: (typeof granteeTypes)[number];
-  @ApiProperty() @IsString() @Length(1, 120) granteeId!: string;
+  @ApiProperty() @IsUUID() granteeId!: string;
   @ApiProperty({ enum: permissions }) @IsIn(permissions) permission!: (typeof permissions)[number];
   @ApiPropertyOptional() @IsOptional() @IsISO8601() expiresAt?: string | null;
 }
