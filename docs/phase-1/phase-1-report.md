@@ -1,5 +1,7 @@
 # Phase 1 report
 
+**Status (22 December 2026): Phase 1 is delivered on `develop` (through PR #34), not on `main`, and is awaiting Mo's approval before the phase is closed.**
+
 ## What Phase 1 delivered
 
 A modular-monolith API (NestJS + PostgreSQL) covering: projects and sites with offline sync and conflict resolution; organization, parties, reference data, catalog, cost centers and numbering; employees and user profiles; local identity with sessions, mandatory TOTP for administrative roles, and hashed, revocable tokens; role-based permissions with entity, branch, department, project, site and cost-center scopes plus time-boxed delegation and financial limits with separation of duties; document metadata, versions with SHA-256, shares, temporary links, upload policy and retention; and configurable approval routes with recorded transitions.
