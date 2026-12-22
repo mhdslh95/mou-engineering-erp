@@ -7,6 +7,7 @@ import type { CreateDocumentLinkDto, CreateDocumentShareDto, UpsertDocumentPolic
 type Row = Record<string, unknown>;
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
 const dateOnly = (v: unknown) => (v == null ? null : iso(v).slice(0, 10));
+// Touched to re-trigger CI on this branch.
 const DEFAULT_MAX_UPLOAD_BYTES = 26214400; // 25 MiB when a legal entity has no policy
 const MAX_LINK_DAYS = 30;
 
