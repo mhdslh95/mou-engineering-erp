@@ -1,3 +1,4 @@
+import { HttpException } from '@nestjs/common';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { newDb } from 'pg-mem';
@@ -37,7 +38,7 @@ import { ProjectPlanService } from '../src/projects/project-plan.service';
 import { DocumentAccessService } from '../src/documents/document-access.service';
 import { ApprovalWorkflowService } from '../src/workflow/approval.service';
 import { ConfirmationGuard } from '../src/common/confirmation';
-import { pageParams, pageMeta } from '../src/common/api-contract';
+import { ApiErrorFilter, pageParams, pageMeta } from '../src/common/api-contract';
 import { EmployeesService } from '../src/employees/employees.service';
 import { AuditSearchService } from '../src/audit-search/audit-search.service';
 import { WorkflowService } from '../src/workflow/workflow.service';
@@ -1371,7 +1372,7 @@ describe('Sensitive operation confirmation and API contract helpers (P1-08.2 + P
   const ctxFor = (headers: Record<string, string>, actorId = 'manager-1') => ({ getHandler: () => ({}), getClass: () => ({}),
     switchToHttp: () => ({ getRequest: () => ({
       header: (name: string) => (name === 'x-actor-id' ? actorId : headers[name]),
-      query: {}, body: { legalEntityId: entityId }, originalUrl: '/api/v1/projects/x/archive',
+      query: {}, body: { legalEntityId: entityId }, params: { id: 'project-1' }, originalUrl: '/api/v1/projects/project-1/archive',
       actor: { id: actorId, role: 'project_manager' },
     }) }) } as never);
 
@@ -1383,6 +1384,8 @@ describe('Sensitive operation confirmation and API contract helpers (P1-08.2 + P
     await expect(guard.canActivate(ctxFor({ 'x-confirm-action': 'delete' }))).rejects.toMatchObject({ status: 428 });
     await expect(guard.canActivate(ctxFor({ 'x-confirm-action': 'archive', 'x-confirm-target': 'project-1' })))
       .rejects.toMatchObject({ status: 428 });
+    await expect(guard.canActivate(ctxFor({ 'x-confirm-action': 'archive', 'x-confirm-target': 'project-9', 'x-idempotency-key': 'wrong-target-key' })))
+      .rejects.toMatchObject({ status: 428 });
     const headers = { 'x-confirm-action': 'archive', 'x-confirm-target': 'project-1', 'x-idempotency-key': 'archive-project-1' };
     await expect(guard.canActivate(ctxFor(headers))).resolves.toBe(true);
     await expect(guard.canActivate(ctxFor(headers))).rejects.toMatchObject({ status: 409 });
@@ -1393,7 +1396,26 @@ describe('Sensitive operation confirmation and API contract helpers (P1-08.2 + P
     expect(rows.rows[0].target).toBe('project-1');
   }, 60000);
 
-  it('caps pagination and reports whether more rows exist', () => {
+  it('masks unexpected errors and keeps a stable code in the error body', async () => {
+    const captured: { status?: number; body?: Record<string, unknown> } = {};
+    const host = { switchToHttp: () => ({
+      getResponse: () => ({ status(code: number) { captured.status = code; return { json(body: unknown) { captured.body = body as Record<string, unknown>; } }; } }),
+      getRequest: () => ({ originalUrl: '/api/v1/projects/x?token=secret', url: '/api/v1/projects/x' }),
+    }) } as never;
+    new ApiErrorFilter().catch(new HttpException({ code: 'confirmation_required', message: 'confirm first' }, 428), host);
+    expect(captured.status).toBe(428);
+    expect(captured.body?.code).toBe('confirmation_required');
+    expect(captured.body?.path).toBe('/api/v1/projects/x');
+    const previousEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    new ApiErrorFilter().catch(new Error('duplicate key value violates unique constraint "projects_code_key"'), host);
+    process.env.NODE_ENV = previousEnv;
+    expect(captured.status).toBe(500);
+    expect(captured.body?.code).toBe('internal_error');
+    expect(String(captured.body?.message)).not.toContain('projects_code_key');
+  });
+
+  it('caps pagination and reports whether rows exist', () => {
     expect(pageParams(undefined)).toEqual({ limit: 50, offset: 0 });
     expect(pageParams({ limit: '5000' }, { maxLimit: 200 })).toEqual({ limit: 200, offset: 0 });
     expect(pageParams({ limit: '0' })).toEqual({ limit: 50, offset: 0 });
