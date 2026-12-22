@@ -112,9 +112,6 @@ export class DocumentAccessService {
       throw new BadRequestException(`File exceeds the ${ceiling} byte limit for this legal entity`);
     }
     if (!policy) return;
-    if (sizeBytes > policy.maxSizeBytes) {
-      throw new BadRequestException(`File exceeds the ${policy.maxSizeBytes} byte limit for this legal entity`);
-    }
     const normalized = mimeType.toLowerCase();
     if (!policy.allowedMimeTypes.includes(normalized)) {
       throw new BadRequestException(`File type ${mimeType} is not allowed for this legal entity`);
@@ -126,7 +123,17 @@ export class DocumentAccessService {
     const policy = await this.getPolicy(entity);
     if (!policy || policy.retentionDays === null) return null;
     const date = new Date(Date.now() + policy.retentionDays * 86400000);
-    return date.toISOString().slice(0, 10);
+    const cairo = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' });
+    return cairo.format(date);
+  }
+
+  /** Flips expired active shares to 'expired' so the unique index releases the slot. */
+  async expireShares(entity: string): Promise<number> {
+    const { rows } = await this.db.query<Row>(
+      `UPDATE document_shares SET status='expired'
+       WHERE legal_entity_id=$1::uuid AND status='active' AND expires_at IS NOT NULL AND expires_at <= now()
+       RETURNING id`, [entity]);
+    return rows.length;
   }
 
   async listShares(documentId: string, entity: string) {
@@ -139,6 +146,12 @@ export class DocumentAccessService {
   async createShare(documentId: string, input: CreateDocumentShareDto, actor: Actor) {
     return this.db.transaction(async (c) => {
       await this.documentRow(documentId, input.legalEntityId, c);
+      if (input.granteeType === 'actor') {
+        const { rows } = await c.query<Row>(
+          "SELECT 1 AS ok FROM user_profiles WHERE actor_id=$1::text AND legal_entity_id=$2::uuid AND status='active'",
+          [input.granteeId, input.legalEntityId]);
+        if (!rows[0]) throw new BadRequestException('Grantee actor has no active profile in the legal entity');
+      }
       if (input.granteeType === 'party') {
         const { rows } = await c.query<Row>(
           'SELECT 1 AS ok FROM parties WHERE id=$1::uuid AND legal_entity_id=$2::uuid', [input.granteeId, input.legalEntityId]);
@@ -250,7 +263,7 @@ export class DocumentAccessService {
         'SELECT (SELECT COUNT(*) FROM user_profiles WHERE legal_entity_id=$2::uuid) AS profiles, EXISTS(SELECT 1 FROM user_profiles WHERE legal_entity_id=$2::uuid AND actor_id=$1::text AND status=\'active\') AS member',
         [actor.id, link.legalEntityId]);
       const scope = memberships[0] ?? {};
-      if (Number(scope.profiles ?? 0) > 0 && !scope.member) {
+      if (!scope.member) {
         throw new ForbiddenException('Actor does not belong to the document legal entity');
       }
       await this.audit(actor, link.legalEntityId, 'document_link.redeemed', 'document_link', link.id, null, { uses: link.uses }, c);
