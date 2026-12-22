@@ -2,14 +2,16 @@
 
 ## What Phase 1 delivered
 
-A modular-monolith API (NestJS + PostgreSQL) and a React/TypeScript web app covering: projects and sites with offline sync and conflict resolution; organization, parties, reference data, catalog, cost centers and numbering; employees and user profiles; local identity with sessions, mandatory TOTP for administrative roles, and hashed, revocable tokens; role-based permissions with entity, branch, department, project, site and cost-center scopes plus time-boxed delegation and financial limits with separation of duties; document metadata, versions with SHA-256, shares, temporary links, upload policy and retention; and configurable approval routes with recorded transitions.
+A modular-monolith API (NestJS + PostgreSQL) covering: projects and sites with offline sync and conflict resolution; organization, parties, reference data, catalog, cost centers and numbering; employees and user profiles; local identity with sessions, mandatory TOTP for administrative roles, and hashed, revocable tokens; role-based permissions with entity, branch, department, project, site and cost-center scopes plus time-boxed delegation and financial limits with separation of duties; document metadata, versions with SHA-256, shares, temporary links, upload policy and retention; and configurable approval routes with recorded transitions.
 
-Every change in the phase reached `develop` through a pull request that ran typecheck, the API and web test suites, and a build against a real PostgreSQL service. Nothing was merged to `main`, no environment or paid resource was created, and no deployment was performed.
+The web app is not at that level yet. It is one React/TypeScript screen over projects, sites, tasks, notifications and the offline queue. Shares, temporary links, upload policy, retention and the approval screens exist in the API only; the web app has no screen for them, and saying otherwise would misdescribe what a user can actually do.
+
+Almost every change in the phase reached `develop` through a pull request that ran typecheck, the API and web test suites, and a build against a real PostgreSQL service. There is one recorded exception: the `EXCHANGE_RATE_MAX` configuration change landed directly on `develop` outside the pull request that documented it, which is why the rule "every change goes through a pull request" was written down afterwards in `docs/phase-1/README.md`. Nothing was merged to `main`, no environment or paid resource was created, and no deployment was performed.
 
 ## How the phase was verified
 
-- **Automated:** the API suite exercises each slice against PostgreSQL in CI, including the acceptance flow that runs one project end to end and the audit trail it leaves. The web suite covers the shell and the offline queue.
-- **Review:** each pull request was reviewed before merge; review findings were either fixed in the same branch or carried into a named follow-up, never dropped silently.
+- **Automated:** the API suite exercises each slice against PostgreSQL in CI. Two acceptance tests carry the vertical flow: one at service level, and one over HTTP through routing, the validation pipe, the permission and confirmation guards and the error filter, covering a successful archive plus the refused paths (403, 428, 409, 400). The web suite covers the shell, the offline queue, and the headers the archive request must send.
+- **Review:** each pull request was reviewed before merge. Review findings were fixed in the same branch, except one that was carried without a named follow-up: the auth-table cleanup interval ran as an unhandled promise rejection. It is fixed now — the sweep logs its failure instead of failing silently — and it is recorded here rather than dropped.
 - **Documentation:** each slice records its rules and its deliberate exclusions in `docs/phase-1/README.md`, decisions that need the owner are recorded in `docs/greenfield-foundation/08-risks-and-owner-decisions.md`, and `docs/phase-1/acceptance-matrix.md` maps every backlog item to its evidence.
 
 ## Decisions taken during the phase
@@ -27,6 +29,8 @@ Every change in the phase reached `develop` through a pull request that ran type
 4. **Owner decisions still open** include the final authority matrix (D-08), the hosting choice, and the retention periods per document type.
 5. **Accessibility** is a review checklist so far; the screens have not been audited one by one against it.
 6. **Synthetic data** exists for acceptance and demos, but no production data migration or import tooling has been written.
+7. **The web app has no sign-in.** It calls the API with a development `x-actor-id: local-manager` header, which a production-like environment refuses, and it has no login screen, token storage or session handling. A login screen for the web is its own slice; until then the web app only works against a development API.
+8. **The web app covers one screen.** Shares, temporary links, upload policy, retention and approval routes are API-only, as noted above.
 
 ## What Phase 2 should start with
 
