@@ -8,7 +8,7 @@ CREATE TABLE IF NOT EXISTS document_shares (
   grantee_id text NOT NULL,
   permission text NOT NULL CHECK (permission IN ('view','download','edit')),
   expires_at timestamptz,
-  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','revoked')),
+  status text NOT NULL DEFAULT 'active' CHECK (status IN ('active','expired','revoked')),
   created_by text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   revoked_by text,
