@@ -1236,10 +1236,15 @@ describe('Document access, temporary links and upload policy (P1-06.3 + P1-06.4)
   }, 60000);
 
   it('shares a document, rejects a duplicate share, revokes it, and redeems a temporary link once', async () => {
-    const { db, documents, documentAccess } = await setup();
+    const { db, documents, documentAccess, userProfiles } = await setup();
+    await userProfiles.create({ legalEntityId: entityId, actorId: 'manager-1', displayNameAr: 'مدير', displayNameEn: 'Manager' }, actor);
+    await userProfiles.create({ legalEntityId: entityId, actorId: 'viewer-9', displayNameAr: 'مطالع', displayNameEn: 'Viewer' }, actor);
     const document = await documents.create({
       legalEntityId: entityId, documentType: 'drawing', titleAr: 'مخطط', titleEn: 'Drawing', referenceCode: 'DOC-2',
     }, actor);
+    await expect(documentAccess.createShare(document.id, {
+      legalEntityId: entityId, granteeType: 'actor', granteeId: 'ghost-7', permission: 'view',
+    }, actor)).rejects.toMatchObject({ status: 400 });
     const share = await documentAccess.createShare(document.id, {
       legalEntityId: entityId, granteeType: 'actor', granteeId: 'viewer-9', permission: 'view',
     }, actor);
