@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ActorHeadersGuard, PermissionGuard } from './common/actor';
+import { ConfirmationGuard } from './common/confirmation';
+import { ApiErrorFilter } from './common/api-contract';
 import { DatabaseModule } from './database/database.module';
 import { HealthModule } from './health/health.module';
 import { OfflineModule } from './offline/offline.module';
@@ -22,6 +24,6 @@ import { AuthorityModule } from './authority/authority.module';
 
 @Module({
   imports: [DatabaseModule, HealthModule, OrganizationModule, PartiesModule, ReferenceModule, CatalogModule, DocumentsModule, WorkflowModule, AuditSearchModule, EmployeesModule, RolesModule, UserProfilesModule, CostCentersModule, NumberingModule, ProjectsModule, OfflineModule, AuthModule, AuthorityModule],
-  providers: [{ provide: APP_GUARD, useClass: ActorHeadersGuard }, { provide: APP_GUARD, useClass: PermissionGuard }],
+  providers: [{ provide: APP_GUARD, useClass: ActorHeadersGuard }, { provide: APP_GUARD, useClass: PermissionGuard }, { provide: APP_GUARD, useClass: ConfirmationGuard }, { provide: APP_FILTER, useClass: ApiErrorFilter }],
 })
 export class AppModule {}
