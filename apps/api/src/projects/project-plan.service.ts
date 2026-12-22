@@ -7,9 +7,11 @@ import type { CreateParticipantDto, CreatePhaseDto, UpdateParticipantDto, Update
 type Row = Record<string, unknown>;
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
 const dateOnly = (v: unknown) => (v == null ? null : iso(v).slice(0, 10));
-// One clock for the expiry rules: UTC calendar date, passed to SQL as a parameter so the sweep
-// and the counters agree and the in-memory test database is not asked for current_date.
-const todayUtc = () => new Date().toISOString().slice(0, 10);
+// One clock for every expiry rule: the Cairo calendar day (the company's working timezone),
+// formatted as YYYY-MM-DD and passed to SQL as a parameter so the sweep, the counters and the
+// derived read status can never disagree about which day it is.
+const cairoDay = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' });
+const today = () => cairoDay.format(new Date());
 
 // A phase may move forward or be blocked, and completed/cancelled are terminal: a finished phase
 // is corrected by a new phase, not by rewriting history. Recorded in 08-risks-and-owner-decisions §5.
@@ -43,12 +45,16 @@ export interface ProjectDashboard {
 export class ProjectPlanService {
   constructor(private readonly db: DatabaseService) {}
 
-  private mapParticipant(r: Row): ProjectParticipant {
+  private mapParticipant(r: Row, day = today()): ProjectParticipant {
+    const endsOn = dateOnly(r.ends_on);
+    // Reads never write: a participant whose period has passed is reported as ended even before
+    // the sweep has touched the row.
+    const status = String(r.status) === 'active' && endsOn !== null && endsOn < day ? 'ended' : String(r.status);
     return {
       id: String(r.id), projectId: String(r.project_id), partyId: String(r.party_id),
       partyNameAr: r.party_name_ar ? String(r.party_name_ar) : null, partyNameEn: r.party_name_en ? String(r.party_name_en) : null,
-      role: String(r.role), startsOn: dateOnly(r.starts_on), endsOn: dateOnly(r.ends_on),
-      status: String(r.status), notes: r.notes ? String(r.notes) : null,
+      role: String(r.role), startsOn: dateOnly(r.starts_on), endsOn,
+      status, notes: r.notes ? String(r.notes) : null,
       version: Number(r.version), createdAt: iso(r.created_at), updatedAt: iso(r.updated_at),
     };
   }
@@ -79,20 +85,34 @@ export class ProjectPlanService {
 
   // A participant whose period has ended is not current, but its row keeps status='active' until
   // something writes. Rather than derive the status in a partial index (PostgreSQL rejects
-  // current_date there because it is not immutable), the sweep below flips expired rows to 'ended'
-  // on every participant read/write and on a timer in main.ts. Documented in the decisions file.
-  async expireParticipants(entity?: string, c?: Queryable) {
-    const { rows } = await (c ?? this.db).query<Row>(
-      `UPDATE project_participants SET status='ended', updated_by='system:expiry', updated_at=now()
-       WHERE status='active' AND ends_on IS NOT NULL AND ends_on < $2::date
-         AND ($1::uuid IS NULL OR project_id IN (SELECT id FROM projects WHERE legal_entity_id=$1::uuid))
-       RETURNING id`, [entity ?? null, todayUtc()]);
+  // current_date there because it is not immutable), the sweep closes expired rows, bumps their
+  // version so a stale PATCH gets 409, and audits the batch once per project under system:expiry.
+  // It runs on writes and on a timer, never on reads.
+  async expireParticipants(scope: { entity?: string; projectId?: string } = {}, c?: Queryable) {
+    const queryable = c ?? this.db;
+    const { rows } = await queryable.query<Row>(
+      `UPDATE project_participants SET status='ended', version=version+1, updated_by='system:expiry', updated_at=now()
+       WHERE status='active' AND ends_on IS NOT NULL AND ends_on < $3::date
+         AND ($1::uuid IS NULL OR project_id=$1::uuid)
+         AND ($2::uuid IS NULL OR project_id IN (SELECT id FROM projects WHERE legal_entity_id=$2::uuid))
+       RETURNING id, project_id`, [scope.projectId ?? null, scope.entity ?? null, today()]);
+    const byProject = new Map<string, string[]>();
+    for (const row of rows) {
+      const projectId = String(row.project_id);
+      byProject.set(projectId, [...(byProject.get(projectId) ?? []), String(row.id)]);
+    }
+    const systemActor: Actor = { id: 'system:expiry', role: 'system' };
+    for (const [projectId, participantIds] of byProject) {
+      const { rows: projectRows } = await queryable.query<Row>('SELECT legal_entity_id FROM projects WHERE id=$1::uuid', [projectId]);
+      if (!projectRows[0]) continue;
+      await this.audit(systemActor, String(projectRows[0].legal_entity_id), 'project_participant.expired', 'project', projectId, null,
+        { expired: participantIds.length, participantIds }, queryable);
+    }
     return rows.length;
   }
 
   async listParticipants(projectId: string, entity: string) {
     await this.projectRow(projectId, entity);
-    await this.expireParticipants(entity);
     const { rows } = await this.db.query<Row>(
       `SELECT pp.*, p.name_ar AS party_name_ar, p.name_en AS party_name_en
        FROM project_participants pp JOIN parties p ON p.id=pp.party_id
@@ -103,7 +123,7 @@ export class ProjectPlanService {
   async createParticipant(projectId: string, input: CreateParticipantDto, actor: Actor) {
     return this.db.transaction(async (c) => {
       await this.projectRow(projectId, input.legalEntityId, c);
-      await this.expireParticipants(input.legalEntityId, c);
+      await this.expireParticipants({ projectId }, c);
       const party = await c.query<Row>(
         'SELECT 1 AS ok FROM parties WHERE id=$1::uuid AND legal_entity_id=$2::uuid', [input.partyId, input.legalEntityId]);
       if (!party.rows[0]) throw new BadRequestException('Party does not belong to legal entity');
@@ -141,6 +161,7 @@ export class ProjectPlanService {
       const startsOn = input.startsOn !== undefined ? input.startsOn : before.startsOn;
       const endsOn = input.endsOn !== undefined ? input.endsOn : before.endsOn;
       if (startsOn && endsOn && endsOn < startsOn) throw new BadRequestException('Participant end date must be on or after its start date');
+      if (input.status === 'active' && endsOn && endsOn < today()) throw new BadRequestException('Cannot reactivate a participant whose end date has passed');
       const { rows } = await c.query<Row>(
         `UPDATE project_participants SET starts_on=COALESCE($3::date,starts_on), ends_on=COALESCE($4::date,ends_on),
            status=COALESCE($5::text,status), notes=COALESCE($6::text,notes), version=version+1, updated_by=$7, updated_at=now()
@@ -224,7 +245,6 @@ export class ProjectPlanService {
 
   async dashboard(projectId: string, entity: string): Promise<ProjectDashboard> {
     const project = await this.projectRow(projectId, entity);
-    await this.expireParticipants(entity);
     const { rows } = await this.db.query<Row>(
       `SELECT
          (SELECT COUNT(*) FROM project_participants WHERE project_id=$1::uuid AND status='active'
@@ -238,11 +258,11 @@ export class ProjectPlanService {
          (SELECT COUNT(*) FROM workflow_tasks WHERE project_id=$1::uuid) AS tasks,
          (SELECT COUNT(*) FROM workflow_tasks WHERE project_id=$1::uuid AND status IN ('open','in_progress')) AS tasks_open,
          (SELECT COUNT(*) FROM documents WHERE project_id=$1::uuid) AS documents`,
-      [projectId, todayUtc()]);
+      [projectId, today()]);
     const row = rows[0] ?? {};
     const byRole = await this.db.query<Row>(
       `SELECT role, COUNT(*) AS total FROM project_participants WHERE project_id=$1::uuid AND status='active'
-         AND (ends_on IS NULL OR ends_on >= $2::date) GROUP BY role`, [projectId, todayUtc()]);
+         AND (ends_on IS NULL OR ends_on >= $2::date) GROUP BY role`, [projectId, today()]);
     const roles: Record<string, number> = {};
     for (const r of byRole.rows) roles[String(r.role)] = Number(r.total);
     return {
