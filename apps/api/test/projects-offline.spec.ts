@@ -1159,6 +1159,28 @@ describe('Project plan integrity follow-up (dates, expiry, status policy)', () =
     expect(raw.rows[0].status).toBe('active');
   }, 60000);
 
+  it('keeps a stored calendar date unchanged for projects and participants', async () => {
+    const { db, projects, parties } = await setup();
+    const plan = new ProjectPlanService(db);
+    const project = await projects.createProject({
+      code: 'PRJ-DATE', nameAr: 'مشروع', nameEn: 'Dates', legalEntityId: entityId, currency: 'EGP',
+      startDate: '2026-01-01', plannedEndDate: '2026-03-31',
+    }, actor);
+    expect(project.startDate).toBe('2026-01-01');
+    expect(project.plannedEndDate).toBe('2026-03-31');
+    const party = await parties.createParty({ legalEntityId: entityId, code: 'PTY-DATE', partyType: 'company', nameAr: 'طرف', nameEn: 'Party', roles: ['contractor'] }, actor);
+    const participant = await plan.createParticipant(project.id, {
+      legalEntityId: entityId, partyId: party.id, role: 'contractor', startsOn: '2026-01-01', endsOn: '2026-03-31',
+    }, actor);
+    expect(participant.startsOn).toBe('2026-01-01');
+    expect(participant.endsOn).toBe('2026-03-31');
+    const listed = await plan.listParticipants(project.id, entityId);
+    expect(listed[0].startsOn).toBe('2026-01-01');
+    const phase = await plan.createPhase(project.id, { legalEntityId: entityId, code: 'PH-DATE', nameAr: 'مرحلة', nameEn: 'Phase', plannedStart: '2026-01-01', plannedEnd: '2026-03-31' }, actor);
+    expect(phase.plannedStart).toBe('2026-01-01');
+    expect(phase.plannedEnd).toBe('2026-03-31');
+  }, 60000);
+
   it('rejects reactivating a participant whose end date has passed', async () => {
     const { db, projects, parties } = await setup();
     const plan = new ProjectPlanService(db);
