@@ -108,6 +108,24 @@ export async function seedSynthetic(db: DatabaseService, actorId = 'system:synth
       [randomUUID(), legalEntityId, documentId, 'a'.repeat(64), actorId]);
   }
 
+  // A share and an entity policy so a demo walks the same path the acceptance test does:
+  // a document visible to one party under the entity's upload and retention policy.
+  const shares = await db.query<{ count: string }>('SELECT COUNT(*) AS count FROM document_shares WHERE document_id=$1::uuid', [documentId]);
+  if (Number(shares.rows[0]?.count ?? 0) === 0 && partyIds[1]) {
+    await db.query(
+      `INSERT INTO document_shares(id,legal_entity_id,document_id,grantee_type,grantee_id,permission,created_by)
+       VALUES($1,$2::uuid,$3::uuid,'party',$4,'view',$5)`,
+      [randomUUID(), legalEntityId, documentId, partyIds[1], actorId]);
+  }
+
+  const policies = await db.query<{ count: string }>('SELECT COUNT(*) AS count FROM document_policies WHERE legal_entity_id=$1::uuid', [legalEntityId]);
+  if (Number(policies.rows[0]?.count ?? 0) === 0) {
+    await db.query(
+      `INSERT INTO document_policies(id,legal_entity_id,max_size_bytes,allowed_mime_types,retention_days,created_by,updated_by)
+       VALUES($1,$2::uuid,26214400,'application/pdf,image/png',1825,$3,$3)`,
+      [randomUUID(), legalEntityId, actorId]);
+  }
+
   const workflows = await db.query<{ id: string }>("SELECT id FROM workflow_definitions WHERE legal_entity_id=$1::uuid AND code='SYN-APPROVAL'", [legalEntityId]);
   let workflowId: string | null = workflows.rows[0]?.id ?? null;
   if (!workflowId) {
