@@ -44,11 +44,17 @@ export class ConfirmationGuard implements CanActivate {
     const idempotencyKey = req.header('x-idempotency-key') ?? '';
     if (!confirmedAction) throw unconfirmed(`This operation requires the x-confirm-action header set to ${action}`);
     if (confirmedAction !== action) throw unconfirmed(`x-confirm-action must be ${action}`);
+    const expectedTarget = typeof req.params?.id === 'string' ? req.params.id : typeof req.body?.id === 'string' ? req.body.id : '';
     if (!target) throw unconfirmed('This operation requires the x-confirm-target header naming the object');
+    if (expectedTarget && target !== expectedTarget) {
+      throw unconfirmed('x-confirm-target must match the object this request acts on');
+    }
     if (idempotencyKey.length < 8) throw unconfirmed('This operation requires an x-idempotency-key header of at least 8 characters');
     const actor = req.actor;
     const actorId = actor?.id ?? 'unauthenticated';
     const entity = typeof req.body?.legalEntityId === 'string' ? req.body.legalEntityId : null;
+    const cutoff = new Date(Date.now() - 86400000).toISOString();
+    await this.db.query('DELETE FROM operation_confirmations WHERE created_at < $1::timestamptz', [cutoff]);
     try {
       await this.db.query(
         `INSERT INTO operation_confirmations(id,actor_id,action,target,idempotency_key,legal_entity_id)
