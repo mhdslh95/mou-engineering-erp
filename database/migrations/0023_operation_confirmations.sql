@@ -8,6 +8,6 @@ CREATE TABLE IF NOT EXISTS operation_confirmations (
   idempotency_key text NOT NULL,
   legal_entity_id uuid,
   created_at timestamptz NOT NULL DEFAULT now(),
-  UNIQUE (actor_id, idempotency_key)
+  UNIQUE (actor_id, action, target, idempotency_key)
 );
 CREATE INDEX IF NOT EXISTS operation_confirmations_action_idx ON operation_confirmations(action, created_at);
