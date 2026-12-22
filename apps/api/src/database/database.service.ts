@@ -1,5 +1,10 @@
 import { Injectable, OnModuleDestroy } from '@nestjs/common';
-import { Pool, PoolClient } from 'pg';
+import { Pool, PoolClient, types } from 'pg';
+
+// A PostgreSQL `date` is a calendar day, not an instant. node-postgres turns it into a JS Date at
+// local midnight, which shifts a day backwards as soon as it is serialized to UTC (Egypt is UTC+2),
+// so every module reading a date column reported the previous day. Keep the raw YYYY-MM-DD text.
+types.setTypeParser(1082, (value) => value);
 
 export interface QueryResult<T> { rows: T[]; rowCount: number; }
 export interface Queryable {

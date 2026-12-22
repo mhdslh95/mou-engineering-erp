@@ -7,7 +7,7 @@ import type { Actor } from '../common/actor';
 
 type Row = Record<string, unknown>;
 const iso = (v: unknown): string => v instanceof Date ? v.toISOString() : String(v);
-const dateOnly = (v: unknown): string | null => v == null ? null : iso(v).slice(0, 10);
+const dateOnly = (v: unknown): string | null => v == null ? null : typeof v === 'string' ? v.slice(0, 10) : iso(v).slice(0, 10);
 const num = (v: unknown): number | null => v == null ? null : Number(v);
 export const mapProject = (r: Row): Project => ({
   id: String(r.id), code: String(r.code), nameAr: String(r.name_ar), nameEn: String(r.name_en),
@@ -52,7 +52,7 @@ export class ProjectsRepository {
     const id = input.id ?? randomUUID();
     const { rows } = await this.q(client).query<Row>(`
       INSERT INTO projects (id,code,name_ar,name_en,legal_entity_id,branch_id,status,currency,start_date,planned_end_date,manager_name,created_by,updated_by)
-      SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$12 WHERE EXISTS (SELECT 1 FROM legal_entities WHERE id=$5) AND ($6::uuid IS NULL OR EXISTS (SELECT 1 FROM branches WHERE id=$6 AND legal_entity_id=$5)) RETURNING *`,
+      SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9::date,$10::date,$11,$12,$12 WHERE EXISTS (SELECT 1 FROM legal_entities WHERE id=$5) AND ($6::uuid IS NULL OR EXISTS (SELECT 1 FROM branches WHERE id=$6 AND legal_entity_id=$5)) RETURNING *`,
       [id,input.code,input.nameAr,input.nameEn,input.legalEntityId,input.branchId ?? null,input.status ?? 'planned',input.currency,input.startDate ?? null,input.plannedEndDate ?? null,input.managerName ?? null,actor.id]);
     return rows[0] ? mapProject(rows[0]) : null;
   }
