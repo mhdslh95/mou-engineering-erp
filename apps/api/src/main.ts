@@ -20,10 +20,12 @@ async function bootstrap(): Promise<void> {
     const config = new DocumentBuilder().setTitle('MOu Engineering ERP API').setVersion('0.1.0').build();
     SwaggerModule.setup('api/docs', app, SwaggerModule.createDocument(app, config));
   }
-  const cleanup = setInterval(() => { void app.get(AuthService).cleanupAuthTables(); }, 6 * 60 * 60 * 1000);
-  cleanup.unref();
   const projectPlan = app.get(ProjectPlanService);
   const logger = new Logger('Bootstrap');
+  const runAuthCleanup = () => app.get(AuthService).cleanupAuthTables()
+    .catch((error: unknown) => logger.warn(`auth table cleanup failed: ${error instanceof Error ? error.message : String(error)}`));
+  const cleanup = setInterval(() => { void runAuthCleanup(); }, 6 * 60 * 60 * 1000);
+  cleanup.unref();
   const sweepParticipants = () => projectPlan.expireParticipants()
     .catch((error: unknown) => logger.warn(`participant expiry sweep failed: ${error instanceof Error ? error.message : String(error)}`));
   void sweepParticipants();
