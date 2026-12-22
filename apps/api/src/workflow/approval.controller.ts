@@ -18,7 +18,7 @@ export class ApprovalWorkflowController {
   get(@Param('id', ParseUUIDPipe) id: string, @Query('legalEntityId') entity?: string) {
     return this.service.getDefinition(id, legalEntityId(entity));
   }
-  @RequirePermission('tasks.write') @Post('workflows')
+  @RequirePermission('roles.manage') @Post('workflows')
   create(@Body() dto: CreateWorkflowDto, @CurrentActor() actor: Actor) {
     return this.service.createDefinition(dto, actor);
   }
