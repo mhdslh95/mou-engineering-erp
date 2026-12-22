@@ -29,7 +29,8 @@ CREATE TABLE IF NOT EXISTS workflow_steps (
   max_amount numeric(18,2) CHECK (max_amount IS NULL OR max_amount >= 0),
   escalation_after_hours integer CHECK (escalation_after_hours IS NULL OR escalation_after_hours > 0),
   escalation_actor_id text,
-  UNIQUE (workflow_id, sequence)
+  UNIQUE (workflow_id, sequence),
+  CHECK (max_amount IS NULL OR min_amount IS NULL OR max_amount >= min_amount)
 );
 
 CREATE TABLE IF NOT EXISTS workflow_instances (
