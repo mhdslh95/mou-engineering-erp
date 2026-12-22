@@ -47,6 +47,9 @@ import { SyncOfflineOperationsDto } from '../src/offline/offline.dto';
 const actor = { id: 'manager-1', role: 'project_manager' as const };
 const entityId = '11111111-1111-4111-8111-111111111111';
 const otherEntityId = '12121212-1212-4121-8121-121212121212';
+// Same clock the service uses: the Cairo calendar day.
+const cairoToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const daysAgo = (days: number) => { const d = new Date(`${cairoToday()}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - days); return d.toISOString().slice(0, 10); };
 
 const realDatabaseUrl = process.env.TEST_DATABASE_URL;
 const itRealDatabase = realDatabaseUrl ? it : it.skip;
@@ -1138,25 +1141,70 @@ describe('Project plan integrity follow-up (dates, expiry, status policy)', () =
       .rejects.toMatchObject({ status: 409, response: { code: 'invalid_status_transition', from: 'completed', to: 'planned' } });
   }, 60000);
 
-  itRealDatabase('closes expired participants so the role can be reassigned', async () => {
+  it('reports expired participants as ended on read without writing, and counts only current ones', async () => {
     const { db, projects, parties } = await setup();
     const plan = new ProjectPlanService(db);
     const project = await projects.createProject({ code: 'PRJ-EXP', nameAr: 'مشروع', nameEn: 'Expiry', legalEntityId: entityId, currency: 'EGP' }, actor);
-    const party = await parties.createParty({ legalEntityId: entityId, code: 'PTY-EXP', partyType: 'company', nameAr: 'طرف', nameEn: 'Party', roles: ['contractor'] }, actor);
-    const expired = await plan.createParticipant(project.id, {
-      legalEntityId: entityId, partyId: party.id, role: 'contractor', startsOn: '2020-01-01', endsOn: '2020-12-31',
-    }, actor);
-    expect(expired.status).toBe('active');
+    const currentParty = await parties.createParty({ legalEntityId: entityId, code: 'PTY-CUR', partyType: 'company', nameAr: 'حالي', nameEn: 'Current', roles: ['client'] }, actor);
+    const pastParty = await parties.createParty({ legalEntityId: entityId, code: 'PTY-PAST', partyType: 'company', nameAr: 'منتهي', nameEn: 'Past', roles: ['contractor'] }, actor);
+    const current = await plan.createParticipant(project.id, { legalEntityId: entityId, partyId: currentParty.id, role: 'client', endsOn: cairoToday() }, actor);
+    const past = await plan.createParticipant(project.id, { legalEntityId: entityId, partyId: pastParty.id, role: 'contractor', endsOn: daysAgo(1) }, actor);
     const listed = await plan.listParticipants(project.id, entityId);
-    expect(listed[0].status).toBe('ended');
-    const renewed = await plan.createParticipant(project.id, {
-      legalEntityId: entityId, partyId: party.id, role: 'contractor', startsOn: '2026-01-01',
-    }, actor);
-    expect(renewed.status).toBe('active');
+    expect(listed.find((p) => p.id === current.id)?.status).toBe('active');
+    expect(listed.find((p) => p.id === past.id)?.status).toBe('ended');
     const dashboard = await plan.dashboard(project.id, entityId);
     expect(dashboard.participants.total).toBe(1);
-    expect(dashboard.participants.byRole.contractor).toBe(1);
+    expect(dashboard.participants.byRole.client).toBe(1);
+    expect(dashboard.participants.byRole.contractor).toBeUndefined();
+    // Reads never write: the expired row is still 'active' in the database until the sweep runs.
+    const raw = await db.query<{ status: string }>('SELECT status FROM project_participants WHERE id=$1::uuid', [past.id]);
+    expect(raw.rows[0].status).toBe('active');
   }, 60000);
+
+  it('rejects reactivating a participant whose end date has passed', async () => {
+    const { db, projects, parties } = await setup();
+    const plan = new ProjectPlanService(db);
+    const project = await projects.createProject({ code: 'PRJ-REACT', nameAr: 'مشروع', nameEn: 'Reactivate', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const party = await parties.createParty({ legalEntityId: entityId, code: 'PTY-REACT', partyType: 'company', nameAr: 'طرف', nameEn: 'Party', roles: ['contractor'] }, actor);
+    const participant = await plan.createParticipant(project.id, {
+      legalEntityId: entityId, partyId: party.id, role: 'contractor', startsOn: daysAgo(30), endsOn: daysAgo(1),
+    }, actor);
+    await expect(plan.updateParticipant(participant.id, { legalEntityId: entityId, expectedVersion: 1, status: 'active' }, actor))
+      .rejects.toMatchObject({ status: 400 });
+  }, 60000);
+
+  itRealDatabase('expires participants inside one legal entity only, with a version bump and one audit per project', async () => {
+    const { db, projects, parties, pool } = await setup();
+    const plan = new ProjectPlanService(db);
+    const projectA = await projects.createProject({ code: 'PRJ-EXA', nameAr: 'مشروع أ', nameEn: 'Project A', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const partyA = await parties.createParty({ legalEntityId: entityId, code: 'PTY-EXA', partyType: 'company', nameAr: 'طرف أ', nameEn: 'Party A', roles: ['contractor'] }, actor);
+    const projectB = await projects.createProject({ code: 'PRJ-EXB', nameAr: 'مشروع ب', nameEn: 'Project B', legalEntityId: otherEntityId, currency: 'EGP' }, actor);
+    const partyB = await parties.createParty({ legalEntityId: otherEntityId, code: 'PTY-EXB', partyType: 'company', nameAr: 'طرف ب', nameEn: 'Party B', roles: ['contractor'] }, actor);
+    const expiredA = await plan.createParticipant(projectA.id, { legalEntityId: entityId, partyId: partyA.id, role: 'contractor', startsOn: daysAgo(60), endsOn: daysAgo(1) }, actor);
+    const expiredB = await plan.createParticipant(projectB.id, { legalEntityId: otherEntityId, partyId: partyB.id, role: 'contractor', startsOn: daysAgo(60), endsOn: daysAgo(1) }, actor);
+
+    expect(await plan.expireParticipants({ entity: entityId })).toBe(1);
+    const a = await pool.query<{ status: string; version: number }>('SELECT status,version FROM project_participants WHERE id=$1::uuid', [expiredA.id]);
+    expect(a.rows[0].status).toBe('ended');
+    expect(Number(a.rows[0].version)).toBe(2);
+    const b = await pool.query<{ status: string }>('SELECT status FROM project_participants WHERE id=$1::uuid', [expiredB.id]);
+    expect(b.rows[0].status).toBe('active');
+
+    await expect(plan.updateParticipant(expiredA.id, { legalEntityId: entityId, expectedVersion: 1, notes: 'stale' }, actor))
+      .rejects.toMatchObject({ status: 409 });
+
+    const audit = await pool.query<{ actor_id: string; actor_role: string; entity_id: string }>(
+      `SELECT actor_id,actor_role,entity_id FROM audit_events WHERE action='project_participant.expired'`);
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0].actor_id).toBe('system:expiry');
+    expect(audit.rows[0].entity_id).toBe(projectA.id);
+
+    // A scoped sweep by project touches only that project.
+    expect(await plan.expireParticipants({ projectId: projectB.id })).toBe(1);
+    const b2 = await pool.query<{ status: string }>('SELECT status FROM project_participants WHERE id=$1::uuid', [expiredB.id]);
+    expect(b2.rows[0].status).toBe('ended');
+  }, 60000);
+
 });
 
 describe('Document access, temporary links and upload policy (P1-06.3 + P1-06.4)', () => {

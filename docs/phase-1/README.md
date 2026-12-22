@@ -1,245 +1,1263 @@
-# Phase 1 — First Vertical Slice: Projects & Sites
-
-Branch: `phase/1-projects-sites-vertical` → PR to `develop`. No merge to `main`, no deployment, no cloud resources or providers.
-
-## Delivered
-
-- npm-workspaces monorepo: `apps/web`, `apps/api`, `packages/contracts`, `database/migrations`, `docs`, `tests`.
-- Fixed stack: React + TypeScript strict, Tailwind + shadcn/ui-style components + Lucide, Node + NestJS modular monolith, PostgreSQL.
-- First complete vertical module: legal entities/branches reference data, projects, and sites from PostgreSQL migration → NestJS API → React Arabic RTL UI.
-- Project/site create, list/search, update with optimistic version checks, project archive, audit events.
-- Offline foundation: client operation IDs, idempotency keys, local queue, sync endpoint, duplicate detection, version-conflict records, and explicit keep-server/apply-client resolution. Full field operation remains Phase 2.
-- Temporary local actor headers (`x-actor-id`, `x-actor-role`) enforce a server-side viewer write block until the identity module is built. This is not production authentication.
-
-## Local run
-
-Prerequisite: a local PostgreSQL database you control. No provider or resource is created by these commands.
-
-```bash
-npm install
-cp .env.example .env # set local DATABASE_URL only; never commit .env
-npm run db:migrate
-npm run db:seed
-npm run dev:api
-npm run dev:web
-```
-
-API: `http://localhost:3000/api/v1`  
-Swagger: `http://localhost:3000/api/docs`  
-Web: `http://localhost:5173`
-
-## Verification
-
-```bash
-npm run typecheck
-npm test
-npm run build
-```
-
-GitHub Actions CI runs `npm ci`, shared-contract build, typecheck, tests, and build on every PR to `develop`. API tests run the real migration and repository/service logic against `pg-mem` (in-memory PostgreSQL-compatible test database), covering project/site persistence, version updates, offline DTO validation and batch limits, per-operation failure isolation, idempotent replay with stored conflict/failed status, conflict recording/resolution, and viewer write denial. Web tests cover Arabic UI rendering, the offline queue, and HTTP-error versus network-failure classification: only fetch rejections enter the offline queue; HTTP errors are shown with the server message.
-
-## Boundaries and next Phase 1 work
-
-- D-08, D-09, and D-12 remain phase decisions, not assumptions.
-- Next: real identity/sessions/permissions, organization/master-data expansion, documents, workflow, and broader acceptance tests.
-- No production deployment or provider selection is included.
-
-
-## Review-hardening PR
-
-- Nest feature modules: `DatabaseModule` (global, exports `DatabaseService`), `ProjectsModule` (exports `ProjectsService`), `OfflineModule` (imports `ProjectsModule`, exports `OfflineService`), and `HealthModule`.
-- Legal-entity isolation: branches, projects, sites, offline operations/conflicts, and audit events are scoped by `legalEntityId`; project branch assignment and site project ownership are checked against that entity in SQL/service logic.
-- Production safety: temporary `x-actor-*` headers are rejected in `staging`/`production`, actor resolution falls back to viewer there, and Swagger is disabled outside development-like environments.
-- Migration `0002_review_hardening.sql` adds legal-entity scope columns, `offline_operations(status, created_at)`, a unique index on `sync_conflicts(operation_id)`, supporting entity/status indexes, `sync_conflicts.updated_at`, and `updated_at` triggers for legal entities, branches, projects, sites, offline operations, and sync conflicts.
-- API tests use a real PostgreSQL service in CI through `TEST_DATABASE_URL`, with an isolated schema per setup, full migrations, concurrent idempotency replay, failed-operation persistence, audit assertions, and rollback verification. Without `TEST_DATABASE_URL`, local tests fall back to `pg-mem` and the rollback-only test is skipped because pg-mem does not implement transaction rollback.
-- Web UI now selects legal entity, branch, project status, and site status explicitly; archive/resolve errors are shown to the user; stats icons are typed without `@ts-expect-error`.
-
-
-## Organization master data and review notes
-
-- Organization vertical slice: legal entities, branches, and departments with create/list/update/archive, optimistic versions, legal-entity scoping, audit events, API DTO validation, and Arabic RTL UI forms/lists.
-- **Important security boundary:** the client-supplied `legalEntityId` filter is data **scoping**, not access control. It prevents accidental cross-entity mixing in queries, but it does not prove the caller is authorized for that entity. When the identity/session module is built, the authorized legal entity (and branch/project/site scopes) must come from the authenticated session and server-side permissions; client values may only select among scopes the session already grants.
-- Offline batches isolate every operation, including validation failures before duplicate lookup; a missing-field operation returns/records `failed` and later operations still run.
-- Idempotency uniqueness is composite `(legal_entity_id, idempotency_key)` from migration `0003_organization_and_idempotency_scope.sql`, so the same client key can be reused under different legal entities.
-- Creating a project with a nonexistent legal entity returns HTTP 400 with a clear message instead of a database 500.
-- Before applying the `sync_conflicts(operation_id)` unique index to a database that may contain legacy duplicates, run:
-  `SELECT operation_id, count(*) FROM sync_conflicts GROUP BY operation_id HAVING count(*) > 1;`
-  Deliberately resolve/merge duplicates first (keep the open or latest reviewed conflict; preserve the rest in audit notes). Migrations 0002/0003 include a preflight check that fails with an actionable message if duplicates remain.
-
-
-## Parties, contacts, and review fixes
-
-- Parties & Contacts vertical slice: parties scoped by legal entity, company/person type, multiple roles, tax ID, optimistic versions, archive, audit, contacts with a single primary contact maintained transactionally, DTO validation, and Arabic RTL UI.
-- All `legalEntityId` query parameters are UUID-validated before database access; malformed values return HTTP 400 instead of 500.
-- Duplicate codes for legal entities, branches, departments, and parties return HTTP 409 with a clear message.
-- A legal entity with branches, departments, or projects cannot be archived; the API returns HTTP 409 with dependency counts until Mo approves another policy.
-- Migration 0003 finds legacy single-column unique constraints on `offline_operations.idempotency_key` through `pg_constraint` instead of relying only on a fixed constraint name.
-- Legacy offline rows with `legal_entity_id IS NULL` are not protected by the composite unique index because PostgreSQL treats NULLs as distinct; backfill or clean them before relying on uniqueness for those rows.
-
-
-## Reference data and review fixes
-
-- PostgreSQL partial unique index guarantees one active primary contact per party: `party_contacts(party_id) WHERE is_primary AND status='active'`.
-- Removed duplicate `legal_entities_code_unique_idx` from migration 0004; migration 0005 drops it on databases that already applied the earlier draft, and the down migration intentionally does not recreate it because `legal_entities.code` already has UNIQUE from 0001.
-- `listParties`/`getParty` aggregate roles with `json_agg` in one query instead of N+1 role queries.
-- `legalEntityId` UUID validation is centralized in `apps/api/src/common/legal-entity-id.ts` and used by Projects, Organization, Offline, Parties, and Reference controllers.
-- **tax_id decision:** `parties.tax_id` is intentionally not unique. The same real-world party may appear under multiple legal entities/roles, identifiers differ by country, and imported/legacy values may repeat. It is indexed for lookup and duplicate review, but duplicate tax_id alone does not block creation.
-- Reference Data vertical: countries, currencies, units of measure, and legal-entity-scoped exchange rates with effective dates, duplicate 409 handling, audit for exchange rates, DTO validation, and Arabic RTL UI.
-
-
-## Catalog and reference-data completion
-
-- Exchange rates and global reference data (countries, currencies, units) support PATCH update and archive with optimistic versions.
-- Global reference changes are audited with `legal_entity_id = NULL`; migration 0006 changes `audit_events.entity_id` to text so code-identified records such as EG/EGP can be audited.
-- Exchange-rate effective dates use `@IsDateString`, so impossible dates such as 2026-13-45 return validation 400 instead of database 500.
-- Seed includes Egypt and regional countries, EGP plus nine major/regional currencies, and basic construction units so the UI has usable reference data after `npm run db:seed`.
-- Backlog P1-04.3a records logical exchange-rate validation before financial calculations: pair-specific reasonable bounds, deviation from latest/inverse rate, and human review for outliers.
-- Catalog vertical: entity-scoped materials, equipment types, and trades with category, optional unit, specification, duplicate-code 409, version/archive/audit, DTO validation, and Arabic RTL UI.
-
-
-## Documents metadata and seed separation
-
-- Seeds are separated: `npm run db:seed` / `db:seed:reference` loads only reference data and is safe for real environments. Demo company/branch/project/site data loads only through `db:seed:demo` with explicit `ALLOW_DEMO_SEED=true` on a disposable demo database.
-- Catalog creation/update requires an active unit when `unitId` is supplied; archived units are rejected.
-- Catalog `itemType` filter validates against material/equipment_type/trade and returns HTTP 400 for invalid values.
-- **Exchange-rate correction policy:** do not silently rewrite a rate that may have been used. Archive the incorrect rate and create a new corrected rate with its effective date/source; PATCH is for metadata/status correction before use, while financial correction history remains explicit.
-- Documents Metadata vertical: entity-scoped documents linked optionally to project/site/party, reference-code uniqueness, version/archive/audit, immutable document version metadata with file name/MIME/size/SHA-256/storage key, duplicate-hash 409, DTO validation, and Arabic RTL UI. Binary storage provider/upload remains a later approved integration; this slice does not create storage resources.
-
-
-## Workflow tasks and notifications
-
-- Document version unique conflicts are distinguished by PostgreSQL `error.constraint` (`document_versions_version_number_unique` vs `document_versions_sha256_unique`), not by stringifying the error.
-- Workflow vertical: entity-scoped tasks optionally linked to project/site/party/document, assignee/priority/due date, controlled status transitions, optimistic version/audit, comments, and in-app notifications for assignment/status/comment with mark-read. External email/push delivery remains a later approved provider integration; no provider or resources are created.
-
-
-## Notification privacy and audit/search
-
-- Notification list/mark-read are bound to the authenticated actor ID from the server context, never a client-supplied recipient ID. Self-notifications are suppressed, and assignment plus status changes in one task update produce one merged `task.updated` notification.
-- `notifications.type` is constrained to task.assigned/task.status_changed/task.updated/task.comment.
-- Task comments are recorded in `audit_events` as `task_comment.created`.
-- Audit/Search vertical: entity-scoped audit-event list with entity/action/actor filters, and master search across projects, parties, catalog items, documents, and workflow tasks. Search requires at least two characters and does not cross legal-entity scope.
-
-
-## Audit pagination, safe search, and employees
-
-- Audit events support from/to date filters and offset pagination (`limit` capped at 100, `offset`, `total`) instead of a fixed LIMIT.
-- Master search escapes `!`, `%`, and `_` in user input and uses `ILIKE ... ESCAPE '!'`, so wildcard-only searches do not return everything. Sites and employees are included in unified search.
-- Employees vertical: entity-scoped basic employee master data with optional branch/department scope validation, unique code, job title/contact, version/archive/audit, DTO validation, and Arabic RTL UI. Payroll/HR lifecycle remains Phase 4.
-
-
-## Roles and permissions foundation
-
-- Entity-scoped roles with a fixed permission-key catalog, unique role code, version/archive/audit, and DTO validation.
-- Role assignments bind an actor ID to a role, optionally scoped to a project/site, with duplicate active assignment protection and archive.
-- Permission check is bound to the server actor ID and legal-entity/project/site scope. This is the authorization data foundation; real identity/session and the D-08 role/financial-limit/separation-of-duties matrix remain pending owner decisions before enforcement replaces temporary actor headers.
-
-
-## Review fixes and user profiles
-
-- Employee department scope now requires the department to have no branch or the same branch selected for the employee.
-- All list/unified searches share `escapeLike`/`containsPattern` and `ILIKE ... ESCAPE '!'`.
-- Audit pagination computes `COUNT(*)` only on the first page (`offset=0`); later pages return `total: null` for the client to retain the first-page total.
-- User Profiles vertical: entity-scoped actor profile optionally linked to an employee, unique actor/employee per entity, version/archive/audit, DTO validation, and Arabic RTL UI. Credentials/session remain a later identity integration; no secrets are stored.
-
-
-## Permission enforcement and cost centers
-
-**Important history:** Roles/permissions/user profiles in PR #12 were data structures only and were **not enforced** until this PR. This PR registers `PermissionGuard` globally in `AppModule`, annotates controllers with the required permission, resolves the actor through an active `user_profiles` row, and derives authorization solely from active `role_assignments`. The client no longer sends `x-actor-role`, and no server code trusts a client-supplied role.
-
-Development still uses `x-actor-id` only as an identity assertion selecting the profile; it is not production authentication. Staging/production reject that assertion, so a verified session/SSO principal must replace it before production enablement. Bootstrap is fail-closed by default: an entity/global scope with no active user profiles is denied unless `ALLOW_PERMISSION_BOOTSTRAP=true` is explicitly set in a non-production-like environment. The flag is ignored in staging/production and must be turned off immediately after creating the initial administrator profile/role. `permissions/check` uses the resolved actor identity, never a client-supplied actor ID.
-
-Archiving a role with active assignments is blocked with HTTP 409 and `activeAssignments` count.
-
-Cost Centers vertical: entity-scoped cost centers optionally linked to a project/department, unique code, scope validation, version/archive/audit, DTO validation, permission enforcement, and Arabic RTL UI.
-
-
-
-## Numbering rules
-
-Entity-scoped numbering rules by document type and optional project, with prefix/padding/next value/reset-period metadata, one active rule per scope/type, version/archive/audit, DTO validation, permission enforcement, Arabic RTL UI, and atomic generation (`UPDATE ... next_value=next_value+1 RETURNING`) so concurrent callers cannot receive the same number. Reset-period execution is metadata only until scheduled period-close rules are approved.
-
-
-Permission guard notes: entity IDs are validated with the strict shared UUID helper before database queries. Audit `actor_role` records the resolved `profile:<profileId>` when available, otherwise `permission:<permissionUsed>`, instead of a guessed admin/project-manager/viewer role. `HealthController` intentionally has no permission requirement so liveness checks remain public. `GET /legal-entities` is not yet filtered by the actor's authorized entities; that filtering must be added when real identity/session is built. `POST /notifications/:id/read` intentionally requires `tasks.read` (not `tasks.write`) because marking one's own notification read is a personal inbox action, still bound to the resolved actor.
-
-
-Audit contract: `audit_events.actor_role` is not a role name. New permission-enforced writes store `profile:<uuid>` when the actor resolves to a user profile, otherwise `permission:<key>` for the permission used (for example `permission:projects.write`). Consumers must parse the prefix and must not treat the value as `admin`, `project_manager`, or `viewer`. Environment safety is fail-closed: only `NODE_ENV=development` or `NODE_ENV=test` are non-production-like; missing, `prod`, `qa`, `staging`, `production`, and every other value are production-like, disabling the development identity assertion and permission bootstrap flag.
-
-
-## Deferred backlog (Numbering Rules review notes)
-
-Deferred, not implemented yet: a dedicated permission for number generation; an administrative reset path for `next_value`; HTTP 409 instead of 404 when generating from an archived rule; generate/archive/edit buttons in the UI plus clearing the form after save.
-
-## Exchange-rate logical validation
-
-Exchange rates are sanity-checked before financial use: rate must be within [0.000001, 1000000]; a new/updated rate deviating more than 25% from the latest active same-pair rate or the inverse-pair implied rate is rejected with HTTP 409 (`exchange_rate_outlier`) unless the caller resends with `confirmOutlier=true` after human review. Correction policy remains archive + create-new.
-
-
-## Exchange-rate outlier audit, backdating, and audit export
-
-Confirmed outliers are audited with distinct actions `exchange_rate.created_outlier` / `exchange_rate.updated_outlier`; the snapshot carries `outlier: {confirmOutlier, deviation, referenceLabel, referenceValue}` so the exception path is traceable. Deviation is checked against the nearest active same-pair and inverse-pair rates both before and after the effective date, closing the backdating anchor hole. Exactly 25.0% deviation passes (rejection is strictly `> 0.25`).
-
-Audit export: `GET /audit-events/export.csv` requires `audit.read`, is legal-entity scoped (plus global rows), supports the same filters as the audit list, caps at 1000 rows, and returns CSV with quoted/escaped fields.
-
-
-CSV export hardening: cells starting with `=`, `+`, `-`, `@`, tab, or CR are prefixed with `'` before quoting (formula-injection defense); lines use CRLF (RFC 4180); truncation at 1000 rows is explicit via `X-Total-Count`/`X-Truncated` headers and a final truncation row; each export is itself audited as `audit.exported` with filters and row count. `EXCHANGE_RATE_MAX` configures the exchange-rate upper bound (default 1000000).
-
-
-CORS exposes `X-Total-Count` and `X-Truncated` so browser clients can read export truncation headers. The exchange-rate maximum is configuration only via `EXCHANGE_RATE_MAX` env (documented in `.env.example`); no `RATE_MAX` constant remains in code. Parties CSV export (`GET /parties/export.csv`, `master_data.read`) reuses the shared formula-injection-safe CSV cell helper, CRLF, 1000-row truncation headers/row, and audits itself as `parties.exported`.
-
-
-Process note: the `EXCHANGE_RATE_MAX` config change reached `develop` outside the PR that documented it; from now on there are no direct commits to `develop` — every change goes through a PR. Parties export now uses SQL `LIMIT 1001` plus a separate `COUNT(*)` instead of loading all rows. Catalog CSV export (`GET /catalog-items/export.csv`) follows the same pattern and audits as `catalog.exported`.
-
-
-Identity login (P1-03.1): local users with bcrypt password hashing (cost 12) and password policy, opaque access (15m) + refresh (30d) sessions stored hashed, session/device list and revoke, password change/reset revoking all sessions, forgot-password via internal outbox only (no real email), local TOTP enrolment/verification with bcrypt-hashed recovery codes, mandatory TOTP enrolment flag for admin (roles.manage) users. Google SSO deferred. Development x-actor-id remains dev-only and rejected in staging/production.
-Backlog (optional, non-blocking): catalog export unit_id as code/name instead of UUID; export COUNT+LIMIT Promise.all consistency under concurrent writes.
-
-
-Identity hardening: session scope (`full`/`totp_enrolment`) enforced in the guard — admin users without TOTP never receive a full session; enrolment tokens may only verify TOTP or manage sessions. Argon2id replaces bcryptjs. Login lockout per user and per IP with `user.login_failed` audit, forgot-password rate limit, TOTP replay protection via `totp_last_counter`, TOTP secret and reset-token payload encrypted with `TOTP_ENCRYPTION_KEY`, reset audited as `user.password_reset`, same-password change/reset rejected, `last_seen_at` updated on token resolution. Warning: never reuse a retired user's `actorId` for a new user — role assignments and audit history are keyed by it.
-
-
-Pre-production identity notes: startup fails in production-like environments when `TOTP_ENCRYPTION_KEY` is missing/default; forgot-password always returns `accepted:true` (rate limit applied silently) so it never leaks account existence; per-IP lockout requires `TRUST_PROXY=true` behind a trusted reverse proxy, otherwise all users share the proxy IP; `cleanupAuthTables()` prunes stale login attempts/outbox/reset tokens and must be scheduled periodically before real operation.
-
-
-## Authority scopes, financial limits, delegation, and approval separation (P1-03.3 + P1-03.4)
-
-Scope chain: legal entity → branch → department (unit) → project → site → operation. `role_assignments` now carries `branch_id` and `department_id` alongside `project_id` and `site_id`, and the unique active-assignment index covers all four. `PermissionGuard` matches every scope a request declares (`legalEntityId`, `branchId`, `departmentId`, `projectId`, `siteId` in the body or query) and fails closed: a grant scoped to a branch or project never covers a request that does not name that scope. Permission resolution lives in one place (`common/authority-sql.ts`) and is shared by the guard and the authority engine, so a rule cannot exist in one and be missing in the other.
-
-Financial limits (`authority_limits`): a ceiling held either by a role or by one named actor — never both — for one operation (`document.approve`, `purchase.request`, `payment.release`, `contract.award`, `expense.approve`), one ISO currency, and one period (`per_transaction`, `per_day`, `per_month`), optionally scoped to branch/department/project/site. Active limits are unique per holder, operation, currency, and scope; updates use optimistic versions and archive instead of delete; every change is audited (`authority_limit.created|updated`). Period ceilings are cumulative: `per_day` and `per_month` usage sums the requester's pending and approved requests since the start of the UTC day or month, so a request that would cross the ceiling is refused even when each request alone fits.
-
-Delegation (`authority_delegations` + `authority_delegation_permissions`): a time-boxed, scoped, written-reason handover of specific permission keys. It cannot exceed the delegator's own authority — every delegated key must be held by the delegator through a role assignment in a scope that covers the delegation, self-delegation is refused, windows are capped at 90 days, and re-delegating a delegated permission is refused, so no delegation chains exist in Phase 1. Delegations are re-evaluated at use time: the guard counts a delegated permission only while the window is open and the delegator still holds it, so revoking the delegator's role also revokes everything they handed out. A delegated financial limit is the delegator's own limit, never a larger one.
-
-Approval separation (`authority_approvals`): every financial operation is requested, then decided by someone else. The request freezes an authority snapshot (evaluated limits, usage, level) at request time so a later role or limit change cannot retroactively justify a decision. Levels: `level_1` the requester's own limit covers the amount, `level_2` it exceeds the requester but another holder in the entity covers it, `level_3` it exceeds every limit in the entity and is created as `escalated`. Decisions: every decision requires `finance.approve`; `approve` additionally requires a limit at or above the amount, and a `level_3` approval additionally requires the owner tier (`roles.manage`). `reject` and `return` need a written reason. A scoped approver echoes the approval's branch/department/project/site in the decision body so the route guard can match them; the service always re-checks against the stored approval scope, so declaring a wider scope gains nothing. A requester can never decide their own request — enforced in the service (409 `segregation_of_duties`) and by the `authority_approvals_separation` database constraint, so bypassing the service still cannot self-approve. Actions are audited as `authority_approval.requested|approved|approved_escalated|rejected|returned`.
-
-Endpoints: `GET|POST authority/limits`, `PATCH authority/limits/:id`, `POST authority/limits/:id/archive`, `GET|POST authority/delegations`, `POST authority/delegations/:id/revoke`, `GET authority/approvals`, `POST authority/approvals`, `POST authority/approvals/:id/decision`, `GET authority/check`. Limit and delegation management requires `roles.manage`; requesting requires `finance.request`; deciding requires `finance.approve`. Two permission keys were added: `finance.request` and `finance.approve`.
-
-Notes and limits of this slice: Phase 1 has no financial documents yet, so this is the authority engine plus its management API; Phase 2 modules call `AuthorityService.evaluate` before writing, then `requestApproval`/`decide` for the approval path. The three-level tier policy (who may approve what, and the owner override for `level_3`) is a provisional default and an input to decision D-08, not a final policy. Amounts are compared per currency with no conversion; a limit in another currency does not cover the operation, and multi-currency conversion stays with the exchange-rate rules. The in-memory test fallback (`pg-mem`) cannot replace a named CHECK constraint in place, so the API test harness strips the permission-key constraint and the `char_length` checks for that path only; CI runs the complete migration on real PostgreSQL.
-
-## Assignment scope vs. route parameters
-
-A role assignment or a permission delegation can be narrowed to a branch, department, cost center, project, or site. Those dimensions are only evaluated on routes that accept the matching parameter (`legalEntityId` plus `projectId` / `siteId` / `branchId` / `departmentId` / `costCenterId`). Routes that do not accept the parameter resolve entity-wide assignments only, so an assignment scoped to a branch, department, or cost center does not authorize `/parties`, `/catalog-items`, or `/documents` until those endpoints carry the scope. Widening an endpoint means accepting the parameter and passing it through the guard, not only adding it to the DTO.
-
-Authority hardening: cumulative ceilings are now enforced atomically — `requestApproval` takes a row lock on the holder's `(legal_entity, actor, operation, currency)` usage row (table `authority_usage_locks`) before it evaluates usage and inserts the request, so two parallel requests can never both pass a daily or monthly ceiling they jointly exceed. Delegation now requires an active user profile for the delegator as well as the delegate. The permission catalog is defined once in `@mou/contracts` (`PERMISSION_KEYS`) and the roles screen renders it as a labelled checklist, so `finance.request` and `finance.approve` are selectable in the UI. The three-level authority policy and the owner tier are recorded as a provisional decision input in `docs/greenfield-foundation/08-risks-and-owner-decisions.md` (§5), not only here.
-
-## Project team, lifecycle phases, and dashboard (P1-05.2 + P1-05.4 + P1-05.5 backend)
-
-`project_participants` records which party holds which role on a project (`client`, `consultant`, `contractor`, `subcontractor`, `supplier`, `funder`, `partner`) with an explicit period (`starts_on`, `ends_on`) and a status. Only one active row exists per project, party, and role; ending a participation sets `status='ended'` instead of deleting it, so history survives. A party must belong to the same legal entity as the project.
-
-`project_phases` models the lifecycle without a rigid sequence: `sequence` orders phases and `parallel_group` lets several phases run at the same time (procurement and permits in one group, for example). Status is `planned`, `active`, `blocked`, `completed`, or `cancelled`, and planned/actual dates are separate so a slip is visible. Phase codes are unique per project, and every update is version-checked.
-
-`GET /projects/{id}/dashboard` returns one read for the project page: participant totals with a per-role breakdown, phase totals by status and the number of parallel groups, non-archived sites, task totals with the open count, and the document count. Every number comes from the database, not from the client.
-
-Not in this slice: project templates (they need the phase model to settle first, tracked as backlog), the dashboard UI in `apps/web`, and resource assignments with cost loading. Participants are not yet connected to the workflow approval engine; that arrives with procurement.
-
-Project plan integrity (P1-05.2/05.4 follow-up): `project_participants` and `project_phases` carry no `legal_entity_id` column on purpose — their tenant is the project, so every read and write resolves the project first and rejects a project outside the actor's legal entity. Date ordering is enforced twice, in the service and by database constraints (`project_participants_date_order`, `project_phases_actual_date_order`), so a PATCH cannot store a reversed period. Participant expiry is a sweep rather than a derived column: `expireParticipants` flips `status='ended'` for periods that ended, runs on every participant read/write and every six hours from startup, and the dashboard counters additionally require `ends_on IS NULL OR ends_on >= today`. Phase status follows a fixed transition table (planned→active/cancelled, active→blocked/completed/cancelled, blocked→active/cancelled, completed and cancelled terminal) with 409 `invalid_status_transition` otherwise. Both policies are recorded in `docs/greenfield-foundation/08-risks-and-owner-decisions.md` §5.1–5.2 as provisional D-08 inputs.
-
-## Document access, temporary links, and upload policy (P1-06.3 + P1-06.4)
-
-`document_policies` holds one policy per legal entity: a size ceiling, an allow-list of mime types, and an optional retention window. The policy is enforced inside `createVersion` before any row is written, so an oversized file or a disallowed type is refused with 400 before storage. Wildcards are rejected in the allow-list, so each type is named explicitly. When a legal entity has no policy the upload is still capped by a default ceiling of 25 MiB, and any mime type is accepted until a policy exists.
-
-`retention_until` on `documents` is written in the same transaction as the new version, derived from the policy window, and is returned by link redemption so a caller knows when the document may be purged. With no retention window configured the column stays null.
-
-`document_shares` grants one permission (`view`, `download`, `edit`) to an actor or a party, optionally with an expiry. Only one active row exists per document, grantee, and permission; revoking sets `status='revoked'` and keeps the row for audit, and a share whose expiry has passed is reported as `expired` in the list. A party grantee must belong to the same legal entity as the document.
-
-`document_access_links` issues temporary links: the caller receives a random token once and only its SHA-256 is stored, so a database reader cannot reconstruct a working link. Expiry is mandatory, at most 30 days out, with an optional `max_uses`. Redemption is atomic: one `UPDATE ... WHERE status='active' AND expires_at > now() AND (max_uses IS NULL OR uses < max_uses)` counts the use, so two parallel redemptions cannot exceed the limit; a missing token is 404, and a revoked, expired, or exhausted link is 403. Redemption is identity-only rather than permission-gated, because the recipient holds a token and not a role in the entity, and the actor must still hold an active profile in the link's legal entity when that entity has profiles. An archived or missing document is 404.
-
-Every policy change, share, link, revocation, and redemption is written to `audit_events`. Not in this slice: the file bytes and storage backend (versions carry metadata plus `storage_key`), download authorization in the storage layer, and the retention purge job.
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import { newDb } from 'pg-mem';
+import { Pool as PgPool } from 'pg';
+import { randomUUID } from 'crypto';
+import { DatabaseService, Queryable } from '../src/database/database.service';
+import { ProjectsRepository } from '../src/projects/projects.repository';
+import { ProjectsService } from '../src/projects/projects.service';
+import { OfflineService } from '../src/offline/offline.service';
+import { OrganizationRepository } from '../src/organization/organization.repository';
+import { OrganizationService } from '../src/organization/organization.service';
+import { PartiesRepository } from '../src/parties/parties.repository';
+import { PartiesService } from '../src/parties/parties.service';
+import { legalEntityId } from '../src/common/legal-entity-id';
+import { ReferenceRepository } from '../src/reference/reference.repository';
+import { ReferenceService } from '../src/reference/reference.service';
+import { CreateExchangeRateDto } from '../src/reference/reference.dto';
+import { CatalogRepository } from '../src/catalog/catalog.repository';
+import { CatalogService } from '../src/catalog/catalog.service';
+import { AuthService, decryptSecret, totpCode } from '../src/auth/auth.service';
+import { DocumentsRepository } from '../src/documents/documents.repository';
+import { DocumentsService } from '../src/documents/documents.service';
+import { WorkflowRepository } from '../src/workflow/workflow.repository';
+import { AuditSearchRepository } from '../src/audit-search/audit-search.repository';
+import { EmployeesRepository } from '../src/employees/employees.repository';
+import { RolesRepository } from '../src/roles/roles.repository';
+import { UserProfilesRepository } from '../src/user-profiles/user-profiles.repository';
+import { CostCentersRepository } from '../src/cost-centers/cost-centers.repository';
+import { NumberingRepository } from '../src/numbering/numbering.repository';
+import { NumberingService } from '../src/numbering/numbering.service';
+import { CostCentersService } from '../src/cost-centers/cost-centers.service';
+import { UserProfilesService } from '../src/user-profiles/user-profiles.service';
+import { RolesService } from '../src/roles/roles.service';
+import { AuthorityRepository } from '../src/authority/authority.repository';
+import { AuthorityService } from '../src/authority/authority.service';
+import { ProjectPlanService } from '../src/projects/project-plan.service';
+import { DocumentAccessService } from '../src/documents/document-access.service';
+import { EmployeesService } from '../src/employees/employees.service';
+import { AuditSearchService } from '../src/audit-search/audit-search.service';
+import { WorkflowService } from '../src/workflow/workflow.service';
+import { seedDemo } from '../src/database/seed-demo';
+import { ActorHeadersGuard, PermissionGuard } from '../src/common/actor';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { SyncOfflineOperationsDto } from '../src/offline/offline.dto';
+
+const actor = { id: 'manager-1', role: 'project_manager' as const };
+const entityId = '11111111-1111-4111-8111-111111111111';
+const otherEntityId = '12121212-1212-4121-8121-121212121212';
+// Same clock the service uses: the Cairo calendar day.
+const cairoToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const daysAgo = (days: number) => { const d = new Date(`${cairoToday()}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - days); return d.toISOString().slice(0, 10); };
+
+const realDatabaseUrl = process.env.TEST_DATABASE_URL;
+const itRealDatabase = realDatabaseUrl ? it : it.skip;
+
+async function setup() {
+  let pool: InstanceType<typeof PgPool>;
+  if (realDatabaseUrl) {
+    // CI provides a real PostgreSQL service. Each setup gets an isolated
+    // schema so transaction, trigger, unique-race, and rollback behavior are
+    // exercised by PostgreSQL itself, not an in-memory substitute.
+    const schema = `test_${randomUUID().replaceAll('-', '_')}`;
+    const admin = new PgPool({ connectionString: realDatabaseUrl });
+    await admin.query(`CREATE SCHEMA ${schema}`);
+    await admin.end();
+    pool = new PgPool({ connectionString: realDatabaseUrl, options: `-c search_path=${schema}` });
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql', '0019_project_team_and_phases.sql', '0020_project_plan_integrity.sql', '0021_document_access_and_policy.sql']) {
+      await pool.query(readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8'));
+    }
+  } else {
+    const mem = newDb();
+    const { Pool } = mem.adapters.createPg();
+    pool = new Pool() as unknown as InstanceType<typeof PgPool>;
+    for (const migration of ['0001_projects_sites_offline.sql', '0002_review_hardening.sql', '0003_organization_and_idempotency_scope.sql', '0004_parties_contacts.sql', '0005_reference_data.sql', '0006_catalog_master_data.sql', '0007_documents_metadata.sql', '0008_workflow_tasks.sql', '0009_notification_types.sql', '0010_employees.sql', '0011_roles_permissions.sql', '0012_user_profiles.sql', '0013_cost_centers.sql', '0014_numbering_rules.sql', '0015_identity_login.sql', '0016_identity_hardening.sql', '0017_authority_scopes_limits.sql', '0018_authority_usage_locks.sql', '0019_project_team_and_phases.sql', '0020_project_plan_integrity.sql', '0021_document_access_and_policy.sql']) {
+      const sql = readFileSync(join(__dirname, '../../../database/migrations', migration), 'utf8');
+      // pg-mem cannot parse PL/pgSQL triggers, lacks char_length/btrim, and cannot replace a named
+      // CHECK constraint in place; real PostgreSQL runs the complete migration. Trigger definitions
+      // and the permission-key constraint are asserted separately.
+      await pool.query(sql.split('CREATE OR REPLACE FUNCTION set_updated_at')[0].replace(/DO \$\$[\s\S]*?END \$\$;/g, '').replace(/DROP TRIGGER[\s\S]*?;/g, '').replace(/CREATE TRIGGER[\s\S]*?;/g, '').replace(/CREATE UNIQUE INDEX IF NOT EXISTS party_contacts_one_primary_idx[\s\S]*?;/g, '').replace(/ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text USING entity_id::text;/g, 'ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text;').replace(/ CHECK \(sha256 ~ '\^\[0-9a-f\]\{64\}\$'\)/g, '').replace(/ AND char_length\(currency\) = 3/g, '').replace(/ CHECK \(char_length\(btrim\(reason\)\) >= 10\)/g, '').replace(/ALTER TABLE role_permissions ADD CONSTRAINT role_permissions_permission_key_check CHECK \(permission_key IN \([\s\S]*?\)\);/g, '').replace(/ CHECK \(permission_key IN \([\s\S]*?\)\)/g, '').replace(/ FOR UPDATE/g, ''));
+    }
+  }
+  await pool.query(`INSERT INTO legal_entities(id,code,name_ar,name_en,country_code,base_currency)
+    VALUES($1,'DEMO','شركة','Demo','EG','EGP'),($2,'OTHER','أخرى','Other','EG','EGP')`, [entityId, otherEntityId]);
+  const translate = (text: string, params: unknown[]) => process.env.TEST_DATABASE_URL ? { text, params } : {
+    // pg-mem cannot parse ILIKE ... ESCAPE; real PostgreSQL receives the original query.
+    text: text.replace(/ ESCAPE '!'/g, ''),
+    params: params.map((param) => typeof param === 'string' ? param.replace(/!!/g, '\u0000').replace(/!%/g, '\\%').replace(/!_/g, '\\_').replace(/\u0000/g, '!') : param),
+  };
+  const db = {
+    configured: true,
+    query: async (text: string, params: unknown[] = []) => {
+      const translated = translate(text, params);
+      const r = await pool.query(translated.text, translated.params as never[]);
+      return { rows: r.rows, rowCount: r.rowCount ?? 0 };
+    },
+    transaction: async <T>(work: (client: Queryable) => Promise<T>) => {
+      const client = await pool.connect();
+      const queryable: Queryable = {
+        query: async (text: string, params: unknown[] = []) => {
+          const translated = translate(text, params);
+          const r = await client.query(translated.text, translated.params as never[]);
+          return { rows: r.rows, rowCount: r.rowCount ?? 0 };
+        },
+      };
+      try {
+        await client.query('BEGIN');
+        const result = await work(queryable);
+        await client.query('COMMIT');
+        return result;
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      } finally {
+        client.release();
+      }
+    },
+  } as unknown as DatabaseService;
+  const repo = new ProjectsRepository(db);
+  const projects = new ProjectsService(repo, db);
+  const offline = new OfflineService(db, projects);
+  const organization = new OrganizationService(new OrganizationRepository(db), db);
+  const parties = new PartiesService(new PartiesRepository(db), db);
+  const reference = new ReferenceService(new ReferenceRepository(db), db);
+  const catalog = new CatalogService(new CatalogRepository(db), db);
+  const documentAccess = new DocumentAccessService(db);
+  const documents = new DocumentsService(new DocumentsRepository(db), db, documentAccess);
+  const workflow = new WorkflowService(new WorkflowRepository(db), db);
+  const auditSearch = new AuditSearchService(new AuditSearchRepository(db));
+  const employees = new EmployeesService(new EmployeesRepository(db), db);
+  const roles = new RolesService(new RolesRepository(db), db);
+  const userProfiles = new UserProfilesService(new UserProfilesRepository(db), db);
+  const costCenters = new CostCentersService(new CostCentersRepository(db), db);
+  const numbering = new NumberingService(new NumberingRepository(db), db);
+  const auth = new AuthService(db);
+  const authority = new AuthorityService(new AuthorityRepository(db), db);
+  return { db, pool, projects, offline, organization, parties, reference, catalog, documents, documentAccess, workflow, auditSearch, employees, roles, userProfiles, costCenters, numbering, auth, authority };
+}
+
+describe('Projects & Sites vertical with Offline foundation', () => {
+  it('creates, reads, updates with version, and creates a site', async () => {
+    const { projects } = await setup();
+    const project = await projects.createProject({
+      code: 'PRJ-100', nameAr: 'برج سكني', nameEn: 'Residential Tower',
+      legalEntityId: entityId, currency: 'EGP', status: 'active',
+    }, actor);
+    expect(project.version).toBe(1);
+    const updated = await projects.updateProject(project.id, { legalEntityId: entityId, expectedVersion: 1, managerName: 'Ahmed' }, actor);
+    expect(updated.version).toBe(2);
+    expect(updated.managerName).toBe('Ahmed');
+    const site = await projects.createSite({
+      projectId: project.id, legalEntityId: entityId, code: 'S1', nameAr: 'الموقع أ', nameEn: 'Site A', status: 'active',
+    }, actor);
+    expect((await projects.listSites(project.id, entityId))[0].id).toBe(site.id);
+  });
+
+  it('is idempotent for repeated offline operations', async () => {
+    const { offline, projects } = await setup();
+    const operation = {
+      operationId: '55555555-5555-4555-8555-555555555555',
+      idempotencyKey: 'device-1:op-1', type: 'project.create' as const,
+      payload: { id: '66666666-6666-4666-8666-666666666666', code: 'PRJ-OFF', nameAr: 'مشروع أوفلاين', nameEn: 'Offline Project', legalEntityId: entityId, currency: 'EGP' },
+      clientCreatedAt: new Date().toISOString(),
+    };
+    const first = await offline.sync([operation], actor);
+    const second = await offline.sync([operation], actor);
+    expect(first[0].status).toBe('synced');
+    expect(second[0].status).toBe('duplicate');
+    expect(await projects.listProjects(entityId, 'PRJ-OFF')).toHaveLength(1);
+  });
+
+  it('records and resolves version conflicts without silent overwrite', async () => {
+    const { offline, projects } = await setup();
+    const project = await projects.createProject({
+      code: 'PRJ-C', nameAr: 'مشروع تعارض', nameEn: 'Conflict Project', legalEntityId: entityId, currency: 'EGP',
+    }, actor);
+    await projects.updateProject(project.id, { legalEntityId: entityId, expectedVersion: 1, managerName: 'Server Manager' }, actor);
+    const [result] = await offline.sync([{
+      operationId: '77777777-7777-4777-8777-777777777777', idempotencyKey: 'device-2:op-9',
+      type: 'project.update', baseVersion: 1,
+      payload: { id: project.id, legalEntityId: entityId, managerName: 'Offline Manager' },
+      clientCreatedAt: new Date().toISOString(),
+    }], actor);
+    expect(result.status).toBe('conflict');
+    expect((await projects.getProject(project.id, entityId)).managerName).toBe('Server Manager');
+    const conflicts = await offline.listConflicts(entityId);
+    expect(conflicts).toHaveLength(1);
+    await offline.resolveConflict(conflicts[0].id, entityId, 'apply_client', actor);
+    expect((await projects.getProject(project.id, entityId)).managerName).toBe('Offline Manager');
+  });
+
+  it('enforces PermissionGuard from user profile assignments, not role headers', async () => {
+    process.env.NODE_ENV = 'test'; const { roles, userProfiles, db } = await setup();
+    const role = await roles.create({ legalEntityId: entityId, code: 'READER', nameAr: 'قارئ', nameEn: 'Reader', permissions: ['projects.read'] }, actor);
+    await userProfiles.create({ legalEntityId: entityId, actorId: 'reader-1', displayNameAr: 'قارئ', displayNameEn: 'Reader' }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: role.id, actorId: 'reader-1' }, actor);
+    const makeGuard = (permission: string) => new PermissionGuard(
+      { getAllAndOverride: () => permission } as never, db as never);
+    const ctx = { getHandler: () => null, getClass: () => null,
+      switchToHttp: () => ({ getRequest: () => ({
+        header: (n: string) => n === 'x-actor-id' ? 'reader-1' : 'admin',
+        query: { legalEntityId: entityId }, body: {}, params: {},
+      }) }) } as never;
+    await expect(makeGuard('projects.read').canActivate(ctx)).resolves.toBe(true);
+    await expect(makeGuard('projects.write').canActivate(ctx)).rejects.toThrow('Permission denied');
+  });
+
+  it('validates offline DTO type and batch size', async () => {
+    const invalid = plainToInstance(SyncOfflineOperationsDto, { operations: [{
+      operationId: '88888888-8888-4888-8888-888888888888', idempotencyKey: 'bad-type',
+      type: 'project.delete', payload: { legalEntityId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }, clientCreatedAt: new Date().toISOString(),
+    }] });
+    expect((await validate(invalid)).length).toBeGreaterThan(0);
+    const tooMany = plainToInstance(SyncOfflineOperationsDto, {
+      operations: Array.from({ length: 101 }, (_, i) => ({
+        operationId: `88888888-8888-4888-8888-${String(i).padStart(12, '0')}`,
+        idempotencyKey: `op-${i}`, type: 'project.create', payload: {},
+        clientCreatedAt: new Date().toISOString(),
+      })),
+    });
+    expect((await validate(tooMany)).some(e => e.constraints?.arrayMaxSize)).toBe(true);
+  });
+
+  it('records a failed operation and continues the batch', async () => {
+    const { offline, projects } = await setup();
+    const results = await offline.sync([
+      {
+        operationId: '99999999-9999-4999-8999-999999999991', idempotencyKey: 'batch-bad',
+        type: 'project.create',
+        payload: { code: 'BAD', nameAr: 'سيئ', nameEn: 'Bad', legalEntityId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', currency: 'EGP' },
+        clientCreatedAt: new Date().toISOString(),
+      },
+      {
+        operationId: '99999999-9999-4999-8999-999999999992', idempotencyKey: 'batch-good',
+        type: 'project.create',
+        payload: { code: 'GOOD', nameAr: 'جيد', nameEn: 'Good', legalEntityId: entityId, currency: 'EGP' },
+        clientCreatedAt: new Date().toISOString(),
+      },
+    ], actor);
+    expect(results.map(r => r.status)).toEqual(['failed', 'synced']);
+    expect(results[0].message).toBeTruthy();
+    expect(await projects.listProjects(entityId, 'GOOD')).toHaveLength(1);
+    const replay = await offline.sync([{
+      operationId: '99999999-9999-4999-8999-999999999991', idempotencyKey: 'batch-bad',
+      type: 'project.create', payload: { legalEntityId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' }, clientCreatedAt: new Date().toISOString(),
+    }], actor);
+    expect(replay[0].status).toBe('failed');
+  });
+
+  it('returns stored conflict status on replay instead of duplicate', async () => {
+    const { offline, projects } = await setup();
+    const project = await projects.createProject({
+      code: 'PRJ-REPLAY', nameAr: 'إعادة', nameEn: 'Replay', legalEntityId: entityId, currency: 'EGP',
+    }, actor);
+    await projects.updateProject(project.id, { legalEntityId: entityId, expectedVersion: 1, managerName: 'Server' }, actor);
+    const operation = {
+      operationId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', idempotencyKey: 'conflict-replay',
+      type: 'project.update' as const, baseVersion: 1,
+      payload: { id: project.id, legalEntityId: entityId, managerName: 'Client' },
+      clientCreatedAt: new Date().toISOString(),
+    };
+    expect((await offline.sync([operation], actor))[0].status).toBe('conflict');
+    expect((await offline.sync([operation], actor))[0].status).toBe('conflict');
+  });
+
+  it('isolates projects and sites by legal entity', async () => {
+    const { projects } = await setup();
+    const project = await projects.createProject({
+      code: 'ISO-1', nameAr: 'عزل', nameEn: 'Isolated', legalEntityId: entityId, currency: 'EGP',
+    }, actor);
+    expect(await projects.listProjects(otherEntityId)).toHaveLength(0);
+    await expect(projects.getProject(project.id, otherEntityId)).rejects.toThrow('not found');
+    await expect(projects.listSites(project.id, otherEntityId)).rejects.toThrow('not found');
+    await expect(projects.createSite({
+      projectId: project.id, legalEntityId: otherEntityId, code: 'X1', nameAr: 'موقع', nameEn: 'Site',
+    }, actor)).rejects.toThrow('not found');
+  });
+
+  it('handles concurrent replay of the same idempotency key in real transactions', async () => {
+    const { offline, pool } = await setup();
+    const operation = {
+      operationId: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', idempotencyKey: 'race-key',
+      type: 'project.create' as const,
+      payload: { id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd', code: 'RACE', nameAr: 'سباق', nameEn: 'Race', legalEntityId: entityId, currency: 'EGP' },
+      clientCreatedAt: new Date().toISOString(),
+    };
+    const results = await Promise.all([offline.sync([operation], actor), offline.sync([operation], actor)]);
+    expect(results.map(r => r[0].status).sort()).toEqual(['duplicate', 'synced']);
+    const count = async (sql: string, params: unknown[] = []) => Number((await pool.query(sql, params as never[])).rows[0].count);
+    expect(await count("SELECT count(*)::int AS count FROM projects WHERE code='RACE'")).toBe(1);
+    expect(await count("SELECT count(*)::int AS count FROM offline_operations WHERE idempotency_key='race-key'")).toBe(1);
+    expect(await count("SELECT count(*)::int AS count FROM audit_events WHERE action='project.created' AND legal_entity_id=$1", [entityId])).toBe(1);
+  });
+
+  it('persists failed message and audit actor/entity in the database', async () => {
+    const { offline, projects, pool } = await setup();
+    const [failed] = await offline.sync([{
+      operationId: 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', idempotencyKey: 'failed-db',
+      type: 'project.create',
+      payload: { code: 'FAILDB', nameAr: 'فشل', nameEn: 'Fail', legalEntityId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', currency: 'EGP' },
+      clientCreatedAt: new Date().toISOString(),
+    }], actor);
+    expect(failed.status).toBe('failed');
+    const stored = await pool.query('SELECT status,message,legal_entity_id FROM offline_operations WHERE idempotency_key=$1', ['failed-db']);
+    expect(stored.rows[0].status).toBe('failed');
+    expect(stored.rows[0].message).toBeTruthy();
+    const project = await projects.createProject({
+      code: 'AUDIT-1', nameAr: 'تدقيق', nameEn: 'Audit', legalEntityId: entityId, currency: 'EGP',
+    }, actor);
+    const audit = await pool.query('SELECT actor_id,actor_role,action,legal_entity_id,after_snapshot FROM audit_events WHERE entity_id=$1', [project.id]);
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0]).toMatchObject({ actor_id: actor.id, actor_role: actor.role, action: 'project.created', legal_entity_id: entityId });
+  });
+
+  itRealDatabase('rolls back entity and audit when a transaction fails', async () => {
+    const { db, projects, pool } = await setup();
+    await expect(db.transaction(async (client) => {
+      await projects.createProject({
+        code: 'ROLLBACK', nameAr: 'تراجع', nameEn: 'Rollback', legalEntityId: entityId, currency: 'EGP',
+      }, actor, client);
+      throw new Error('force rollback');
+    })).rejects.toThrow('force rollback');
+    const count = async (sql: string) => Number((await pool.query(sql)).rows[0].count);
+    expect(await count("SELECT count(*)::int AS count FROM projects WHERE code='ROLLBACK'")).toBe(0);
+    expect(await count("SELECT count(*)::int AS count FROM audit_events WHERE after_snapshot->>'code'='ROLLBACK'")).toBe(0);
+  });
+
+  it('rejects temporary actor headers in production', () => {
+    const previous = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const guard = new ActorHeadersGuard();
+      const ctx = { switchToHttp: () => ({ getRequest: () => ({ header: (n: string) => n === 'x-actor-id' ? 'admin' : undefined }) }) } as never;
+      expect(() => guard.canActivate(ctx)).toThrow('disabled outside development');
+    } finally {
+      if (previous === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previous;
+    }
+  });
+
+  it('defines updated_at triggers and required indexes in migration 0002', () => {
+    const sql = readFileSync(join(__dirname, '../../../database/migrations/0002_review_hardening.sql'), 'utf8');
+    expect(sql).toContain('offline_operations(status, created_at)');
+    expect(sql).toContain('CREATE UNIQUE INDEX IF NOT EXISTS sync_conflicts_operation_id_unique_idx');
+    for (const table of ['legal_entities', 'branches', 'projects', 'sites', 'offline_operations', 'sync_conflicts']) {
+      expect(sql).toContain(`BEFORE UPDATE ON ${table}`);
+    }
+  });
+
+  it('returns failed for a missing-field offline operation and continues the batch', async () => {
+    const { offline } = await setup();
+    const results = await offline.sync([
+      { operationId: '12121212-1212-4121-8121-121212121213', idempotencyKey: 'missing-entity', type: 'project.create',
+        payload: { code: 'NOENT', nameAr: 'ناقص', nameEn: 'Missing', currency: 'EGP' }, clientCreatedAt: new Date().toISOString() },
+      { operationId: '12121212-1212-4121-8121-121212121214', idempotencyKey: 'after-missing', type: 'project.create',
+        payload: { code: 'AFTER', nameAr: 'بعد', nameEn: 'After', legalEntityId: entityId, currency: 'EGP' }, clientCreatedAt: new Date().toISOString() },
+    ], actor);
+    expect(results.map(r => r.status)).toEqual(['failed', 'synced']);
+    expect(results[0].message).toContain('legalEntityId is required');
+  });
+
+  it('allows the same idempotency key under different legal entities', async () => {
+    const { offline } = await setup();
+    const make = (operationId: string, legalEntityId: string, code: string) => ({
+      operationId, idempotencyKey: 'shared-key', type: 'project.create' as const,
+      payload: { code, nameAr: 'مشترك', nameEn: 'Shared', legalEntityId, currency: 'EGP' },
+      clientCreatedAt: new Date().toISOString(),
+    });
+    const first = await offline.sync([make('13131313-1313-4131-8131-131313131313', entityId, 'SHARE-A')], actor);
+    const second = await offline.sync([make('14141414-1414-4141-8141-141414141414', otherEntityId, 'SHARE-B')], actor);
+    expect(first[0].status).toBe('synced');
+    expect(second[0].status).toBe('synced');
+  });
+
+  it('returns a clear 400 for a project with a nonexistent legal entity', async () => {
+    const { projects } = await setup();
+    await expect(projects.createProject({
+      code: 'BADENT', nameAr: 'كيان', nameEn: 'Bad Entity',
+      legalEntityId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', currency: 'EGP',
+    }, actor)).rejects.toMatchObject({ status: 400, message: expect.stringContaining('Legal entity does not exist') });
+  });
+
+  it('runs organization master data vertically with scope, version, archive, and audit', async () => {
+    const { organization, pool } = await setup();
+    const entity = await organization.createLegalEntity({
+      code: 'NEWCO', nameAr: 'شركة جديدة', nameEn: 'New Co', countryCode: 'EG', baseCurrency: 'EGP',
+    }, actor);
+    const branch = await organization.createBranch({ legalEntityId: entity.id, code: 'HQ', nameAr: 'الرئيسي', nameEn: 'HQ' }, actor);
+    const department = await organization.createDepartment({
+      legalEntityId: entity.id, branchId: branch.id, code: 'ENG', nameAr: 'الهندسة', nameEn: 'Engineering',
+    }, actor);
+    expect(await organization.listDepartments(entity.id)).toHaveLength(1);
+    expect(await organization.listDepartments(otherEntityId)).toHaveLength(0);
+    const updated = await organization.updateDepartment(department.id, {
+      legalEntityId: entity.id, expectedVersion: 1, nameEn: 'Engineering Office',
+    }, actor);
+    expect(updated.version).toBe(2);
+    const archived = await organization.archiveDepartment(department.id, entity.id, 2, actor);
+    expect(archived.status).toBe('archived');
+    const audits = await pool.query("SELECT count(*)::int AS count FROM audit_events WHERE legal_entity_id=$1", [entity.id]);
+    expect(Number(audits.rows[0].count)).toBeGreaterThanOrEqual(5);
+  });
+
+  it('documents duplicate-conflict preflight and composite idempotency in migrations', () => {
+    const m2 = readFileSync(join(__dirname, '../../../database/migrations/0002_review_hardening.sql'), 'utf8');
+    const m3 = readFileSync(join(__dirname, '../../../database/migrations/0003_organization_and_idempotency_scope.sql'), 'utf8');
+    expect(m2).toContain('duplicate operation_id rows');
+    expect(m3).toContain('offline_operations(legal_entity_id, idempotency_key)');
+  });
+
+  it('validates legalEntityId query values as UUIDs', () => {
+    expect(() => legalEntityId('abc')).toThrow('legalEntityId must be a UUID');
+    expect(legalEntityId(entityId)).toBe(entityId);
+  });
+
+  it('returns 409 for duplicate organization codes', async () => {
+    const { organization } = await setup();
+    await expect(organization.createLegalEntity({ code: 'DEMO', nameAr: 'مكرر', nameEn: 'Duplicate', countryCode: 'EG', baseCurrency: 'EGP' }, actor))
+      .rejects.toMatchObject({ status: 409, message: expect.stringContaining('Legal entity code already exists') });
+    const branch = await organization.createBranch({ legalEntityId: entityId, code: 'DUP', nameAr: 'فرع', nameEn: 'Branch' }, actor);
+    expect(branch.code).toBe('DUP');
+    await expect(organization.createBranch({ legalEntityId: entityId, code: 'DUP', nameAr: 'فرع', nameEn: 'Branch' }, actor))
+      .rejects.toMatchObject({ status: 409, message: expect.stringContaining('Branch code already exists') });
+    await organization.createDepartment({ legalEntityId: entityId, code: 'DUPD', nameAr: 'إدارة', nameEn: 'Dept' }, actor);
+    await expect(organization.createDepartment({ legalEntityId: entityId, code: 'DUPD', nameAr: 'إدارة', nameEn: 'Dept' }, actor))
+      .rejects.toMatchObject({ status: 409, message: expect.stringContaining('Department code already exists') });
+  });
+
+  it('blocks archiving a legal entity with dependencies', async () => {
+    const { organization } = await setup();
+    await organization.createBranch({ legalEntityId: entityId, code: 'DEP', nameAr: 'فرع', nameEn: 'Branch' }, actor);
+    await expect(organization.archiveLegalEntity(entityId, 1, actor))
+      .rejects.toMatchObject({ status: 409, message: expect.stringContaining('cannot be archived') });
+  });
+
+  it('runs parties and contacts vertically with roles, scope, primary contact, and audit', async () => {
+    const { parties, pool } = await setup();
+    const party = await parties.createParty({
+      legalEntityId: entityId, code: 'CLIENT-1', partyType: 'company', nameAr: 'عميل', nameEn: 'Client',
+      roles: ['client', 'partner'],
+    }, actor);
+    expect(party.roles).toEqual(['client', 'partner']);
+    expect(await parties.listParties(otherEntityId)).toHaveLength(0);
+    await expect(parties.createParty({
+      legalEntityId: entityId, code: 'CLIENT-1', partyType: 'company', nameAr: 'عميل', nameEn: 'Client', roles: ['client'],
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    const first = await parties.createContact({ legalEntityId: entityId, partyId: party.id, name: 'First', email: 'first@example.com', isPrimary: true }, actor);
+    const second = await parties.createContact({ legalEntityId: entityId, partyId: party.id, name: 'Second', isPrimary: true }, actor);
+    const contacts = await parties.listContacts(party.id, entityId);
+    expect(contacts.find(c => c.id === first.id)?.isPrimary).toBe(false);
+    expect(contacts.find(c => c.id === second.id)?.isPrimary).toBe(true);
+    const archived = await parties.archiveContact(second.id, party.id, entityId, second.version, actor);
+    expect(archived.status).toBe('archived');
+    const audits = await pool.query("SELECT count(*)::int AS count FROM audit_events WHERE entity_type IN ('party','party_contact')");
+    expect(Number(audits.rows[0].count)).toBeGreaterThanOrEqual(4);
+    const exported = await parties.exportPartiesCsv(entityId, 'CLIENT', actor);
+    expect(exported.csv.split('\r\n')[0]).toContain('party_type');
+    expect(exported.csv).toContain('CLIENT-1');
+    expect(exported.total).toBe(1);
+    await parties.createParty({ legalEntityId: entityId, code: 'FORMULA', partyType: 'company', nameAr: 'صيغة', nameEn: '=2+2', roles: ['supplier'] }, actor);
+    const formulaExport = await parties.exportPartiesCsv(entityId, 'FORMULA', actor);
+    expect(formulaExport.csv).toContain(`"'=2+2"`);
+    const bulkValues = Array.from({ length: 1001 }, (_, i) => `('00000000-0000-4000-8000-${String(i).padStart(12, '0')}'::uuid,'${entityId}'::uuid,'BULK-${i}','company','Bulk','Bulk','active','test','test')`).join(',');
+    await pool.query(`INSERT INTO parties(id,legal_entity_id,code,party_type,name_ar,name_en,status,created_by,updated_by) VALUES ${bulkValues}`);
+    const truncatedExport = await parties.exportPartiesCsv(entityId, 'BULK-', actor);
+    expect(truncatedExport.truncated).toBe(true);
+    expect(truncatedExport.total).toBe(1001);
+    expect(truncatedExport.rowCount).toBe(1000);
+    expect(truncatedExport.csv).toContain('# truncated');
+  });
+
+  it('drops legacy idempotency constraints through pg_constraint and documents NULL scope', () => {
+    const m3 = readFileSync(join(__dirname, '../../../database/migrations/0003_organization_and_idempotency_scope.sql'), 'utf8');
+    expect(m3).toContain('pg_constraint');
+    expect(m3).toContain('legal_entity_id IS NULL');
+    expect(m3).toContain('array_length(con.conkey, 1) = 1');
+  });
+
+  it('enforces one primary contact and reference-data vertical', async () => {
+    const { reference, auditSearch, pool } = await setup();
+    const m5 = readFileSync(join(__dirname, '../../../database/migrations/0005_reference_data.sql'), 'utf8');
+    const m4 = readFileSync(join(__dirname, '../../../database/migrations/0004_parties_contacts.sql'), 'utf8');
+    expect(m5).toContain("WHERE is_primary AND status='active'");
+    expect(m5).toContain('tax_id is intentionally NOT unique');
+    expect(m4).not.toContain('legal_entities_code_unique_idx');
+    await reference.createCountry({ code: 'EG', nameAr: 'مصر', nameEn: 'Egypt' }, actor);
+    await expect(reference.createCountry({ code: 'EG', nameAr: 'مصر', nameEn: 'Egypt' }, actor)).rejects.toMatchObject({ status: 409 });
+    await reference.createCurrency({ code: 'EGP', nameAr: 'جنيه مصري', nameEn: 'Egyptian Pound', symbol: 'E£' }, actor);
+    await reference.createCurrency({ code: 'USD', nameAr: 'دولار', nameEn: 'US Dollar', symbol: '$' }, actor);
+    const unit = await reference.createUnit({ code: 'M3', nameAr: 'متر مكعب', nameEn: 'Cubic Meter', symbol: 'm³', category: 'volume' }, actor);
+    expect(unit.code).toBe('M3');
+    const rate = await reference.createExchangeRate({
+      legalEntityId: entityId, fromCurrency: 'USD', toCurrency: 'EGP', rate: 50.25, effectiveDate: '2026-12-21',
+    }, actor);
+    expect(rate.rate).toBe(50.25);
+    expect(await reference.listExchangeRates(otherEntityId)).toHaveLength(0);
+    await expect(reference.createExchangeRate({
+      legalEntityId: entityId, fromCurrency: 'USD', toCurrency: 'EGP', rate: 51, effectiveDate: '2026-12-21',
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    await expect(reference.createExchangeRate({
+      legalEntityId: entityId, fromCurrency: 'USD', toCurrency: 'EGP', rate: 500, effectiveDate: '2026-12-22',
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    await expect(reference.createExchangeRate({
+      legalEntityId: entityId, fromCurrency: 'usd', toCurrency: 'egp', rate: 500, effectiveDate: '2026-12-22',
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    const confirmed = await reference.createExchangeRate({
+      legalEntityId: entityId, fromCurrency: 'USD', toCurrency: 'EGP', rate: 500, effectiveDate: '2026-12-22', confirmOutlier: true,
+    }, actor);
+    expect(confirmed.rate).toBe(500);
+    await expect(reference.createExchangeRate({
+      legalEntityId: entityId, fromCurrency: 'EUR', toCurrency: 'EGP', rate: 2000000, effectiveDate: '2026-12-22',
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    await expect(reference.createExchangeRate({
+      legalEntityId: entityId, fromCurrency: 'EGP', toCurrency: 'USD', rate: 0.02, effectiveDate: '2026-12-23',
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    // Backdating: outlier dated before all existing rates is checked against nearest after.
+    await expect(reference.createExchangeRate({
+      legalEntityId: entityId, fromCurrency: 'USD', toCurrency: 'EGP', rate: 5, effectiveDate: '2020-01-01',
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    // Update path: outlier update rejected, confirmed update audited distinctly.
+    await expect(reference.updateExchangeRate(rate.id, {
+      legalEntityId: entityId, expectedVersion: rate.version, rate: 5000,
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    const updated = await reference.updateExchangeRate(rate.id, {
+      legalEntityId: entityId, expectedVersion: rate.version, rate: 5000, confirmOutlier: true,
+    }, actor);
+    expect(updated.rate).toBe(5000);
+    const outlierAudits = await auditSearch.audit(entityId, { action: 'exchange_rate.updated_outlier' });
+    expect(outlierAudits.items).toHaveLength(1);
+    const createdAudits = await auditSearch.audit(entityId, { action: 'exchange_rate.created_outlier' });
+    expect(createdAudits.items).toHaveLength(1);
+    const exported = await auditSearch.auditCsv(entityId, { action: 'exchange_rate.created_outlier' }, actor);
+    expect(exported.csv.split('\r\n')[0]).toContain('actor_role');
+    expect(exported.csv).toContain('exchange_rate.created_outlier');
+    expect(exported.truncated).toBe(false);
+    await pool.query(`INSERT INTO audit_events(id,legal_entity_id,actor_id,actor_role,action,entity_type,entity_id) VALUES('00000000-0000-4000-8000-000000000099'::uuid,$1,'=2+2','permission:audit.read','test.formula','test','x')`, [entityId]);
+    const formula = await auditSearch.auditCsv(entityId, { action: 'test.formula' }, actor);
+    expect(formula.csv).toContain(`"'=2+2"`);
+    const exportAudits = await auditSearch.audit(entityId, { action: 'audit.exported' });
+    expect(exportAudits.items.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('updates/archives reference data with global audit and validates dates', async () => {
+    const { reference, pool } = await setup();
+    await reference.createCountry({ code: 'EG', nameAr: 'مصر', nameEn: 'Egypt' }, actor);
+    const country = await reference.updateCountry('EG', { expectedVersion: 1, nameEn: 'Arab Republic of Egypt' }, actor);
+    expect(country.version).toBe(2);
+    expect((await reference.archiveCountry('EG', 2, actor)).status).toBe('archived');
+    await reference.createCurrency({ code: 'EGP', nameAr: 'جنيه', nameEn: 'Pound' }, actor);
+    await reference.createCurrency({ code: 'USD', nameAr: 'دولار', nameEn: 'Dollar' }, actor);
+    expect((await reference.archiveCurrency('USD', 1, actor)).status).toBe('archived');
+    const unit = await reference.createUnit({ code: 'M', nameAr: 'متر', nameEn: 'Meter', symbol: 'm', category: 'length' }, actor);
+    expect((await reference.archiveUnit(unit.id, 1, actor)).status).toBe('archived');
+    const rate = await reference.createExchangeRate({ legalEntityId: entityId, fromCurrency: 'EGP', toCurrency: 'USD', rate: 0.02, effectiveDate: '2026-12-21' }, actor);
+    const updatedRate = await reference.updateExchangeRate(rate.id, { legalEntityId: entityId, expectedVersion: 1, rate: 0.021 }, actor);
+    expect(updatedRate.rate).toBe(0.021);
+    expect((await reference.archiveExchangeRate(rate.id, entityId, 2, actor)).status).toBe('archived');
+    const globalAudits = await pool.query('SELECT count(*)::int AS count FROM audit_events WHERE legal_entity_id IS NULL');
+    expect(Number(globalAudits.rows[0].count)).toBeGreaterThanOrEqual(6);
+    const dto = Object.assign(new CreateExchangeRateDto(), {
+      legalEntityId: entityId, fromCurrency: 'USD', toCurrency: 'EGP', rate: 50, effectiveDate: '2026-13-45',
+    });
+    const errors = await validate(dto);
+    expect(errors.some(e => e.property === 'effectiveDate')).toBe(true);
+  });
+
+  it('runs catalog master data vertically', async () => {
+    const { catalog, reference, pool } = await setup();
+    const unit = await reference.createUnit({ code: 'M3', nameAr: 'متر مكعب', nameEn: 'Cubic Meter', symbol: 'm³', category: 'volume' }, actor);
+    const material = await catalog.create({ legalEntityId: entityId, itemType: 'material', code: 'CONC-C30', nameAr: 'خرسانة C30', nameEn: 'Concrete C30', category: 'concrete', unitId: unit.id }, actor);
+    await catalog.create({ legalEntityId: entityId, itemType: 'equipment_type', code: 'EXC-20T', nameAr: 'حفار 20 طن', nameEn: '20t Excavator', category: 'earthworks' }, actor);
+    await catalog.create({ legalEntityId: entityId, itemType: 'trade', code: 'CARP', nameAr: 'نجار', nameEn: 'Carpenter', category: 'labor' }, actor);
+    expect(await catalog.list(entityId)).toHaveLength(3);
+    expect(await catalog.list(otherEntityId)).toHaveLength(0);
+    const catalogExport = await catalog.exportCsv(entityId, 'material', 'CONC', actor);
+    expect(catalogExport.csv).toContain('CONC-C30');
+    expect(catalogExport.total).toBe(1);
+    const bulkCatalog = Array.from({ length: 1001 }, (_, i) => `('00000000-0000-4000-8000-${String(i).padStart(12, '0')}'::uuid,'${entityId}'::uuid,'material','BULK-${i}','Bulk','Bulk','bulk','active','test','test')`).join(',');
+    await pool.query(`INSERT INTO catalog_items(id,legal_entity_id,item_type,code,name_ar,name_en,category,status,created_by,updated_by) VALUES ${bulkCatalog}`);
+    const truncatedCatalog = await catalog.exportCsv(entityId, 'material', 'BULK-', actor);
+    expect(truncatedCatalog.truncated).toBe(true);
+    expect(truncatedCatalog.total).toBe(1001);
+    expect(truncatedCatalog.rowCount).toBe(1000);
+    expect(truncatedCatalog.csv).toContain('# truncated');
+    await expect(catalog.create({ legalEntityId: entityId, itemType: 'material', code: 'CONC-C30', nameAr: 'خرسانة', nameEn: 'Concrete', category: 'concrete' }, actor))
+      .rejects.toMatchObject({ status: 409 });
+    expect((await catalog.archive(material.id, entityId, 1, actor)).status).toBe('archived');
+  });
+
+  it('separates demo seed and validates catalog unit/type', async () => {
+    const { catalog, reference, pool } = await setup();
+    delete process.env.ALLOW_DEMO_SEED;
+    await expect(seedDemo(pool as never)).rejects.toThrow('Demo seed is disabled');
+    expect(() => catalog.list(entityId, 'wrong')).toThrow('itemType must be');
+    const unit = await reference.createUnit({ code: 'OLD', nameAr: 'قديمة', nameEn: 'Old', symbol: 'old', category: 'quantity' }, actor);
+    await reference.archiveUnit(unit.id, 1, actor);
+    await expect(catalog.create({ legalEntityId: entityId, itemType: 'material', code: 'OLD-U', nameAr: 'مادة', nameEn: 'Material', category: 'test', unitId: unit.id }, actor))
+      .rejects.toMatchObject({ status: 400, message: expect.stringContaining('archived') });
+  });
+
+  it('runs documents metadata and versions vertically', async () => {
+    const { documents, projects } = await setup();
+    const project = await projects.createProject({ code: 'DOC-P', nameAr: 'مشروع', nameEn: 'Project', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const doc = await documents.create({
+      legalEntityId: entityId, projectId: project.id, documentType: 'contract',
+      titleAr: 'عقد', titleEn: 'Contract', referenceCode: 'DOC-001',
+    }, actor);
+    expect(await documents.list(otherEntityId)).toHaveLength(0);
+    const sha = 'a'.repeat(64);
+    const v1 = await documents.createVersion(doc.id, {
+      legalEntityId: entityId, fileName: 'contract.pdf', mimeType: 'application/pdf', sizeBytes: 1234, sha256: sha,
+    }, actor);
+    expect(v1.versionNumber).toBe(1);
+    await expect(documents.createVersion(doc.id, {
+      legalEntityId: entityId, fileName: 'contract-copy.pdf', mimeType: 'application/pdf', sizeBytes: 1234, sha256: sha,
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    expect((await documents.archive(doc.id, entityId, 1, actor)).status).toBe('archived');
+  });
+
+  it('validates document update scope, archived versions, and filters', async () => {
+    const { documents, projects } = await setup();
+    const project = await projects.createProject({ code: 'DOC-F', nameAr: 'مشروع', nameEn: 'Project', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const otherProject = await projects.createProject({ code: 'DOC-O', nameAr: 'آخر', nameEn: 'Other', legalEntityId: otherEntityId, currency: 'EGP' }, actor);
+    const doc = await documents.create({ legalEntityId: entityId, projectId: project.id, documentType: 'drawing', titleAr: 'رسم', titleEn: 'Drawing' }, actor);
+    await expect(documents.update(doc.id, { legalEntityId: entityId, expectedVersion: 1, projectId: otherProject.id }, actor))
+      .rejects.toMatchObject({ status: 400, message: expect.stringContaining('scope does not belong') });
+    expect(await documents.list(entityId, '', { projectId: project.id })).toHaveLength(1);
+    expect(await documents.list(entityId, '', { projectId: otherProject.id })).toHaveLength(0);
+    await documents.archive(doc.id, entityId, 1, actor);
+    await expect(documents.createVersion(doc.id, {
+      legalEntityId: entityId, fileName: 'drawing.pdf', mimeType: 'application/pdf', sizeBytes: 10, sha256: 'b'.repeat(64),
+    }, actor)).rejects.toMatchObject({ status: 409, message: expect.stringContaining('archived document') });
+  });
+
+  it('runs workflow tasks, comments, transitions, and notifications vertically', async () => {
+    const { workflow, projects } = await setup();
+    const project = await projects.createProject({ code: 'WF-P', nameAr: 'مشروع', nameEn: 'Project', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const task = await workflow.create({
+      legalEntityId: entityId, projectId: project.id, titleAr: 'مراجعة', titleEn: 'Review', assigneeId: 'user-1', priority: 'high',
+    }, actor);
+    expect(await workflow.notifications(entityId, { id: 'user-1', role: 'admin' }, true)).toHaveLength(1);
+    await expect(workflow.update(task.id, { legalEntityId: entityId, expectedVersion: 1, status: 'done' }, actor))
+      .rejects.toMatchObject({ status: 409 });
+    const started = await workflow.update(task.id, { legalEntityId: entityId, expectedVersion: 1, status: 'in_progress' }, actor);
+    expect(started.status).toBe('in_progress');
+    await workflow.createComment(task.id, entityId, 'بدأت المراجعة', actor);
+    expect(await workflow.listComments(task.id, entityId)).toHaveLength(1);
+    const notes = await workflow.notifications(entityId, { id: 'user-1', role: 'admin' }, true);
+    expect(notes.length).toBeGreaterThanOrEqual(3);
+    expect((await workflow.markNotificationRead(notes[0].id, entityId, { id: 'user-1', role: 'admin' })).readAt).toBeTruthy();
+    expect(await workflow.list(otherEntityId)).toHaveLength(0);
+  });
+
+  it('scopes notifications to actor, merges updates, audits comments, and searches', async () => {
+    const { workflow, auditSearch, projects } = await setup();
+    const project = await projects.createProject({ code: 'SRCH-1', nameAr: 'مشروع بحث', nameEn: 'Search Project', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const selfTask = await workflow.create({ legalEntityId: entityId, projectId: project.id, titleAr: 'مهمتي', titleEn: 'Mine', assigneeId: actor.id }, actor);
+    expect(await workflow.notifications(entityId, actor, true)).toHaveLength(0);
+    const reassigned = await workflow.update(selfTask.id, {
+      legalEntityId: entityId, expectedVersion: 1, assigneeId: 'user-2', status: 'in_progress',
+    }, actor);
+    const user2 = { id: 'user-2', role: 'admin' as const };
+    const notes = await workflow.notifications(entityId, user2, true);
+    expect(notes).toHaveLength(1);
+    expect(notes[0].type).toBe('task.updated');
+    await expect(workflow.markNotificationRead(notes[0].id, entityId, actor)).rejects.toMatchObject({ status: 404 });
+    await workflow.createComment(reassigned.id, entityId, 'تعليق موثق', actor);
+    const audit = await auditSearch.audit(entityId, { entityType: 'task_comment' });
+    expect(audit.items.some((event) => event.action === 'task_comment.created')).toBe(true);
+    expect((await auditSearch.search(entityId, 'SRCH')).some((result) => result.type === 'project')).toBe(true);
+    expect(await auditSearch.search(otherEntityId, 'SRCH')).toHaveLength(0);
+  });
+
+  it('paginates audit by date, escapes search wildcards, includes sites, and runs employees', async () => {
+    const { auditSearch, employees, projects } = await setup();
+    const project = await projects.createProject({ code: 'EMP-P', nameAr: 'مشروع', nameEn: 'Project', legalEntityId: entityId, currency: 'EGP' }, actor);
+    await projects.createSite({ projectId: project.id, legalEntityId: entityId, code: 'SITE-X', nameAr: 'موقع', nameEn: 'Site' }, actor);
+    expect((await auditSearch.search(entityId, 'SITE-X')).some((result) => result.type === 'site')).toBe(true);
+    expect(await auditSearch.search(entityId, '%%')).toHaveLength(0);
+    const employee = await employees.create({
+      legalEntityId: entityId, code: 'EMP-001', nameAr: 'موظف', nameEn: 'Employee', jobTitle: 'Engineer', email: 'employee@example.com',
+    }, actor);
+    await expect(employees.create({ legalEntityId: entityId, code: 'EMP-001', nameAr: 'آخر', nameEn: 'Other' }, actor))
+      .rejects.toMatchObject({ status: 409 });
+    expect((await auditSearch.search(entityId, 'EMP-001')).some((result) => result.type === 'employee')).toBe(true);
+    expect((await employees.archive(employee.id, entityId, 1, actor)).status).toBe('archived');
+    const page = await auditSearch.audit(entityId, { from: '2000-01-01', to: '2100-01-01', limit: 2, offset: 0 });
+    expect(page.items).toHaveLength(2);
+    expect(page.total).toBeGreaterThan(2);
+    expect(page.limit).toBe(2);
+  });
+
+  it('runs roles, permissions, scoped assignments, and actor checks vertically', async () => {
+    const { roles, projects } = await setup();
+    const project = await projects.createProject({ code: 'ROLE-P', nameAr: 'مشروع', nameEn: 'Project', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const role = await roles.create({
+      legalEntityId: entityId, code: 'PM', nameAr: 'مدير مشروع', nameEn: 'Project Manager',
+      permissions: ['projects.read', 'projects.write', 'tasks.write'],
+    }, actor);
+    expect(role.permissions).toContain('projects.write');
+    await expect(roles.create({ legalEntityId: entityId, code: 'PM', nameAr: 'مكرر', nameEn: 'Duplicate' }, actor))
+      .rejects.toMatchObject({ status: 409 });
+    const assignment = await roles.createAssignment({
+      legalEntityId: entityId, roleId: role.id, actorId: 'user-9', projectId: project.id,
+    }, actor);
+    const user9 = { id: 'user-9', role: 'viewer' as const };
+    expect((await roles.check(entityId, user9, 'projects.write', project.id)).allowed).toBe(true);
+    expect((await roles.check(entityId, user9, 'audit.read', project.id)).allowed).toBe(false);
+    expect((await roles.check(otherEntityId, user9, 'projects.write', project.id)).allowed).toBe(false);
+    await roles.archiveAssignment(assignment.id, entityId, actor);
+    expect((await roles.check(entityId, user9, 'projects.write', project.id)).allowed).toBe(false);
+  });
+
+  it('validates employee department branch, shared search escaping, audit total, and user profiles', async () => {
+    const { organization, employees, auditSearch, userProfiles } = await setup();
+    const branchA = await organization.createBranch({ legalEntityId: entityId, code: 'A', nameAr: 'أ', nameEn: 'A' }, actor);
+    const branchB = await organization.createBranch({ legalEntityId: entityId, code: 'B', nameAr: 'ب', nameEn: 'B' }, actor);
+    const departmentB = await organization.createDepartment({ legalEntityId: entityId, branchId: branchB.id, code: 'DEPT-B', nameAr: 'قسم ب', nameEn: 'Dept B' }, actor);
+    await expect(employees.create({
+      legalEntityId: entityId, branchId: branchA.id, departmentId: departmentB.id,
+      code: 'EMP-BAD', nameAr: 'موظف', nameEn: 'Employee',
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    const employee = await employees.create({
+      legalEntityId: entityId, branchId: branchB.id, departmentId: departmentB.id,
+      code: 'EMP-OK', nameAr: 'موظف', nameEn: 'Employee',
+    }, actor);
+    expect(await employees.list(entityId, '%%')).toHaveLength(0);
+    const secondPage = await auditSearch.audit(entityId, { limit: 2, offset: 2 });
+    expect(secondPage.total).toBeNull();
+    const profile = await userProfiles.create({
+      legalEntityId: entityId, actorId: 'user-9', employeeId: employee.id,
+      displayNameAr: 'مستخدم', displayNameEn: 'User', email: 'user@example.com',
+    }, actor);
+    await expect(userProfiles.create({
+      legalEntityId: entityId, actorId: 'user-9', displayNameAr: 'مكرر', displayNameEn: 'Duplicate',
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    expect((await userProfiles.archive(profile.id, entityId, 1, actor)).status).toBe('archived');
+  });
+
+  it('blocks archiving a role with active assignments and runs cost centers', async () => {
+    const { roles, costCenters, projects } = await setup();
+    const role = await roles.create({ legalEntityId: entityId, code: 'USED', nameAr: 'مستخدم', nameEn: 'Used', permissions: ['tasks.read'] }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: role.id, actorId: 'user-1' }, actor);
+    await expect(roles.archive(role.id, entityId, 1, actor)).rejects.toMatchObject({
+      status: 409, response: { activeAssignments: 1 },
+    });
+    const project = await projects.createProject({ code: 'CC-P', nameAr: 'مشروع', nameEn: 'Project', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const center = await costCenters.create({
+      legalEntityId: entityId, projectId: project.id, code: 'CC-100',
+      nameAr: 'مركز تكلفة', nameEn: 'Cost Center',
+    }, actor);
+    await expect(costCenters.create({
+      legalEntityId: entityId, code: 'CC-100', nameAr: 'مكرر', nameEn: 'Duplicate',
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    expect((await costCenters.archive(center.id, entityId, 1, actor)).status).toBe('archived');
+  });
+
+  it('runs numbering rules with atomic generation and scope uniqueness', async () => {
+    const { numbering } = await setup();
+    const rule = await numbering.create({
+      legalEntityId: entityId, documentType: 'document', prefix: 'DOC-', padding: 4, nextValue: 7,
+    }, actor);
+    await expect(numbering.create({
+      legalEntityId: entityId, documentType: 'document', prefix: 'DUP-',
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    expect((await numbering.generate(rule.id, entityId, actor)).formatted).toBe('DOC-0007');
+    expect((await numbering.generate(rule.id, entityId, actor)).formatted).toBe('DOC-0008');
+    await numbering.archive(rule.id, entityId, 1, actor);
+    await expect(numbering.generate(rule.id, entityId, actor)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('runs identity login with sessions, revoke, password change, and TOTP', async () => {
+    const { auth, pool } = await setup();
+    await expect(auth.createUser({ legalEntityId: entityId, actorId: 'weak', email: 'weak@example.com', password: 'short' })).rejects.toMatchObject({ status: 400 });
+    const user = await auth.createUser({ legalEntityId: entityId, actorId: 'admin-1', email: 'Admin@Example.com', password: 'StrongPass123' });
+    const login = await auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'StrongPass123', deviceId: 'device-1', deviceName: 'Laptop' });
+    expect(login.accessToken).toBeTruthy();
+    expect((await auth.resolveAccessToken(login.accessToken))?.actorId).toBe('admin-1');
+    const refreshed = await auth.refresh(login.refreshToken);
+    expect(await auth.resolveAccessToken(login.accessToken)).toBeNull();
+    expect((await auth.listSessions(user.id)).length).toBeGreaterThanOrEqual(2);
+    await auth.revokeDevice(user.id, 'device-1');
+    expect(await auth.resolveAccessToken(refreshed.accessToken)).toBeNull();
+    const login2 = await auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'StrongPass123', deviceId: 'device-2' });
+    const enrollment = await auth.enrollTotp(user.id);
+    const enrollmentCode = totpCode(enrollment.secret);
+    const enrollmentSession = await auth.resolveAccessToken(login2.accessToken);
+    const verified = await auth.verifyTotpEnrollment(user.id, enrollmentCode, String(enrollmentSession?.sessionId));
+    expect(verified.recoveryCodes).toHaveLength(8);
+    await expect(auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'StrongPass123', deviceId: 'device-3' })).rejects.toMatchObject({ status: 401 });
+    await expect(auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'StrongPass123', deviceId: 'device-3', totpCode: enrollmentCode })).rejects.toMatchObject({ status: 401 });
+    const loginRecovery = await auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'StrongPass123', deviceId: 'device-4', recoveryCode: verified.recoveryCodes[0] });
+    expect(loginRecovery.accessToken).toBeTruthy();
+    await auth.changePassword(user.id, 'StrongPass123', 'NewStrongPass456');
+    expect(await auth.resolveAccessToken(login2.accessToken)).toBeNull();
+    expect(await auth.resolveAccessToken(loginRecovery.accessToken)).toBeNull();
+    await auth.forgotPassword(entityId, 'admin@example.com');
+    const outbox = await pool.query(`SELECT payload FROM auth_outbox WHERE kind='password_reset' ORDER BY created_at DESC LIMIT 1`);
+    const payload = typeof outbox.rows[0].payload === 'string' ? JSON.parse(outbox.rows[0].payload) : outbox.rows[0].payload;
+    expect(payload.resetToken).toBeUndefined();
+    await auth.resetPassword(decryptSecret(payload.resetTokenEncrypted), 'ResetStrongPass789');
+    const login3 = await auth.login({ legalEntityId: entityId, email: 'admin@example.com', password: 'ResetStrongPass789', deviceId: 'device-5', recoveryCode: verified.recoveryCodes[1] });
+    expect(login3.accessToken).toBeTruthy();
+  }, 60000);
+
+  it('denies full session to admin without TOTP and enforces Bearer scope in PermissionGuard', async () => {
+    const { auth, pool, db } = await setup();
+    await pool.query(`INSERT INTO user_profiles(id,legal_entity_id,actor_id,display_name_ar,display_name_en,status,created_by,updated_by) VALUES('00000000-0000-4000-8000-000000000101'::uuid,$1,'boss','مدير','Boss','active','test','test')`, [entityId]);
+    await pool.query(`INSERT INTO roles(id,legal_entity_id,code,name_ar,name_en,status,created_by,updated_by) VALUES('00000000-0000-4000-8000-000000000102'::uuid,$1,'ADMIN','مدير','Admin','active','test','test')`, [entityId]);
+    await pool.query(`INSERT INTO role_permissions(role_id,permission_key) VALUES('00000000-0000-4000-8000-000000000102'::uuid,'roles.manage')`);
+    await pool.query(`INSERT INTO role_assignments(id,legal_entity_id,role_id,actor_id,status,created_by) VALUES('00000000-0000-4000-8000-000000000103'::uuid,$1,'00000000-0000-4000-8000-000000000102'::uuid,'boss','active','test')`, [entityId]);
+    const boss = await auth.createUser({ legalEntityId: entityId, actorId: 'boss', email: 'boss@example.com', password: 'StrongPass123' });
+    const login = await auth.login({ legalEntityId: entityId, email: 'boss@example.com', password: 'StrongPass123', deviceId: 'boss-device' });
+    expect(login.scope).toBe('totp_enrolment');
+    expect(login.totpEnrollmentRequired).toBe(true);
+    const guard = new PermissionGuard({ getAllAndOverride: () => 'master_data.read' } as never, db);
+    const ctx = { getHandler: () => ({}), getClass: () => ({}), switchToHttp: () => ({ getRequest: () => ({
+      header: (n: string) => n === 'authorization' ? `Bearer ${login.accessToken}` : undefined,
+      query: { legalEntityId: entityId }, body: {}, originalUrl: '/api/v1/parties',
+    }) }) } as never;
+    await expect(guard.canActivate(ctx)).rejects.toMatchObject({ status: 403 });
+    const bypassCtx = { getHandler: () => ({}), getClass: () => ({}), switchToHttp: () => ({ getRequest: () => ({
+      header: (n: string) => n === 'authorization' ? `Bearer ${login.accessToken}` : undefined,
+      query: { legalEntityId: entityId }, body: {}, originalUrl: `/api/v1/parties?legalEntityId=${entityId}&x=/auth/totp/verify`,
+    }) }) } as never;
+    await expect(guard.canActivate(bypassCtx)).rejects.toMatchObject({ status: 403 });
+    const bossSession = await auth.resolveAccessToken(login.accessToken);
+    await auth.verifyTotpEnrollment(boss.id, totpCode((login as { totpSecret: string }).totpSecret), String(bossSession?.sessionId));
+    expect((await auth.resolveAccessToken(login.accessToken))?.scope).toBe('full');
+  }, 60000);
+
+  it('enforces authority limits by scope, version, and archive', async () => {
+    const { authority, roles, projects, userProfiles, organization, pool } = await setup();
+    const projectA = await projects.createProject({ code: 'AUTH-A', nameAr: 'مشروع أ', nameEn: 'Project A', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const projectB = await projects.createProject({ code: 'AUTH-B', nameAr: 'مشروع ب', nameEn: 'Project B', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const branch = await organization.createBranch({ legalEntityId: entityId, code: 'BR-A', nameAr: 'فرع', nameEn: 'Branch A' }, actor);
+    const department = await organization.createDepartment({ legalEntityId: entityId, branchId: branch.id, code: 'DP-A', nameAr: 'قسم', nameEn: 'Dept A' }, actor);
+    await userProfiles.create({ legalEntityId: entityId, actorId: 'requester-1', displayNameAr: 'طالب', displayNameEn: 'Requester' }, actor);
+
+    const requesterRole = await roles.create({ legalEntityId: entityId, code: 'REQ', nameAr: 'طالب اعتماد', nameEn: 'Requester', permissions: ['finance.request'] }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: requesterRole.id, actorId: 'requester-1' }, actor);
+    const requester = { id: 'requester-1', role: 'viewer' as const };
+
+    await expect(authority.createLimit({ legalEntityId: entityId, operation: 'payment.release', currency: 'EGP', maxAmount: 100 }, actor)).rejects.toMatchObject({ status: 400 });
+    await expect(authority.createLimit({ legalEntityId: entityId, roleId: requesterRole.id, actorId: 'requester-1', operation: 'payment.release', currency: 'EGP', maxAmount: 100 }, actor)).rejects.toMatchObject({ status: 400 });
+    await expect(authority.createLimit({ legalEntityId: entityId, actorId: 'ghost-actor', operation: 'payment.release', currency: 'EGP', maxAmount: 100 }, actor)).rejects.toMatchObject({ status: 400 });
+    await expect(authority.createLimit({ legalEntityId: entityId, roleId: requesterRole.id, operation: 'payment.release', currency: 'EGP', maxAmount: 100, projectId: '00000000-0000-4000-8000-000000000999' }, actor)).rejects.toMatchObject({ status: 400 });
+
+    const entityLimit = await authority.createLimit({ legalEntityId: entityId, roleId: requesterRole.id, operation: 'payment.release', currency: 'EGP', maxAmount: 10000 }, actor);
+    const approverRole = await roles.create({ legalEntityId: entityId, code: 'APP', nameAr: 'معتمد', nameEn: 'Approver', permissions: ['finance.approve'] }, actor);
+    await authority.createLimit({ legalEntityId: entityId, roleId: approverRole.id, operation: 'payment.release', currency: 'EGP', maxAmount: 50000 }, actor);
+    await expect(authority.createLimit({ legalEntityId: entityId, roleId: requesterRole.id, operation: 'payment.release', currency: 'EGP', maxAmount: 20000 }, actor))
+      .rejects.toMatchObject({ status: 409 });
+    const scopedLimit = await authority.createLimit({ legalEntityId: entityId, roleId: requesterRole.id, operation: 'contract.award', currency: 'EGP', maxAmount: 100000, projectId: projectA.id }, actor);
+
+    expect((await authority.evaluate(requester, { legalEntityId: entityId, operation: 'payment.release', amount: 5000, currency: 'EGP' })))
+      .toMatchObject({ allowed: true, level: 'level_1', source: 'role_limit', maxAmount: 10000 });
+    expect((await authority.evaluate(requester, { legalEntityId: entityId, operation: 'payment.release', amount: 20000, currency: 'EGP' })))
+      .toMatchObject({ allowed: false, level: 'level_2', escalationTarget: null, highestEntityLimit: 50000 });
+    expect((await authority.evaluate(requester, { legalEntityId: entityId, operation: 'payment.release', amount: 20000, currency: 'USD' })))
+      .toMatchObject({ allowed: false, level: 'level_3', escalationTarget: 'entity_owner' });
+    expect((await authority.evaluate(requester, { legalEntityId: entityId, operation: 'contract.award', amount: 90000, currency: 'EGP', projectId: projectA.id })))
+      .toMatchObject({ allowed: true, limitId: scopedLimit.id });
+    expect((await authority.evaluate(requester, { legalEntityId: entityId, operation: 'contract.award', amount: 90000, currency: 'EGP', projectId: projectB.id })))
+      .toMatchObject({ allowed: false, level: 'level_3' });
+    expect((await authority.evaluate(requester, { legalEntityId: entityId, operation: 'contract.award', amount: 90000, currency: 'EGP' })))
+      .toMatchObject({ allowed: false, level: 'level_3' });
+    await expect(authority.evaluate({ id: 'nobody', role: 'viewer' }, { legalEntityId: entityId, operation: 'payment.release', amount: 1, currency: 'EGP' }))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(authority.evaluate(requester, { legalEntityId: entityId, operation: 'payment.release', amount: 0, currency: 'EGP' }))
+      .rejects.toMatchObject({ status: 400 });
+
+    await expect(authority.updateLimit(entityLimit.id, { legalEntityId: entityId, expectedVersion: 99, maxAmount: 12000 }, actor))
+      .rejects.toMatchObject({ status: 409 });
+    const raised = await authority.updateLimit(entityLimit.id, { legalEntityId: entityId, expectedVersion: 1, maxAmount: 12000 }, actor);
+    expect(raised).toMatchObject({ maxAmount: 12000, version: 2 });
+    expect((await authority.evaluate(requester, { legalEntityId: entityId, operation: 'payment.release', amount: 11000, currency: 'EGP' })).allowed).toBe(true);
+    expect((await authority.archiveLimit(entityLimit.id, entityId, 2, actor)).status).toBe('archived');
+    expect((await authority.evaluate(requester, { legalEntityId: entityId, operation: 'payment.release', amount: 5000, currency: 'EGP' })).allowed).toBe(false);
+
+    const branchRole = await roles.create({ legalEntityId: entityId, code: 'BR-READ', nameAr: 'قراءة فرع', nameEn: 'Branch reader', permissions: ['projects.read'] }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: branchRole.id, actorId: 'branch-reader', branchId: branch.id, departmentId: department.id }, actor);
+    const branchReader = { id: 'branch-reader', role: 'viewer' as const };
+    expect((await roles.check(entityId, branchReader, 'projects.read', undefined, undefined, branch.id, department.id)).allowed).toBe(true);
+    expect((await roles.check(entityId, branchReader, 'projects.read')).allowed).toBe(false);
+    expect((await roles.check(entityId, branchReader, 'projects.read', undefined, undefined, '00000000-0000-4000-8000-000000000999', department.id)).allowed).toBe(false);
+
+    const audits = await pool.query(`SELECT action FROM audit_events WHERE entity_type='authority_limit' ORDER BY created_at`);
+    expect(audits.rows.map(r => r.action).sort()).toEqual(['authority_limit.created', 'authority_limit.created', 'authority_limit.created', 'authority_limit.updated', 'authority_limit.updated']);
+  }, 60000);
+
+  it('bounds delegation to the delegator permissions, scope, and window', async () => {
+    const { authority, roles, userProfiles, pool, db } = await setup();
+    await userProfiles.create({ legalEntityId: entityId, actorId: 'head-1', displayNameAr: 'مدير', displayNameEn: 'Head' }, actor);
+    await userProfiles.create({ legalEntityId: entityId, actorId: 'deputy-1', displayNameAr: 'نائب', displayNameEn: 'Deputy' }, actor);
+    const headRole = await roles.create({ legalEntityId: entityId, code: 'HEAD', nameAr: 'مدير مالي', nameEn: 'Finance head', permissions: ['finance.request', 'finance.approve'] }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: headRole.id, actorId: 'head-1' }, actor);
+
+    await expect(authority.createDelegation({
+      legalEntityId: entityId, delegatorActorId: 'head-1', delegateActorId: 'deputy-1',
+      permissions: ['roles.manage'], reason: 'vacation coverage', endsAt: new Date(Date.now() + 86400000).toISOString(),
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    await expect(authority.createDelegation({
+      legalEntityId: entityId, delegatorActorId: 'head-1', delegateActorId: 'deputy-1',
+      permissions: ['finance.approve'], reason: 'short', endsAt: new Date(Date.now() + 86400000).toISOString(),
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    await expect(authority.createDelegation({
+      legalEntityId: entityId, delegatorActorId: 'head-1', delegateActorId: 'deputy-1',
+      permissions: ['finance.approve'], reason: 'annual leave coverage', endsAt: new Date(Date.now() + 120 * 86400000).toISOString(),
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    await expect(authority.createDelegation({
+      legalEntityId: entityId, delegatorActorId: 'head-1', delegateActorId: 'head-1',
+      permissions: ['finance.approve'], reason: 'self delegation attempt', endsAt: new Date(Date.now() + 86400000).toISOString(),
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    await expect(authority.createDelegation({
+      legalEntityId: entityId, delegatorActorId: 'head-1', delegateActorId: 'no-profile',
+      permissions: ['finance.approve'], reason: 'no profile delegate', endsAt: new Date(Date.now() + 86400000).toISOString(),
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    const ghostRole = await roles.create({ legalEntityId: entityId, code: 'GHOST', nameAr: 'بلا ملف', nameEn: 'No profile', permissions: ['finance.approve'] }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: ghostRole.id, actorId: 'head-no-profile' }, actor);
+    await expect(authority.createDelegation({
+      legalEntityId: entityId, delegatorActorId: 'head-no-profile', delegateActorId: 'deputy-1',
+      permissions: ['finance.approve'], reason: 'delegator without profile', endsAt: new Date(Date.now() + 86400000).toISOString(),
+    }, actor)).rejects.toMatchObject({ status: 400 });
+
+    const active = await authority.createDelegation({
+      legalEntityId: entityId, delegatorActorId: 'head-1', delegateActorId: 'deputy-1',
+      permissions: ['finance.approve'], reason: 'annual leave coverage', endsAt: new Date(Date.now() + 7 * 86400000).toISOString(),
+    }, actor);
+    expect(active.permissions).toEqual(['finance.approve']);
+    const deputy = { id: 'deputy-1', role: 'viewer' as const };
+    expect((await roles.check(entityId, deputy, 'finance.approve')).allowed).toBe(true);
+    expect((await roles.check(entityId, deputy, 'finance.request')).allowed).toBe(false);
+
+    const guard = new PermissionGuard({ getAllAndOverride: () => 'finance.approve' } as never, db);
+    const ctx = (actorId: string) => ({ getHandler: () => ({}), getClass: () => ({}), switchToHttp: () => ({ getRequest: () => ({
+      header: (n: string) => n === 'x-actor-id' ? actorId : undefined, query: { legalEntityId: entityId }, body: {}, originalUrl: '/api/v1/authority/approvals',
+    }) }) } as never);
+    await expect(guard.canActivate(ctx('deputy-1'))).resolves.toBe(true);
+    await expect(guard.canActivate(ctx('stranger-1'))).rejects.toMatchObject({ status: 403 });
+
+    const headAssignments = await roles.listAssignments(entityId, 'head-1');
+    await roles.archiveAssignment(headAssignments[0].id, entityId, actor);
+    expect((await roles.check(entityId, deputy, 'finance.approve')).allowed).toBe(false);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: headRole.id, actorId: 'head-1' }, actor);
+
+    expect((await authority.revokeDelegation(active.id, entityId, actor)).status).toBe('revoked');
+    expect((await roles.check(entityId, deputy, 'finance.approve')).allowed).toBe(false);
+    await expect(authority.revokeDelegation(active.id, entityId, actor)).rejects.toMatchObject({ status: 404 });
+
+    const expired = await authority.createDelegation({
+      legalEntityId: entityId, delegatorActorId: 'head-1', delegateActorId: 'deputy-1',
+      permissions: ['finance.approve'], reason: 'expired window coverage',
+      startsAt: new Date(Date.now() - 7200000).toISOString(), endsAt: new Date(Date.now() - 3600000).toISOString(),
+    }, actor);
+    expect(expired.status).toBe('active');
+    expect((await roles.check(entityId, deputy, 'finance.approve')).allowed).toBe(false);
+
+    const audits = await pool.query(`SELECT action FROM audit_events WHERE entity_type='authority_delegation' ORDER BY created_at`);
+    expect(audits.rows.map(r => r.action).sort()).toEqual(['authority_delegation.created', 'authority_delegation.created', 'authority_delegation.revoked']);
+  }, 60000);
+
+  it('separates requester from approver and escalates above every limit', async () => {
+    const { authority, roles, userProfiles, pool } = await setup();
+    for (const actorId of ['requester-1', 'approver-1', 'approver-small', 'owner-1']) {
+      await userProfiles.create({ legalEntityId: entityId, actorId, displayNameAr: 'مستخدم', displayNameEn: 'User' }, actor);
+    }
+    const requesterRole = await roles.create({ legalEntityId: entityId, code: 'REQ2', nameAr: 'طالب', nameEn: 'Requester', permissions: ['finance.request'] }, actor);
+    const approverRole = await roles.create({ legalEntityId: entityId, code: 'APP2', nameAr: 'معتمد', nameEn: 'Approver', permissions: ['finance.approve'] }, actor);
+    const ownerRole = await roles.create({ legalEntityId: entityId, code: 'OWN2', nameAr: 'مالك', nameEn: 'Owner', permissions: ['roles.manage', 'finance.approve'] }, actor);
+    const smallApproverRole = await roles.create({ legalEntityId: entityId, code: 'APP-SMALL', nameAr: 'معتمد محدود', nameEn: 'Small approver', permissions: ['finance.approve'] }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: requesterRole.id, actorId: 'requester-1' }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: approverRole.id, actorId: 'approver-1' }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: smallApproverRole.id, actorId: 'approver-small' }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: ownerRole.id, actorId: 'owner-1' }, actor);
+    await authority.createLimit({ legalEntityId: entityId, roleId: requesterRole.id, operation: 'expense.approve', currency: 'EGP', maxAmount: 10000, period: 'per_day' }, actor);
+    await authority.createLimit({ legalEntityId: entityId, roleId: approverRole.id, operation: 'expense.approve', currency: 'EGP', maxAmount: 50000 }, actor);
+    await authority.createLimit({ legalEntityId: entityId, actorId: 'approver-small', operation: 'expense.approve', currency: 'EGP', maxAmount: 1000 }, actor);
+
+    const requester = { id: 'requester-1', role: 'viewer' as const };
+    const approver = { id: 'approver-1', role: 'viewer' as const };
+
+    const first = await authority.requestApproval(requester, {
+      legalEntityId: entityId, operation: 'expense.approve', entityType: 'expense', entityId: 'EXP-1', amount: 4000, currency: 'EGP',
+    });
+    expect(first).toMatchObject({ status: 'pending', requiredLevel: 'level_1', requestedBy: 'requester-1' });
+
+    await expect(authority.decide(requester, first.id, { legalEntityId: entityId, decision: 'approve' }))
+      .rejects.toMatchObject({ status: 409, response: { code: 'segregation_of_duties' } });
+    await expect(authority.decide({ id: 'approver-small', role: 'viewer' }, first.id, { legalEntityId: entityId, decision: 'approve' }))
+      .rejects.toMatchObject({ status: 403 });
+    await expect(authority.decide(approver, first.id, { legalEntityId: entityId, decision: 'reject' })).rejects.toMatchObject({ status: 400 });
+
+    const approved = await authority.decide(approver, first.id, { legalEntityId: entityId, decision: 'approve', reason: 'within budget' });
+    expect(approved).toMatchObject({ status: 'approved', decidedBy: 'approver-1' });
+    await expect(authority.decide(approver, first.id, { legalEntityId: entityId, decision: 'approve' })).rejects.toMatchObject({ status: 409 });
+
+    const second = await authority.requestApproval(requester, {
+      legalEntityId: entityId, operation: 'expense.approve', entityType: 'expense', entityId: 'EXP-2', amount: 7000, currency: 'EGP',
+    });
+    expect(second).toMatchObject({ status: 'pending', requiredLevel: 'level_2' });
+    expect((await authority.evaluate(requester, { legalEntityId: entityId, operation: 'expense.approve', amount: 7000, currency: 'EGP' })))
+      .toMatchObject({ allowed: false, usedAmount: 11000, level: 'level_2' });
+    expect((await authority.evaluate(requester, { legalEntityId: entityId, operation: 'expense.approve', amount: 1000, currency: 'EGP' })))
+      .toMatchObject({ allowed: false, level: 'level_2' });
+
+    const escalated = await authority.requestApproval(requester, {
+      legalEntityId: entityId, operation: 'expense.approve', entityType: 'expense', entityId: 'EXP-3', amount: 90000, currency: 'EGP',
+    });
+    expect(escalated).toMatchObject({ status: 'escalated', requiredLevel: 'level_3' });
+    await expect(authority.decide(approver, escalated.id, { legalEntityId: entityId, decision: 'approve' }))
+      .rejects.toMatchObject({ status: 403 });
+    const cleared = await authority.decide({ id: 'owner-1', role: 'viewer' }, escalated.id, { legalEntityId: entityId, decision: 'approve', reason: 'owner override, budgeted capex' });
+    expect(cleared).toMatchObject({ status: 'approved', decidedBy: 'owner-1' });
+
+    await expect(pool.query(`UPDATE authority_approvals SET decided_by=requested_by, status='approved' WHERE id=$1`, [first.id]))
+      .rejects.toThrow(/authority_approvals_separation/);
+
+    const decisions = await pool.query(`SELECT action FROM audit_events WHERE entity_type='authority_approval' ORDER BY created_at`);
+    expect(decisions.rows.map(r => r.action).sort()).toEqual([
+      'authority_approval.approved', 'authority_approval.approved_escalated',
+      'authority_approval.requested', 'authority_approval.requested', 'authority_approval.requested',
+    ]);
+  }, 60000);
+
+
+  itRealDatabase('serialises parallel requests against a cumulative daily ceiling', async () => {
+    const { authority, roles, userProfiles } = await setup();
+    await userProfiles.create({ legalEntityId: entityId, actorId: 'race-1', displayNameAr: 'سباق', displayNameEn: 'Race' }, actor);
+    const role = await roles.create({ legalEntityId: entityId, code: 'RACE', nameAr: 'سباق', nameEn: 'Race', permissions: ['finance.request'] }, actor);
+    await roles.createAssignment({ legalEntityId: entityId, roleId: role.id, actorId: 'race-1' }, actor);
+    await authority.createLimit({ legalEntityId: entityId, roleId: role.id, operation: 'payment.release', currency: 'EGP', maxAmount: 10000, period: 'per_day' }, actor);
+    const requester = { id: 'race-1', role: 'viewer' as const };
+    const request = () => authority.requestApproval(requester, {
+      legalEntityId: entityId, operation: 'payment.release', entityType: 'payment', entityId: 'PAY-1', amount: 6000, currency: 'EGP',
+    });
+    const results = await Promise.allSettled([request(), request()]);
+    const levels = results.map(result => result.status === 'fulfilled' ? result.value.requiredLevel : 'rejected').sort();
+    // 6000 + 6000 crosses the 10000 daily ceiling, so exactly one request may stay level_1.
+    expect(levels).toEqual(['level_1', 'level_2']);
+  }, 60000);
+
+});
+
+describe('Project participants, lifecycle phases and dashboard (P1-05.2/05.4/05.5)', () => {
+  it('adds participants with party roles, rejects a duplicate active role and keeps versions', async () => {
+    const { db, projects, parties } = await setup();
+    const plan = new ProjectPlanService(db);
+    const project = await projects.createProject({
+      code: 'PRJ-TEAM', nameAr: 'مشروع فريق', nameEn: 'Team Project', legalEntityId: entityId, currency: 'EGP',
+    }, actor);
+    const party = await parties.createParty({
+      legalEntityId: entityId, code: 'PTY-1', partyType: 'company', nameAr: 'شركة مقاولات', nameEn: 'Contractor Co', roles: ['contractor'],
+    }, actor);
+    const participant = await plan.createParticipant(project.id, {
+      legalEntityId: entityId, partyId: party.id, role: 'contractor', startsOn: '2026-01-01',
+    }, actor);
+    expect(participant.partyNameEn).toBe('Contractor Co');
+    expect(participant.status).toBe('active');
+    await expect(plan.createParticipant(project.id, { legalEntityId: entityId, partyId: party.id, role: 'contractor' }, actor))
+      .rejects.toMatchObject({ status: 409 });
+    const ended = await plan.updateParticipant(participant.id, {
+      legalEntityId: entityId, expectedVersion: 1, status: 'ended', endsOn: '2026-06-30',
+    }, actor);
+    expect(ended.version).toBe(2);
+    expect(ended.status).toBe('ended');
+    expect(ended.endsOn).toBe('2026-06-30');
+    await expect(plan.updateParticipant(participant.id, { legalEntityId: entityId, expectedVersion: 1, notes: 'stale' }, actor))
+      .rejects.toMatchObject({ status: 409 });
+  }, 60000);
+
+  it('runs phases in parallel groups and reports a dashboard from real data', async () => {
+    const { db, projects } = await setup();
+    const plan = new ProjectPlanService(db);
+    const project = await projects.createProject({
+      code: 'PRJ-PH', nameAr: 'مشروع مراحل', nameEn: 'Phase Project', legalEntityId: entityId, currency: 'EGP',
+    }, actor);
+    const design = await plan.createPhase(project.id, {
+      legalEntityId: entityId, code: 'DESIGN', nameAr: 'تصميم', nameEn: 'Design', sequence: 1,
+      plannedStart: '2026-01-01', plannedEnd: '2026-02-28',
+    }, actor);
+    const permit = await plan.createPhase(project.id, {
+      legalEntityId: entityId, code: 'PERMIT', nameAr: 'تراخيص', nameEn: 'Permits', sequence: 2, parallelGroup: 'G1',
+    }, actor);
+    await plan.createPhase(project.id, {
+      legalEntityId: entityId, code: 'PROCURE', nameAr: 'مشتريات', nameEn: 'Procurement', sequence: 2, parallelGroup: 'G1',
+    }, actor);
+    await expect(plan.createPhase(project.id, { legalEntityId: entityId, code: 'DESIGN', nameAr: 'مكرر', nameEn: 'Dup' }, actor))
+      .rejects.toMatchObject({ status: 409 });
+    await plan.updatePhase(design.id, { legalEntityId: entityId, expectedVersion: 1, status: 'active' }, actor);
+    await plan.updatePhase(design.id, { legalEntityId: entityId, expectedVersion: 2, status: 'completed' }, actor);
+    await plan.updatePhase(permit.id, { legalEntityId: entityId, expectedVersion: 1, status: 'active' }, actor);
+    const phases = await plan.listPhases(project.id, entityId);
+    expect(phases.map((p) => p.code)).toEqual(['DESIGN', 'PERMIT', 'PROCURE']);
+    const dashboard = await plan.dashboard(project.id, entityId);
+    expect(dashboard.phases.total).toBe(3);
+    expect(dashboard.phases.byStatus.completed).toBe(1);
+    expect(dashboard.phases.byStatus.active).toBe(1);
+    expect(dashboard.phases.parallelGroups).toBe(1);
+    expect(dashboard.participants.total).toBe(0);
+    expect(dashboard.projectId).toBe(project.id);
+  }, 60000);
+});
+
+describe('Project plan integrity follow-up (dates, expiry, status policy)', () => {
+  it('rejects reversed dates on update and in the database', async () => {
+    const { db, projects, parties, pool } = await setup();
+    const plan = new ProjectPlanService(db);
+    const project = await projects.createProject({ code: 'PRJ-INT', nameAr: 'مشروع', nameEn: 'Integrity', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const party = await parties.createParty({ legalEntityId: entityId, code: 'PTY-INT', partyType: 'company', nameAr: 'طرف', nameEn: 'Party', roles: ['contractor'] }, actor);
+    const participant = await plan.createParticipant(project.id, { legalEntityId: entityId, partyId: party.id, role: 'contractor', startsOn: '2026-01-01' }, actor);
+    await expect(plan.updateParticipant(participant.id, { legalEntityId: entityId, expectedVersion: 1, endsOn: '2025-12-31' }, actor))
+      .rejects.toMatchObject({ status: 400 });
+    await expect(pool.query(`UPDATE project_participants SET ends_on='2025-12-31' WHERE id=$1`, [participant.id]))
+      .rejects.toThrow(/project_participants_date_order/);
+
+    const phase = await plan.createPhase(project.id, { legalEntityId: entityId, code: 'PH-INT', nameAr: 'مرحلة', nameEn: 'Phase' }, actor);
+    await expect(plan.updatePhase(phase.id, { legalEntityId: entityId, expectedVersion: 1, actualStart: '2026-03-01', actualEnd: '2026-02-01' }, actor))
+      .rejects.toMatchObject({ status: 400 });
+    await expect(plan.updatePhase(phase.id, { legalEntityId: entityId, expectedVersion: 1, plannedStart: '2026-05-01', plannedEnd: '2026-04-01' }, actor))
+      .rejects.toMatchObject({ status: 400 });
+    await expect(pool.query(`UPDATE project_phases SET actual_start='2026-03-01', actual_end='2026-02-01' WHERE id=$1`, [phase.id]))
+      .rejects.toThrow(/project_phases_actual_date_order/);
+  }, 60000);
+
+  it('keeps the phase status policy', async () => {
+    const { db, projects } = await setup();
+    const plan = new ProjectPlanService(db);
+    const project = await projects.createProject({ code: 'PRJ-POL', nameAr: 'مشروع', nameEn: 'Policy', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const phase = await plan.createPhase(project.id, { legalEntityId: entityId, code: 'PH-POL', nameAr: 'مرحلة', nameEn: 'Phase' }, actor);
+    await expect(plan.updatePhase(phase.id, { legalEntityId: entityId, expectedVersion: 1, status: 'completed' }, actor))
+      .rejects.toMatchObject({ status: 409, response: { code: 'invalid_status_transition', from: 'planned', to: 'completed' } });
+    await plan.updatePhase(phase.id, { legalEntityId: entityId, expectedVersion: 1, status: 'active' }, actor);
+    await plan.updatePhase(phase.id, { legalEntityId: entityId, expectedVersion: 2, status: 'blocked' }, actor);
+    // A blocked phase resumes before it can complete; it cannot jump straight to completed.
+    await expect(plan.updatePhase(phase.id, { legalEntityId: entityId, expectedVersion: 3, status: 'completed' }, actor))
+      .rejects.toMatchObject({ status: 409, response: { code: 'invalid_status_transition', from: 'blocked', to: 'completed' } });
+    await plan.updatePhase(phase.id, { legalEntityId: entityId, expectedVersion: 3, status: 'active' }, actor);
+    const completed = await plan.updatePhase(phase.id, { legalEntityId: entityId, expectedVersion: 4, status: 'completed' }, actor);
+    expect(completed.status).toBe('completed');
+    await expect(plan.updatePhase(phase.id, { legalEntityId: entityId, expectedVersion: 5, status: 'planned' }, actor))
+      .rejects.toMatchObject({ status: 409, response: { code: 'invalid_status_transition', from: 'completed', to: 'planned' } });
+  }, 60000);
+
+  it('reports expired participants as ended on read without writing, and counts only current ones', async () => {
+    const { db, projects, parties } = await setup();
+    const plan = new ProjectPlanService(db);
+    const project = await projects.createProject({ code: 'PRJ-EXP', nameAr: 'مشروع', nameEn: 'Expiry', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const currentParty = await parties.createParty({ legalEntityId: entityId, code: 'PTY-CUR', partyType: 'company', nameAr: 'حالي', nameEn: 'Current', roles: ['client'] }, actor);
+    const pastParty = await parties.createParty({ legalEntityId: entityId, code: 'PTY-PAST', partyType: 'company', nameAr: 'منتهي', nameEn: 'Past', roles: ['contractor'] }, actor);
+    const current = await plan.createParticipant(project.id, { legalEntityId: entityId, partyId: currentParty.id, role: 'client', endsOn: cairoToday() }, actor);
+    const past = await plan.createParticipant(project.id, { legalEntityId: entityId, partyId: pastParty.id, role: 'contractor', endsOn: daysAgo(1) }, actor);
+    const listed = await plan.listParticipants(project.id, entityId);
+    expect(listed.find((p) => p.id === current.id)?.status).toBe('active');
+    expect(listed.find((p) => p.id === past.id)?.status).toBe('ended');
+    const dashboard = await plan.dashboard(project.id, entityId);
+    expect(dashboard.participants.total).toBe(1);
+    expect(dashboard.participants.byRole.client).toBe(1);
+    expect(dashboard.participants.byRole.contractor).toBeUndefined();
+    // Reads never write: the expired row is still 'active' in the database until the sweep runs.
+    const raw = await db.query<{ status: string }>('SELECT status FROM project_participants WHERE id=$1::uuid', [past.id]);
+    expect(raw.rows[0].status).toBe('active');
+  }, 60000);
+
+  it('rejects reactivating a participant whose end date has passed', async () => {
+    const { db, projects, parties } = await setup();
+    const plan = new ProjectPlanService(db);
+    const project = await projects.createProject({ code: 'PRJ-REACT', nameAr: 'مشروع', nameEn: 'Reactivate', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const party = await parties.createParty({ legalEntityId: entityId, code: 'PTY-REACT', partyType: 'company', nameAr: 'طرف', nameEn: 'Party', roles: ['contractor'] }, actor);
+    const participant = await plan.createParticipant(project.id, {
+      legalEntityId: entityId, partyId: party.id, role: 'contractor', startsOn: daysAgo(30), endsOn: daysAgo(1),
+    }, actor);
+    await expect(plan.updateParticipant(participant.id, { legalEntityId: entityId, expectedVersion: 1, status: 'active' }, actor))
+      .rejects.toMatchObject({ status: 400 });
+  }, 60000);
+
+  itRealDatabase('expires participants inside one legal entity only, with a version bump and one audit per project', async () => {
+    const { db, projects, parties, pool } = await setup();
+    const plan = new ProjectPlanService(db);
+    const projectA = await projects.createProject({ code: 'PRJ-EXA', nameAr: 'مشروع أ', nameEn: 'Project A', legalEntityId: entityId, currency: 'EGP' }, actor);
+    const partyA = await parties.createParty({ legalEntityId: entityId, code: 'PTY-EXA', partyType: 'company', nameAr: 'طرف أ', nameEn: 'Party A', roles: ['contractor'] }, actor);
+    const projectB = await projects.createProject({ code: 'PRJ-EXB', nameAr: 'مشروع ب', nameEn: 'Project B', legalEntityId: otherEntityId, currency: 'EGP' }, actor);
+    const partyB = await parties.createParty({ legalEntityId: otherEntityId, code: 'PTY-EXB', partyType: 'company', nameAr: 'طرف ب', nameEn: 'Party B', roles: ['contractor'] }, actor);
+    const expiredA = await plan.createParticipant(projectA.id, { legalEntityId: entityId, partyId: partyA.id, role: 'contractor', startsOn: daysAgo(60), endsOn: daysAgo(1) }, actor);
+    const expiredB = await plan.createParticipant(projectB.id, { legalEntityId: otherEntityId, partyId: partyB.id, role: 'contractor', startsOn: daysAgo(60), endsOn: daysAgo(1) }, actor);
+
+    expect(await plan.expireParticipants({ entity: entityId })).toBe(1);
+    const a = await pool.query<{ status: string; version: number }>('SELECT status,version FROM project_participants WHERE id=$1::uuid', [expiredA.id]);
+    expect(a.rows[0].status).toBe('ended');
+    expect(Number(a.rows[0].version)).toBe(2);
+    const b = await pool.query<{ status: string }>('SELECT status FROM project_participants WHERE id=$1::uuid', [expiredB.id]);
+    expect(b.rows[0].status).toBe('active');
+
+    await expect(plan.updateParticipant(expiredA.id, { legalEntityId: entityId, expectedVersion: 1, notes: 'stale' }, actor))
+      .rejects.toMatchObject({ status: 409 });
+
+    const audit = await pool.query<{ actor_id: string; actor_role: string; entity_id: string }>(
+      `SELECT actor_id,actor_role,entity_id FROM audit_events WHERE action='project_participant.expired'`);
+    expect(audit.rows).toHaveLength(1);
+    expect(audit.rows[0].actor_id).toBe('system:expiry');
+    expect(audit.rows[0].entity_id).toBe(projectA.id);
+
+    // A scoped sweep by project touches only that project.
+    expect(await plan.expireParticipants({ projectId: projectB.id })).toBe(1);
+    const b2 = await pool.query<{ status: string }>('SELECT status FROM project_participants WHERE id=$1::uuid', [expiredB.id]);
+    expect(b2.rows[0].status).toBe('ended');
+  }, 60000);
+
+});
+
+describe('Document access, temporary links and upload policy (P1-06.3 + P1-06.4)', () => {
+  const sha = 'a'.repeat(64);
+  it('enforces the entity upload policy on new versions and derives a retention date', async () => {
+    const { db, documents, documentAccess } = await setup();
+    const document = await documents.create({
+      legalEntityId: entityId, documentType: 'contract', titleAr: 'عقد', titleEn: 'Contract', referenceCode: 'DOC-1',
+    }, actor);
+    await documentAccess.upsertPolicy({
+      legalEntityId: entityId, maxSizeBytes: 1024, allowedMimeTypes: ['application/pdf'], retentionDays: 30,
+    }, actor);
+    await expect(documents.createVersion(document.id, {
+      legalEntityId: entityId, fileName: 'big.pdf', mimeType: 'application/pdf', sizeBytes: 2048, sha256: sha,
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    await expect(documents.createVersion(document.id, {
+      legalEntityId: entityId, fileName: 'photo.png', mimeType: 'image/png', sizeBytes: 512, sha256: sha,
+    }, actor)).rejects.toMatchObject({ status: 400 });
+    const version = await documents.createVersion(document.id, {
+      legalEntityId: entityId, fileName: 'contract.pdf', mimeType: 'application/pdf', sizeBytes: 512, sha256: sha,
+    }, actor);
+    expect(version.versionNumber).toBe(1);
+    const policy = await documentAccess.getPolicy(entityId);
+    expect(policy?.allowedMimeTypes).toEqual(['application/pdf']);
+    expect(policy?.retentionDays).toBe(30);
+    const stored = await db.query<{ retention_until: string | null }>('SELECT retention_until FROM documents WHERE id=$1::uuid', [document.id]);
+    const expected = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    expect(new Date(String(stored.rows[0].retention_until)).toISOString().slice(0, 10)).toBe(expected);
+  }, 60000);
+
+  it('shares a document, rejects a duplicate share, revokes it, and redeems a temporary link once', async () => {
+    const { db, documents, documentAccess } = await setup();
+    const document = await documents.create({
+      legalEntityId: entityId, documentType: 'drawing', titleAr: 'مخطط', titleEn: 'Drawing', referenceCode: 'DOC-2',
+    }, actor);
+    const share = await documentAccess.createShare(document.id, {
+      legalEntityId: entityId, granteeType: 'actor', granteeId: 'viewer-9', permission: 'view',
+    }, actor);
+    expect(share.status).toBe('active');
+    await expect(documentAccess.createShare(document.id, {
+      legalEntityId: entityId, granteeType: 'actor', granteeId: 'viewer-9', permission: 'view',
+    }, actor)).rejects.toMatchObject({ status: 409 });
+    const revoked = await documentAccess.revokeShare(share.id, entityId, actor);
+    expect(revoked.status).toBe('revoked');
+    const link = await documentAccess.createLink(document.id, {
+      legalEntityId: entityId, expiresAt: new Date(Date.now() + 3600000).toISOString(), maxUses: 1,
+    }, actor);
+    expect(typeof link.token).toBe('string');
+    expect(link.token.length).toBeGreaterThan(20);
+    const first = await documentAccess.redeemLink(link.token, actor);
+    expect(first.documentId).toBe(document.id);
+    expect(first.uses).toBe(1);
+    await expect(documentAccess.redeemLink(link.token, actor)).rejects.toMatchObject({ status: 403 });
+    await expect(documentAccess.redeemLink('0'.repeat(48), actor)).rejects.toMatchObject({ status: 404 });
+  }, 60000);
+});
