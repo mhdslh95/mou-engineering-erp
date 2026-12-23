@@ -2,7 +2,8 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Building2, CloudOff, FolderKanban, MapPin, Moon, Plus, RefreshCw, Search, Sun, Wifi, type LucideIcon } from 'lucide-react';
 import { permissionCatalog } from './lib/permissions';
 import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditEvent, SearchResult, Employee, Role, RoleAssignment, UserProfile, CostCenter, NumberingRule, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
-import { api, isHttpError } from './lib/api';
+import { api, authApi, configuredLegalEntityId, isHttpError } from './lib/api';
+import { getSession, onSessionChange, type Session } from './lib/auth';
 import { enqueue, loadQueue, removeOperations } from './lib/offline-queue';
 import { Button } from './components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from './components/ui/card';
@@ -13,7 +14,111 @@ const statusAr: Record<ProjectStatus, string> = { planned: 'مخطط', active: '
 const statusOptions = Object.entries(statusAr) as [ProjectStatus, string][];
 const selectClass = 'h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm';
 
+
+function LoginScreen() {
+  const [legalEntityId, setLegalEntityId] = useState(configuredLegalEntityId);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [totpCode, setTotpCode] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function submit(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError('');
+    try {
+      await authApi.login({ legalEntityId: legalEntityId.trim(), email: email.trim(), password, ...(totpCode.trim() ? { totpCode: totpCode.trim() } : {}) });
+    } catch (err) {
+      setError(isHttpError(err) ? `فشل تسجيل الدخول (${err.status}): ${err.message}` : 'تعذر الاتصال بالـAPI.');
+    } finally { setBusy(false); }
+  }
+  return (
+    <main className="mx-auto grid min-h-screen max-w-md content-center gap-5 px-4 py-6">
+      <Card>
+        <CardHeader><CardTitle>تسجيل الدخول</CardTitle></CardHeader>
+        <CardContent>
+          <form className="grid gap-3" onSubmit={submit}>
+            {error && <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
+            {!configuredLegalEntityId && (
+              <label className="grid gap-1 text-sm">معرّف الكيان القانوني
+                <Input value={legalEntityId} onChange={e => setLegalEntityId(e.target.value)} required dir="ltr" />
+              </label>
+            )}
+            <label className="grid gap-1 text-sm">البريد الإلكتروني
+              <Input type="email" value={email} onChange={e => setEmail(e.target.value)} required dir="ltr" autoComplete="username" />
+            </label>
+            <label className="grid gap-1 text-sm">كلمة السر
+              <Input type="password" value={password} onChange={e => setPassword(e.target.value)} required dir="ltr" autoComplete="current-password" />
+            </label>
+            <label className="grid gap-1 text-sm">كود التحقق TOTP (لو مفعّل)
+              <Input value={totpCode} onChange={e => setTotpCode(e.target.value)} dir="ltr" inputMode="numeric" autoComplete="one-time-code" />
+            </label>
+            <Button type="submit" disabled={busy}>{busy ? 'جارٍ الدخول…' : 'دخول'}</Button>
+          </form>
+        </CardContent>
+      </Card>
+    </main>
+  );
+}
+
+function TotpEnrolmentScreen({ session }: { session: Session }) {
+  const [secret, setSecret] = useState(session.totpSecret ?? '');
+  const [otpauthUrl, setOtpauthUrl] = useState(session.otpauthUrl ?? '');
+  const [code, setCode] = useState('');
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (secret) return;
+    // Restored enrolment session without the one-time secret: ask the API for a
+    // fresh enrolment secret instead of leaving the user half-signed-in.
+    authApi.enrollTotp().then(r => { setSecret(r.secret); setOtpauthUrl(r.otpauthUrl); })
+      .catch(() => setError('تعذر بدء تسجيل TOTP. سجّل خروج وادخل من جديد.'));
+  }, [secret]);
+  async function submit(event: FormEvent) {
+    event.preventDefault(); setBusy(true); setError('');
+    try {
+      const result = await authApi.verifyTotp(code.trim());
+      setRecoveryCodes(result.recoveryCodes);
+    } catch (err) {
+      setError(isHttpError(err) ? `فشل التحقق (${err.status}): ${err.message}` : 'تعذر الاتصال بالـAPI.');
+    } finally { setBusy(false); }
+  }
+  if (recoveryCodes.length) {
+    return (
+      <main className="mx-auto grid min-h-screen max-w-md content-center gap-5 px-4 py-6">
+        <Card><CardHeader><CardTitle>تم تفعيل التحقق بخطوتين</CardTitle></CardHeader>
+          <CardContent className="grid gap-3">
+            <p className="text-sm">احفظ أكواد الاسترداد دي في مكان آمن؛ كل كود بيستخدم مرة واحدة:</p>
+            <ul dir="ltr" className="grid gap-1 font-mono text-sm">{recoveryCodes.map(c => <li key={c}>{c}</li>)}</ul>
+            <Button onClick={() => setRecoveryCodes([])}>متابعة</Button>
+          </CardContent></Card>
+      </main>
+    );
+  }
+  return (
+    <main className="mx-auto grid min-h-screen max-w-md content-center gap-5 px-4 py-6">
+      <Card>
+        <CardHeader><CardTitle>تسجيل التحقق بخطوتين (TOTP)</CardTitle></CardHeader>
+        <CardContent>
+          <form className="grid gap-3" onSubmit={submit}>
+            {error && <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
+            <p className="text-sm">حسابك إداري والتحقق بخطوتين إلزامي. ضيف السر ده في تطبيق المصادقة، أو افتح رابط الإعداد من نفس الجهاز:</p>
+            {secret && <p dir="ltr" className="break-all rounded bg-muted p-3 font-mono text-sm">{secret}</p>}
+            {otpauthUrl && <a className="text-sm underline" href={otpauthUrl}>فتح رابط إعداد TOTP</a>}
+            <label className="grid gap-1 text-sm">الكود من تطبيق المصادقة
+              <Input value={code} onChange={e => setCode(e.target.value)} required dir="ltr" inputMode="numeric" autoComplete="one-time-code" />
+            </label>
+            <Button type="submit" disabled={busy || !secret}>{busy ? 'جارٍ التحقق…' : 'تحقق وتفعيل'}</Button>
+            <Button type="button" variant="outline" onClick={() => void authApi.logout()}>تسجيل خروج</Button>
+          </form>
+        </CardContent>
+      </Card>
+    </main>
+  );
+}
+
 export default function App() {
+  const [session, setSessionState] = useState<Session | null>(getSession());
+  const [restoring, setRestoring] = useState(!getSession());
   const [projects, setProjects] = useState<Project[]>([]);
   const [sites, setSites] = useState<Site[]>([]);
   const [entities, setEntities] = useState<LegalEntity[]>([]);
@@ -90,7 +195,9 @@ export default function App() {
     }
   }, [search, selected?.id, selectedBranchId, selectedEntityId]);
 
-  useEffect(() => { void refresh(); }, [refresh]);
+  useEffect(() => onSessionChange(setSessionState), []);
+  useEffect(() => { void authApi.restore().finally(() => setRestoring(false)); }, []);
+  useEffect(() => { if (session?.scope === 'full') void refresh(); }, [refresh, session?.scope]);
   useEffect(() => { document.documentElement.classList.toggle('dark', dark); }, [dark]);
 
   const stats = useMemo(() => ({
@@ -315,6 +422,10 @@ export default function App() {
     } catch (err) { setError(isHttpError(err) ? `رفض الخادم إصدار المستند (${err.status}): ${err.message}` : 'تعذر إضافة إصدار المستند لانقطاع الاتصال.'); }
   }
 
+  if (restoring) return <main className="mx-auto grid min-h-screen max-w-md content-center px-4"><p>جارٍ استعادة الجلسة…</p></main>;
+  if (!session) return <LoginScreen />;
+  if (session.scope !== 'full') return <TotpEnrolmentScreen session={session} />;
+
   return (
     <div className="min-h-screen">
       <header className="border-b bg-card">
@@ -325,6 +436,7 @@ export default function App() {
           </div>
           <div className="flex gap-2">
             <Button variant="outline" onClick={() => setOfflineMode(v => !v)}>{offlineMode ? <CloudOff /> : <Wifi />}{offlineMode ? 'Offline' : 'Online'}</Button>
+            <Button variant="outline" onClick={() => void authApi.logout()}>تسجيل خروج</Button>
             <Button variant="ghost" aria-label="تبديل المظهر" onClick={() => setDark(v => !v)}>{dark ? <Sun /> : <Moon />}</Button>
           </div>
         </div>

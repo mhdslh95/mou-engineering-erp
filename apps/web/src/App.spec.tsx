@@ -1,6 +1,12 @@
 import { render, screen } from '@testing-library/react';
 import App from './App';
-vi.mock('./lib/api', () => ({ isHttpError: () => false, api: {
+vi.mock('./lib/auth', () => ({
+  getSession: () => ({ sessionId: 's1', scope: 'full', accessToken: 'a', refreshToken: 'r', user: { id: 'u1', legalEntityId: 'e1', actorId: 'manager-1', email: 'm@example.com', totpEnabled: true } }),
+  onSessionChange: () => () => undefined,
+}));
+vi.mock('./lib/api', () => ({ isHttpError: () => false, configuredLegalEntityId: 'e1',
+  authApi: { restore: vi.fn().mockResolvedValue(null), logout: vi.fn().mockResolvedValue(undefined), login: vi.fn(), enrollTotp: vi.fn(), verifyTotp: vi.fn() },
+  api: {
   projects: vi.fn().mockResolvedValue([{ id: 'p1', code: 'PRJ-1', nameAr: 'مشروع اختبار', nameEn: 'Test', legalEntityId: 'e1', branchId: null, status: 'active', currency: 'EGP', startDate: null, plannedEndDate: null, managerName: 'Manager', version: 1, createdAt: '', updatedAt: '' }]),
   legalEntities: vi.fn().mockResolvedValue([{ id: 'e1', code: 'DEMO', nameAr: 'شركة', nameEn: 'Demo', countryCode: 'EG', baseCurrency: 'EGP' }]), branches: vi.fn().mockResolvedValue([]),
   conflicts: vi.fn().mockResolvedValue([]), departments: vi.fn().mockResolvedValue([]), parties: vi.fn().mockResolvedValue([]), countries: vi.fn().mockResolvedValue([]), currencies: vi.fn().mockResolvedValue([]), units: vi.fn().mockResolvedValue([]), exchangeRates: vi.fn().mockResolvedValue([]), catalogItems: vi.fn().mockResolvedValue([]), documents: vi.fn().mockResolvedValue([]), tasks: vi.fn().mockResolvedValue([]), notifications: vi.fn().mockResolvedValue([]), auditEvents: vi.fn().mockResolvedValue({ items: [], total: 0, limit: 30, offset: 0 }), employees: vi.fn().mockResolvedValue([]), roles: vi.fn().mockResolvedValue([]), roleAssignments: vi.fn().mockResolvedValue([]), userProfiles: vi.fn().mockResolvedValue([]), costCenters: vi.fn().mockResolvedValue([]), numberingRules: vi.fn().mockResolvedValue([]), sites: vi.fn().mockResolvedValue([]),

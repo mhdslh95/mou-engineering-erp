@@ -21,6 +21,6 @@ import { RequirePermission, type Request } from '../common/actor';
   @Delete('sessions/:id') async revokeSession(@Req() req: Request, @Param('id') id: string) { return this.service.revokeSession((await this.principal(req, true)).userId, id); }
   @Delete('devices/:deviceId') async revokeDevice(@Req() req: Request, @Param('deviceId') deviceId: string) { return this.service.revokeDevice((await this.principal(req)).userId, deviceId); }
   @Post('change-password') async changePassword(@Req() req: Request, @Body() dto: ChangePasswordDto) { return this.service.changePassword((await this.principal(req)).userId, dto.currentPassword, dto.newPassword); }
-  @Post('totp/enroll') async enroll(@Req() req: Request, @Body() dto: EnrollTotpDto) { return this.service.enrollTotp((await this.principal(req)).userId, dto.currentPassword); }
+  @Post('totp/enroll') async enroll(@Req() req: Request, @Body() dto: EnrollTotpDto) { return this.service.enrollTotp((await this.principal(req, true)).userId, dto.currentPassword); }
   @Post('totp/verify') async verify(@Req() req: Request, @Body() dto: VerifyTotpDto) { const p = await this.principal(req, true); return this.service.verifyTotpEnrollment(p.userId, dto.code, p.sessionId); }
 }

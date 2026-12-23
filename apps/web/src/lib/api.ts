@@ -1,6 +1,12 @@
 import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditPage, SearchResult, Employee, Role, RoleAssignment, UserProfile, CostCenter, NumberingRule, OfflineOperationInput, OfflineOperationResult, Project, Site, SyncConflict } from '@mou/contracts';
 
+import { deviceId, getAccessToken, getSession, persistedRefreshToken, setSession, type Session } from './auth';
+
 const baseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3000/api/v1';
+// The legal entity for login comes from deployment configuration, never from a
+// pre-authentication entity list (that would leak the company's structure).
+// When it is not configured, the login screen asks for the entity id.
+export const configuredLegalEntityId: string = import.meta.env.VITE_LEGAL_ENTITY_ID ?? '';
 
 export class HttpError extends Error {
   constructor(public readonly status: number, message: string) {
@@ -30,14 +36,15 @@ function newIdempotencyKey(): string {
   return `idem-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  // A rejected fetch means no HTTP response was received (network/offline).
-  // HTTP responses, including 400/409/500, become HttpError below.
+let refreshInFlight: Promise<boolean> | null = null;
+
+async function rawRequest<T>(path: string, init?: RequestInit): Promise<T> {
+  const accessToken = getAccessToken();
   const response = await fetch(`${baseUrl}${path}`, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
-      'x-actor-id': 'local-manager',
+      ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       ...(init?.headers ?? {}),
     },
   });
@@ -46,6 +53,77 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   return response.json() as Promise<T>;
 }
+
+async function refreshSession(): Promise<boolean> {
+  if (!refreshInFlight) {
+    refreshInFlight = (async () => {
+      const refreshToken = persistedRefreshToken();
+      if (!refreshToken) return false;
+      try {
+        const session = await rawRequest<Session>('/auth/refresh', {
+          method: 'POST', body: JSON.stringify({ refreshToken }),
+        });
+        setSession(session);
+        return true;
+      } catch {
+        setSession(null);
+        return false;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+  }
+  return refreshInFlight;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  // A rejected fetch means no HTTP response was received (network/offline).
+  // HTTP responses, including 400/409/500, become HttpError below.
+  try {
+    return await rawRequest<T>(path, init);
+  } catch (error) {
+    // One automatic refresh on 401, then the original request is retried once.
+    // Auth endpoints themselves never trigger this loop.
+    if (isHttpError(error) && error.status === 401 && !path.startsWith('/auth/')) {
+      if (await refreshSession()) return rawRequest<T>(path, init);
+    }
+    throw error;
+  }
+}
+
+export const authApi = {
+  async login(input: { legalEntityId: string; email: string; password: string; totpCode?: string }): Promise<Session> {
+    const session = await rawRequest<Session & { totpEnrollmentRequired?: boolean }>('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ ...input, deviceId: deviceId(), deviceName: 'web' }),
+    });
+    setSession(session);
+    return session;
+  },
+  async restore(): Promise<Session | null> {
+    if (getSession()) return getSession();
+    return (await refreshSession()) ? getSession() : null;
+  },
+  async logout(): Promise<void> {
+    const session = getSession();
+    try {
+      if (session) await rawRequest(`/auth/sessions/${session.sessionId}`, { method: 'DELETE' });
+    } finally {
+      setSession(null);
+    }
+  },
+  async enrollTotp(): Promise<{ secret: string; otpauthUrl: string }> {
+    return request('/auth/totp/enroll', { method: 'POST', body: JSON.stringify({}) });
+  },
+  async verifyTotp(code: string): Promise<{ totpEnabled: boolean; recoveryCodes: string[] }> {
+    const result = await request<{ totpEnabled: boolean; recoveryCodes: string[] }>('/auth/totp/verify', {
+      method: 'POST', body: JSON.stringify({ code }),
+    });
+    const session = getSession();
+    if (session) setSession({ ...session, scope: 'full', totpSecret: undefined, otpauthUrl: undefined, user: { ...session.user, totpEnabled: true } });
+    return result;
+  },
+};
 
 export const api = {
   legalEntities: () => request<LegalEntity[]>('/legal-entities'),

@@ -1,4 +1,5 @@
-import { api, HttpError, isHttpError } from './api';
+import { api, authApi, HttpError, isHttpError } from './api';
+import { getAccessToken, getSession, setSession } from './auth';
 
 describe('api error classification', () => {
   afterEach(() => vi.restoreAllMocks());
@@ -34,5 +35,60 @@ describe('api error classification', () => {
     expect(headers['x-confirm-target']).toBe('project-1');
     expect(headers['x-idempotency-key'].length).toBeGreaterThanOrEqual(8);
     expect(init.body).toBe(JSON.stringify({ legalEntityId: 'entity-1', expectedVersion: 3 }));
+  });
+});
+
+describe('web session', () => {
+  afterEach(() => { vi.restoreAllMocks(); setSession(null); sessionStorage.clear(); });
+
+  const sessionBody = {
+    sessionId: 's1', scope: 'full', accessToken: 'access-1', refreshToken: 'refresh-1',
+    user: { id: 'u1', legalEntityId: 'e1', actorId: 'manager-1', email: 'm@example.com', totpEnabled: false },
+  };
+
+  it('login stores the access token in memory and sends it as Bearer, never x-actor-id', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => sessionBody, text: async () => '' })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => [], text: async () => '' });
+    vi.stubGlobal('fetch', fetchMock);
+    await authApi.login({ legalEntityId: 'e1', email: 'm@example.com', password: 'secret-password' });
+    expect(getAccessToken()).toBe('access-1');
+    expect(sessionStorage.getItem('mou-erp-session')).not.toContain('access-1');
+    await api.projects('e1');
+    const headers = fetchMock.mock.calls[1][1].headers as Record<string, string>;
+    expect(headers.Authorization).toBe('Bearer access-1');
+    expect(headers['x-actor-id']).toBeUndefined();
+  });
+
+  it('refreshes once on 401 and retries the original request', async () => {
+    setSession({ ...sessionBody, scope: 'full' } as never);
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 401, text: async () => JSON.stringify({ message: 'expired' }) })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ...sessionBody, sessionId: 's2', accessToken: 'access-2', refreshToken: 'refresh-2' }), text: async () => '' })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => [{ id: 'p1' }], text: async () => '' });
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(api.projects('e1')).resolves.toEqual([{ id: 'p1' }]);
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(getAccessToken()).toBe('access-2');
+  });
+
+  it('clears the session when refresh fails, so the app returns to login', async () => {
+    setSession({ ...sessionBody, scope: 'full' } as never);
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: false, status: 401, text: async () => JSON.stringify({ message: 'expired' }) })
+      .mockResolvedValueOnce({ ok: false, status: 401, text: async () => JSON.stringify({ message: 'invalid refresh' }) });
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(api.projects('e1')).rejects.toMatchObject({ status: 401 });
+    expect(getSession()).toBeNull();
+  });
+
+  it('logout revokes the server session and clears local state', async () => {
+    setSession({ ...sessionBody, scope: 'full' } as never);
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ revoked: true }), text: async () => '' });
+    vi.stubGlobal('fetch', fetchMock);
+    await authApi.logout();
+    expect(fetchMock.mock.calls[0][0]).toContain('/auth/sessions/s1');
+    expect(fetchMock.mock.calls[0][1].method).toBe('DELETE');
+    expect(getSession()).toBeNull();
   });
 });
