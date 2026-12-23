@@ -1,4 +1,4 @@
-import { CanActivate, ExecutionContext, ForbiddenException, Injectable, SetMetadata, createParamDecorator } from '@nestjs/common';
+import { CanActivate, ExecutionContext, ForbiddenException, Injectable, SetMetadata, UnauthorizedException, createParamDecorator } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { PermissionKey } from '@mou/contracts';
 import { isUuid } from './legal-entity-id';
@@ -50,39 +50,51 @@ export class ActorHeadersGuard implements CanActivate {
 }
 
 type Row = Record<string, unknown>;
+const PUBLIC_PATHS = ['/health', '/auth/login', '/auth/refresh', '/auth/forgot-password', '/auth/reset-password'];
+function requestPath(req: Request): string {
+  return String(req.originalUrl ?? req.url ?? '').split('?')[0].replace(/^\/api\/v1/, '');
+}
+function enrolmentAllowed(path: string): boolean {
+  return path.endsWith('/auth/totp/verify') || path.endsWith('/auth/totp/enroll') || /\/auth\/sessions(\/[^/]+)?$/.test(path);
+}
+
 @Injectable()
 export class PermissionGuard implements CanActivate {
   constructor(private readonly reflector: Reflector, private readonly db: DatabaseService) {}
+  // The registered identity (Bearer access token) is the primary path for every
+  // protected route, with or without @RequirePermission. x-actor-id remains a
+  // development-only assertion and is rejected outside development by
+  // ActorHeadersGuard. An invalid, expired or revoked Bearer token is a 401 so
+  // clients can refresh once and retry; a valid identity without the required
+  // permission is a 403.
+  private async resolveBearer(req: Request): Promise<{ actor: Actor; scope: string } | null> {
+    const authorization = req.header('authorization') ?? '';
+    if (!authorization.startsWith('Bearer ')) return null;
+    const hash = createHash('sha256').update(authorization.slice(7)).digest('hex');
+    const { rows } = await this.db.query<Row>(
+      `SELECT u.actor_id,s.scope FROM auth_sessions s JOIN users u ON u.id=s.user_id
+       WHERE s.access_token_hash=$1 AND s.revoked_at IS NULL AND s.access_expires_at>now() AND u.status='active'`, [hash]);
+    if (!rows[0]) throw new UnauthorizedException('Invalid or expired access token');
+    const scope = String(rows[0].scope ?? 'full');
+    if (scope !== 'full' && !enrolmentAllowed(requestPath(req)))
+      throw new ForbiddenException('TOTP enrolment required before full access');
+    return { actor: { id: String(rows[0].actor_id), role: 'viewer' }, scope };
+  }
   async canActivate(ctx: ExecutionContext): Promise<boolean> {
     const permission = this.reflector.getAllAndOverride<PermissionKey | '__identity__'>(PERMISSION_KEY, [ctx.getHandler(), ctx.getClass()]);
-    if (!permission) {
-      const req0 = ctx.switchToHttp().getRequest<Request>();
-      const auth0 = req0.header('authorization') ?? '';
-      if (auth0.startsWith('Bearer ')) {
-        const hash0 = createHash('sha256').update(auth0.slice(7)).digest('hex');
-        const { rows: scopeRows } = await this.db.query<Row>(`SELECT scope FROM auth_sessions WHERE access_token_hash=$1 AND revoked_at IS NULL AND access_expires_at>now()`, [hash0]);
-        const url0 = String(req0.originalUrl ?? req0.url ?? '').split('?')[0];
-        const allowEnrolment0 = url0.endsWith('/auth/totp/verify') || /\/auth\/sessions(\/[^/]+)?$/.test(url0);
-        if (scopeRows[0] && scopeRows[0].scope !== 'full' && !allowEnrolment0)
-          throw new ForbiddenException('TOTP enrolment required before full access');
-      }
-      return true;
-    }
     const req = ctx.switchToHttp().getRequest<Request>();
-    let actor = actorFromRequest(req);
-    const authorization = req.header('authorization') ?? '';
-    if (authorization.startsWith('Bearer ')) {
-      const hash = createHash('sha256').update(authorization.slice(7)).digest('hex');
-      const { rows } = await this.db.query<Row>(
-        `SELECT u.actor_id,s.scope FROM auth_sessions s JOIN users u ON u.id=s.user_id
-         WHERE s.access_token_hash=$1 AND s.revoked_at IS NULL AND s.access_expires_at>now() AND u.status='active'`, [hash]);
-      if (!rows[0]) throw new ForbiddenException('Invalid or expired access token');
-      const url = String(req.originalUrl ?? req.url ?? '').split('?')[0];
-      const allowEnrolment = url.endsWith('/auth/totp/verify') || /\/auth\/sessions(\/[^/]+)?$/.test(url);
-      if (rows[0].scope !== 'full' && !allowEnrolment)
-        throw new ForbiddenException('TOTP enrolment required before full access');
-      actor = { id: String(rows[0].actor_id), role: 'viewer' };
+    if (!permission) {
+      if (PUBLIC_PATHS.some(path => requestPath(req).endsWith(path))) return true;
+      const resolved = await this.resolveBearer(req);
+      if (resolved) { req.actor = resolved.actor; return true; }
+      if (!isProductionLike() && req.header('x-actor-id')) { req.actor = actorFromRequest(req); return true; }
+      throw new UnauthorizedException('Authentication required');
     }
+    const resolved = await this.resolveBearer(req);
+    let actor: Actor;
+    if (resolved) actor = resolved.actor;
+    else if (!isProductionLike()) actor = actorFromRequest(req);
+    else throw new UnauthorizedException('Authentication required');
     const entities = this.entities(req);
     if (!entities.length) {
       const allowed = await this.allowedGlobal(actor.id, permission);
