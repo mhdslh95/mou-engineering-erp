@@ -47,3 +47,22 @@ Mo's review. Not merged, not deployed.
    sessionStorage trade-off for now?
 3. **QR image for TOTP enrolment:** approve adding a QR rendering dependency,
    or is secret + setup link enough?
+
+## Token hardening (23 December 2026)
+
+The refresh token is now an HttpOnly cookie (`mou_refresh`, SameSite=Lax,
+Secure in production-like environments, Path=/api/v1/auth, 30 days), set by
+login/refresh with rotation and old-token revocation, cleared by the new
+`POST /auth/logout` which also revokes the server session. No response body
+contains a refresh token, and no refresh token is stored in browser storage.
+CSRF protection is a signed double-submit cookie (`mou_csrf` + `x-csrf-token`
+header, HMAC keyed by `CSRF_SECRET`, required outside development/test),
+checked on the only cookie-authenticated state-changing endpoints
+(refresh/logout) with a 403 on failure. CORS allows credentials from
+`WEB_ORIGIN` only.
+
+Breaking change for other API clients: `POST /auth/refresh` no longer accepts
+a refresh token in the request body, and login/refresh responses no longer
+return one. A non-browser client (runner/script) would need a cookie jar plus
+the CSRF header, or a separate service-token mechanism — that is a decision
+for Mo, not implemented here.

@@ -1,21 +1,15 @@
 // Session handling for the web app.
 //
-// Storage decision (see docs/phase-1/web-login.md): the access token lives in
-// memory only. The refresh token, session id, scope and user summary live in
-// sessionStorage so a page reload can restore the session, and they are
-// cleared when the tab closes or on logout. Trade-off, stated plainly:
-// sessionStorage is readable by any script running on this origin, so an XSS
-// flaw could exfiltrate the refresh token; the safer end state is an
-// HttpOnly refresh cookie issued by the API, which needs an API change and
-// CSRF protection and is recorded as an open decision for Mo. localStorage
-// was rejected because it would keep the refresh token across browser
-// restarts on shared machines.
+// Token storage (see docs/phase-1/web-login.md): the access token lives in
+// memory only, and the refresh token never reaches JavaScript at all — it is
+// an HttpOnly cookie set by the API. Only the session id, scope and user
+// summary are kept in sessionStorage for display/restore bookkeeping; no
+// credential is stored in localStorage or sessionStorage.
 export interface SessionUser { id: string; legalEntityId: string; actorId: string; email: string; totpEnabled: boolean; }
 export interface Session {
   sessionId: string;
   scope: 'full' | 'totp_enrolment';
   accessToken: string;
-  refreshToken: string;
   user: SessionUser;
   totpSecret?: string;
   otpauthUrl?: string;
@@ -48,16 +42,6 @@ export function setSession(session: Session | null): void {
   emit();
 }
 
-export function persistedRefreshToken(): string | null {
-  if (current) return current.refreshToken;
-  try {
-    const raw = sessionStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<Session>;
-    return typeof parsed.refreshToken === 'string' ? parsed.refreshToken : null;
-  } catch { return null; }
-}
-
 export function deviceId(): string {
   try {
     let id = localStorage.getItem(DEVICE_KEY);
@@ -69,4 +53,9 @@ export function deviceId(): string {
   } catch {
     return 'web-session';
   }
+}
+
+export function csrfToken(): string | null {
+  const match = document.cookie.split(';').map(c => c.trim()).find(c => c.startsWith('mou_csrf='));
+  return match ? decodeURIComponent(match.slice('mou_csrf='.length)) : null;
 }

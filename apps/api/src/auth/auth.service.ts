@@ -157,6 +157,12 @@ export class AuthService {
     await this.db.query(`UPDATE auth_sessions SET revoked_at=now() WHERE id=$1`, [rows[0].id]);
     return this.issueSession({ id: rows[0].user_id, legal_entity_id: rows[0].legal_entity_id, actor_id: rows[0].actor_id, email: rows[0].email, totp_enabled: rows[0].totp_enabled }, String(rows[0].device_id), rows[0].device_name ? String(rows[0].device_name) : undefined, (rows[0].scope as 'full' | 'totp_enrolment') ?? 'full');
   }
+  async revokeByRefreshToken(refreshToken: string) {
+    const { rows } = await this.db.query<Row>(
+      `UPDATE auth_sessions SET revoked_at=now() WHERE refresh_token_hash=$1 AND revoked_at IS NULL RETURNING id`,
+      [sha256(refreshToken)]);
+    return { revoked: rows.length > 0 };
+  }
   async listSessions(userId: string) {
     const { rows } = await this.db.query<Row>(`SELECT id,device_id,device_name,access_expires_at,refresh_expires_at,revoked_at,created_at,last_seen_at FROM auth_sessions WHERE user_id=$1 ORDER BY created_at DESC`, [userId]);
     return rows.map(r => ({ id: String(r.id), deviceId: String(r.device_id), deviceName: r.device_name ? String(r.device_name) : null, accessExpiresAt: r.access_expires_at, refreshExpiresAt: r.refresh_expires_at, revokedAt: r.revoked_at, createdAt: r.created_at, lastSeenAt: r.last_seen_at }));

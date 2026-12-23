@@ -1,6 +1,6 @@
 import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditPage, SearchResult, Employee, Role, RoleAssignment, UserProfile, CostCenter, NumberingRule, OfflineOperationInput, OfflineOperationResult, Project, Site, SyncConflict } from '@mou/contracts';
 
-import { deviceId, getAccessToken, getSession, persistedRefreshToken, setSession, type Session } from './auth';
+import { csrfToken, deviceId, getAccessToken, getSession, setSession, type Session } from './auth';
 
 const baseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3000/api/v1';
 // The legal entity for login comes from deployment configuration, never from a
@@ -40,11 +40,14 @@ let refreshInFlight: Promise<boolean> | null = null;
 
 async function rawRequest<T>(path: string, init?: RequestInit): Promise<T> {
   const accessToken = getAccessToken();
+  const csrf = csrfToken();
   const response = await fetch(`${baseUrl}${path}`, {
     ...init,
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+      ...(csrf ? { 'x-csrf-token': csrf } : {}),
       ...(init?.headers ?? {}),
     },
   });
@@ -57,12 +60,10 @@ async function rawRequest<T>(path: string, init?: RequestInit): Promise<T> {
 async function refreshSession(): Promise<boolean> {
   if (!refreshInFlight) {
     refreshInFlight = (async () => {
-      const refreshToken = persistedRefreshToken();
-      if (!refreshToken) return false;
       try {
-        const session = await rawRequest<Session>('/auth/refresh', {
-          method: 'POST', body: JSON.stringify({ refreshToken }),
-        });
+        // Refresh token travels only as the HttpOnly cookie; the CSRF header
+        // is added by rawRequest from the double-submit cookie.
+        const session = await rawRequest<Session>('/auth/refresh', { method: 'POST' });
         setSession(session);
         return true;
       } catch {
@@ -105,9 +106,9 @@ export const authApi = {
     return (await refreshSession()) ? getSession() : null;
   },
   async logout(): Promise<void> {
-    const session = getSession();
     try {
-      if (session) await rawRequest(`/auth/sessions/${session.sessionId}`, { method: 'DELETE' });
+      // Revokes the server session and clears the refresh/CSRF cookies.
+      await rawRequest('/auth/logout', { method: 'POST' });
     } finally {
       setSession(null);
     }
