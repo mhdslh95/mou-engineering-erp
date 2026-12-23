@@ -1,5 +1,7 @@
 # Phase 1 report
 
+**Status (22 December 2026): Phase 1 is delivered on `develop` (through PR #34), not on `main`, and is awaiting Mo's approval before the phase is closed.**
+
 ## What Phase 1 delivered
 
 A modular-monolith API (NestJS + PostgreSQL) covering: projects and sites with offline sync and conflict resolution; organization, parties, reference data, catalog, cost centers and numbering; employees and user profiles; local identity with sessions, mandatory TOTP for administrative roles, and hashed, revocable tokens; role-based permissions with entity, branch, department, project, site and cost-center scopes plus time-boxed delegation and financial limits with separation of duties; document metadata, versions with SHA-256, shares, temporary links, upload policy and retention; and configurable approval routes with recorded transitions.
@@ -7,6 +9,16 @@ A modular-monolith API (NestJS + PostgreSQL) covering: projects and sites with o
 The web app is not at that level yet. It is one React/TypeScript screen over projects, sites, tasks, notifications and the offline queue. Shares, temporary links, upload policy, retention and the approval screens exist in the API only; the web app has no screen for them, and saying otherwise would misdescribe what a user can actually do.
 
 Almost every change in the phase reached `develop` through a pull request that ran typecheck, the API and web test suites, and a build against a real PostgreSQL service. There is one recorded exception: the `EXCHANGE_RATE_MAX` configuration change landed directly on `develop` outside the pull request that documented it, which is why the rule "every change goes through a pull request" was written down afterwards in `docs/phase-1/README.md`. Nothing was merged to `main`, no environment or paid resource was created, and no deployment was performed.
+
+## Delivered versus the expected first slice
+
+What is actually working on the API side, per the merged pull requests and this report: the modular-monolith API described above — projects and sites with offline sync and conflict resolution; organization, parties, reference data, catalog, cost centers and numbering; employees and user profiles; local identity with sessions and mandatory TOTP for administrative roles; role-based permissions with scopes, delegation and financial limits; document metadata and versions; and configurable approval routes. Each slice reached `develop` through its pull request (PRs #2–#34, with #14, #21 and #27 closed unmerged and superseded).
+
+What is still missing on the web and running side, so the delivered result is not yet a usable first slice for a real user:
+
+- The web app is a single screen over projects, sites, tasks, notifications and the offline queue, with no sign-in: it calls the API with a development `x-actor-id` header and has no login screen, token storage or session handling (see open item 7 below).
+- Document files are not stored: versions carry metadata and a storage key only, with no storage backend or download authorization yet (open item 2).
+- There is no running environment: no host, managed PostgreSQL or deployment has been created, and nothing has been merged to `main` (open item 1).
 
 ## How the phase was verified
 

@@ -3,7 +3,7 @@
 ## Repository
 
 - Repository: `mhdslh95/mou-engineering-erp`
-- Visibility: private
+- Visibility: public (verified 22 December 2026; converting it to private is a pending owner decision — not changed by this alignment)
 - Principal/default branch: `main`
 - Independence: no code, deployment, database, storage, or secret sharing with any other project.
 
@@ -17,13 +17,41 @@
 | `phase/<n>-<topic>` or `feature/<topic>` | Short-lived implementation branches | No direct environment deployment except preview environments if later approved |
 | `hotfix/<topic>` | Urgent correction from `main` | Production release still requires explicit approval |
 
-Owner-approved protections to activate in GitHub after merging PR #1 and before any code, on `main` and `develop`: block force pushes, branch deletion, and direct merges by requiring pull requests. Additional recommended protections:
+## Branch protection — verified state (23 December 2026)
 
-- Require pull requests and review for `main` and `staging`.
-- Require status checks once CI exists.
-- Block force pushes and branch deletion for protected branches.
-- Require conversation resolution and up-to-date branches for release merges.
-- Restrict who can approve/merge releases and who can access environment secrets.
+The values below were verified from the repository settings on 23 December 2026 and are recorded here as observed fact. No setting was changed by this documentation update.
+
+### Ruleset "Protect main"
+
+- Status: Active
+- Target: `refs/heads/main`
+- Bypass list: empty
+- Restrict deletions: enabled
+- Block force pushes: enabled
+- Require a pull request before merging: enabled
+- Require status checks to pass: not enabled
+- Not enabled: restrict creations, restrict updates, require linear history, require signed commits, require deployments to succeed, require code scanning results, require code quality results
+
+### Ruleset "Protect develop"
+
+- Status: Active
+- Target: `refs/heads/develop`
+- Bypass list: empty
+- Restrict deletions: enabled
+- Block force pushes: enabled
+- Require a pull request before merging: enabled
+- Require status checks to pass: enabled
+- Not enabled, including: dismiss stale pull request approvals when new commits are pushed, require conversation resolution before merging, require signed commits, require code scanning results
+
+### D-11 status
+
+D-11 is actually in force on both branches in its three core items: branch deletion is restricted, force pushes are blocked, and direct pushes are prevented by requiring a pull request before merging. Required status checks are mandatory on `develop` only; they are not enabled on `main`.
+
+### Open items requiring Mo's decision (recorded, not enabled)
+
+1. Required status checks on `main`.
+2. The number of required pull request approvals. There is currently no minimum number of approvals, so a pull request can be merged by its author without review.
+3. The policy for dismissing stale approvals and for requiring conversation resolution before merging.
 
 ## Environments
 
