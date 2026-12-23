@@ -39,10 +39,10 @@ describe('api error classification', () => {
 });
 
 describe('web session', () => {
-  afterEach(() => { vi.restoreAllMocks(); setSession(null); sessionStorage.clear(); });
+  afterEach(() => { vi.restoreAllMocks(); setSession(null); sessionStorage.clear(); document.cookie = 'mou_csrf=; Max-Age=0; Path=/'; });
 
   const sessionBody = {
-    sessionId: 's1', scope: 'full', accessToken: 'access-1', refreshToken: 'refresh-1',
+    sessionId: 's1', scope: 'full', accessToken: 'access-1',
     user: { id: 'u1', legalEntityId: 'e1', actorId: 'manager-1', email: 'm@example.com', totpEnabled: false },
   };
 
@@ -64,7 +64,7 @@ describe('web session', () => {
     setSession({ ...sessionBody, scope: 'full' } as never);
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({ ok: false, status: 401, text: async () => JSON.stringify({ message: 'expired' }) })
-      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ...sessionBody, sessionId: 's2', accessToken: 'access-2', refreshToken: 'refresh-2' }), text: async () => '' })
+      .mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ ...sessionBody, sessionId: 's2', accessToken: 'access-2' }), text: async () => '' })
       .mockResolvedValueOnce({ ok: true, status: 200, json: async () => [{ id: 'p1' }], text: async () => '' });
     vi.stubGlobal('fetch', fetchMock);
     await expect(api.projects('e1')).resolves.toEqual([{ id: 'p1' }]);
@@ -87,8 +87,29 @@ describe('web session', () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ revoked: true }), text: async () => '' });
     vi.stubGlobal('fetch', fetchMock);
     await authApi.logout();
-    expect(fetchMock.mock.calls[0][0]).toContain('/auth/sessions/s1');
-    expect(fetchMock.mock.calls[0][1].method).toBe('DELETE');
+    expect(fetchMock.mock.calls[0][0]).toContain('/auth/logout');
+    expect(fetchMock.mock.calls[0][1].method).toBe('POST');
+    expect(fetchMock.mock.calls[0][1].credentials).toBe('include');
     expect(getSession()).toBeNull();
+  });
+});
+
+describe('cookie session transport', () => {
+  afterEach(() => { vi.restoreAllMocks(); setSession(null); sessionStorage.clear(); document.cookie = 'mou_csrf=; Max-Age=0; Path=/'; });
+  it('sends credentials and the CSRF header, and stores no refresh token', async () => {
+    document.cookie = 'mou_csrf=csrf-value; Path=/';
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true, status: 200,
+      json: async () => ({ sessionId: 's1', scope: 'full', accessToken: 'access-1', user: { id: 'u1', legalEntityId: 'e1', actorId: 'm', email: 'm@example.com', totpEnabled: false } }),
+      text: async () => '',
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await authApi.login({ legalEntityId: 'e1', email: 'm@example.com', password: 'secret-password' });
+    const init = fetchMock.mock.calls[0][1] as RequestInit;
+    expect(init.credentials).toBe('include');
+    expect((init.headers as Record<string, string>)['x-csrf-token']).toBe('csrf-value');
+    expect(sessionStorage.getItem('mou-erp-session')).not.toContain('refresh');
+    // Only the non-credential device id may live in localStorage.
+    expect(Object.keys(localStorage).filter(k => k !== 'mou-erp-device-id')).toEqual([]);
   });
 });

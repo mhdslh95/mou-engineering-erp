@@ -50,7 +50,7 @@ export class ActorHeadersGuard implements CanActivate {
 }
 
 type Row = Record<string, unknown>;
-const PUBLIC_PATHS = ['/health', '/auth/login', '/auth/refresh', '/auth/forgot-password', '/auth/reset-password'];
+const PUBLIC_PATHS = ['/health', '/auth/login', '/auth/refresh', '/auth/forgot-password', '/auth/reset-password', '/auth/logout'];
 function requestPath(req: Request): string {
   return String(req.originalUrl ?? req.url ?? '').split('?')[0].replace(/^\/api\/v1/, '');
 }
