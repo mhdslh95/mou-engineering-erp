@@ -17,23 +17,41 @@
 | `phase/<n>-<topic>` or `feature/<topic>` | Short-lived implementation branches | No direct environment deployment except preview environments if later approved |
 | `hotfix/<topic>` | Urgent correction from `main` | Production release still requires explicit approval |
 
-## Branch protection — verified state (22 December 2026)
+## Branch protection — verified state (23 December 2026)
 
-Verified through the GitHub connector (`list_branches`) on 22 December 2026:
+The values below were verified from the repository settings on 23 December 2026 and are recorded here as observed fact. No setting was changed by this documentation update.
 
-| Branch | Head at verification | `protected` |
-|---|---|---|
-| `main` | `8951f5ed092a94345a6db40544441fb2ad1cce4b` (Initial commit) | `true` |
-| `develop` | `cb269135210110bcb2915610eeb197cdf5f61035` (merge of PR #34) | `true` |
-| `staging` | `8951f5ed092a94345a6db40544441fb2ad1cce4b` (Initial commit) | not verified in this pass |
+### Ruleset "Protect main"
 
-Honest limit of this verification: the GitHub connector exposes no branch-protection or ruleset read/write tool, so the individual D-11 settings — block force pushes, block branch deletion, require a pull request (no direct push/merge), required reviews, and required status checks — could **not** be read individually, and none was changed in this pass. `protected: true` on `main` and `develop` is the only setting value actually observed; it must not be read as proof of each individual rule, in particular not as proof that direct pushes are refused for every actor (administrator bypass settings are among the unreadable fields).
+- Status: Active
+- Target: `refs/heads/main`
+- Bypass list: empty
+- Restrict deletions: enabled
+- Block force pushes: enabled
+- Require a pull request before merging: enabled
+- Require status checks to pass: not enabled
+- Not enabled: restrict creations, restrict updates, require linear history, require signed commits, require deployments to succeed, require code scanning results, require code quality results
 
-Consequence for the recorded `EXCHANGE_RATE_MAX` exception (a configuration change that landed directly on `develop` outside its pull request, see `docs/phase-1/phase-1-report.md`): this alignment cannot confirm from readable settings that such a direct push is now technically impossible. The standing rule remains procedural — every change goes through a pull request — until the owner reads the detailed protection settings in GitHub settings (or grants a tool that can) and the individual values are recorded here.
+### Ruleset "Protect develop"
 
-Open item (proposal, not enabled): required status checks. CI exists and runs on pull requests to `develop`; requiring its check before merge is proposed for the owner's decision and was deliberately not enabled in this pass.
+- Status: Active
+- Target: `refs/heads/develop`
+- Bypass list: empty
+- Restrict deletions: enabled
+- Block force pushes: enabled
+- Require a pull request before merging: enabled
+- Require status checks to pass: enabled
+- Not enabled, including: dismiss stale pull request approvals when new commits are pushed, require conversation resolution before merging, require signed commits, require code scanning results
 
-Recommended protections still to confirm individually: require pull requests and review for `main` and `staging`; block force pushes and branch deletion; require conversation resolution and up-to-date branches for release merges; restrict who can approve/merge releases and who can access environment secrets.
+### D-11 status
+
+D-11 is actually in force on both branches in its three core items: branch deletion is restricted, force pushes are blocked, and direct pushes are prevented by requiring a pull request before merging. Required status checks are mandatory on `develop` only; they are not enabled on `main`.
+
+### Open items requiring Mo's decision (recorded, not enabled)
+
+1. Required status checks on `main`.
+2. The number of required pull request approvals. There is currently no minimum number of approvals, so a pull request can be merged by its author without review.
+3. The policy for dismissing stale approvals and for requiring conversation resolution before merging.
 
 ## Environments
 

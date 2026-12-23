@@ -10,6 +10,16 @@ The web app is not at that level yet. It is one React/TypeScript screen over pro
 
 Almost every change in the phase reached `develop` through a pull request that ran typecheck, the API and web test suites, and a build against a real PostgreSQL service. There is one recorded exception: the `EXCHANGE_RATE_MAX` configuration change landed directly on `develop` outside the pull request that documented it, which is why the rule "every change goes through a pull request" was written down afterwards in `docs/phase-1/README.md`. Nothing was merged to `main`, no environment or paid resource was created, and no deployment was performed.
 
+## Delivered versus the expected first slice
+
+What is actually working on the API side, per the merged pull requests and this report: the modular-monolith API described above — projects and sites with offline sync and conflict resolution; organization, parties, reference data, catalog, cost centers and numbering; employees and user profiles; local identity with sessions and mandatory TOTP for administrative roles; role-based permissions with scopes, delegation and financial limits; document metadata and versions; and configurable approval routes. Each slice reached `develop` through its pull request (PRs #2–#34, with #14, #21 and #27 closed unmerged and superseded).
+
+What is still missing on the web and running side, so the delivered result is not yet a usable first slice for a real user:
+
+- The web app is a single screen over projects, sites, tasks, notifications and the offline queue, with no sign-in: it calls the API with a development `x-actor-id` header and has no login screen, token storage or session handling (see open item 7 below).
+- Document files are not stored: versions carry metadata and a storage key only, with no storage backend or download authorization yet (open item 2).
+- There is no running environment: no host, managed PostgreSQL or deployment has been created, and nothing has been merged to `main` (open item 1).
+
 ## How the phase was verified
 
 - **Automated:** the API suite exercises each slice against PostgreSQL in CI. Two acceptance tests carry the vertical flow: one at service level, and one over HTTP through routing, the validation pipe, the permission and confirmation guards and the error filter, covering a successful archive plus the refused paths (403, 428, 409, 400). The web suite covers the shell, the offline queue, and the headers the archive request must send.
