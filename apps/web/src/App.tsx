@@ -695,8 +695,13 @@ export default function App() {
               <Input required placeholder="SHA-256" value={versionForm.sha256} onChange={e=>setVersionForm({...versionForm,sha256:e.target.value})} />
               <Button type="submit" disabled={!selectedDocument}><Plus />إضافة إصدار</Button>
             </form>
-            <div className="mt-4 grid gap-2">{documentVersions.map(version=><div key={version.id} className="rounded-lg border p-3 text-sm">
-              v{version.versionNumber} · {version.fileName} · {version.sizeBytes} bytes</div>)}</div>
+            <label className="mt-4 grid gap-1 text-sm">رفع ملف فعلي كإصدار جديد
+              <Input type="file" disabled={!selectedDocument} onChange={async e=>{const file=e.target.files?.[0]; if(!file||!selectedDocument)return; try{await api.uploadDocumentVersion(selectedDocument.id,selectedDocument.legalEntityId,file); setDocumentVersions(await api.documentVersions(selectedDocument.id,selectedDocument.legalEntityId)); setNotice('تم رفع الملف وحفظه.');}catch(err){setError(isHttpError(err)?`فشل الرفع (${err.status}): ${err.message}`:'فشل الرفع.');} e.target.value='';}} />
+            </label>
+            <div className="mt-4 grid gap-2">{documentVersions.map(version=><div key={version.id} className="flex items-center justify-between rounded-lg border p-3 text-sm">
+              <span>v{version.versionNumber} · {version.fileName} · {version.sizeBytes} bytes</span>
+              {version.storageKey && selectedDocument && <Button variant="outline" onClick={()=>void api.downloadDocumentVersion(selectedDocument.id,version.id,selectedDocument.legalEntityId,version.fileName).catch(err=>setError(isHttpError(err)?`فشل التنزيل (${err.status}): ${err.message}`:'فشل التنزيل.'))}>تنزيل</Button>}
+              </div>)}</div>
           </CardContent></Card>
         </section>
         <section className="grid gap-5 lg:grid-cols-2">

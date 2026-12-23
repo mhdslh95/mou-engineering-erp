@@ -40,5 +40,7 @@ type Row=Record<string,unknown>;const iso=(v:unknown)=>v instanceof Date?v.toISO
    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,[input.id??randomUUID(),input.legalEntityId,documentId,Number(next.rows[0].next),input.fileName,input.mimeType,input.sizeBytes,input.sha256.toLowerCase(),input.storageKey??null,actor.id]);
   return this.mapVersion(rows[0]);
  }
+ async getVersion(documentId:string,versionId:string,entity:string){const{rows}=await this.db.query<Row>('SELECT * FROM document_versions WHERE id=$1 AND document_id=$2 AND legal_entity_id=$3',[versionId,documentId,entity]);return rows[0]?this.mapVersion(rows[0]):null;}
+ async deleteVersion(documentId:string,versionId:string,entity:string,c?:Queryable){const{rows}=await this.q(c).query<Row>('DELETE FROM document_versions WHERE id=$1 AND document_id=$2 AND legal_entity_id=$3 RETURNING *',[versionId,documentId,entity]);return rows[0]?this.mapVersion(rows[0]):null;}
  async audit(actor:Actor,entity:string,action:string,type:string,id:string,before:unknown,after:unknown,c?:Queryable){await this.q(c).query(`INSERT INTO audit_events(id,legal_entity_id,actor_id,actor_role,action,entity_type,entity_id,before_snapshot,after_snapshot) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,[randomUUID(),entity,actor.id,actor.role,action,type,id,before?JSON.stringify(before):null,JSON.stringify(after)]);}
 }

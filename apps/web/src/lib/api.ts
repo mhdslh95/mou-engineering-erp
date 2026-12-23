@@ -45,7 +45,7 @@ async function rawRequest<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     credentials: 'include',
     headers: {
-      'Content-Type': 'application/json',
+      ...(init?.body instanceof FormData ? {} : { 'Content-Type': 'application/json' }),
       ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
       ...(csrf ? { 'x-csrf-token': csrf } : {}),
       ...(init?.headers ?? {}),
@@ -151,6 +151,23 @@ export const api = {
   createDocument: (body: unknown) => request<DocumentRecord>('/documents', { method: 'POST', body: JSON.stringify(body) }),
   documentVersions: (id: string, legalEntityId: string) => request<DocumentVersion[]>(`/documents/${id}/versions?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createDocumentVersion: (id: string, body: unknown) => request<DocumentVersion>(`/documents/${id}/versions`, { method: 'POST', body: JSON.stringify(body) }),
+  uploadDocumentVersion: (id: string, legalEntityId: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return request<DocumentVersion>(`/documents/${id}/versions/upload?legalEntityId=${encodeURIComponent(legalEntityId)}`, { method: 'POST', body: form });
+  },
+  downloadDocumentVersion: async (id: string, versionId: string, legalEntityId: string, fileName: string) => {
+    const accessToken = getAccessToken();
+    const response = await fetch(`${baseUrl}/documents/${id}/versions/${versionId}/download?legalEntityId=${encodeURIComponent(legalEntityId)}`, {
+      credentials: 'include',
+      headers: { ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
+    });
+    if (!response.ok) throw new HttpError(response.status, errorMessage(response.status, await response.text()));
+    const url = URL.createObjectURL(await response.blob());
+    const link = document.createElement('a');
+    link.href = url; link.download = fileName; link.click();
+    URL.revokeObjectURL(url);
+  },
   catalogItems: (legalEntityId: string) => request<CatalogItem[]>(`/catalog-items?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createCatalogItem: (body: unknown) => request<CatalogItem>('/catalog-items', { method: 'POST', body: JSON.stringify(body) }),
   archiveCatalogItem: (id: string, legalEntityId: string, expectedVersion: number) => request<CatalogItem>(`/catalog-items/${id}/archive`, { method: 'POST', body: JSON.stringify({ legalEntityId, expectedVersion }) }),
