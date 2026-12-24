@@ -179,8 +179,10 @@ export default function App() {
   const [purchaseOrders, setPurchaseOrders] = useState<{ id: string; documentNumber: string | null; purchaseRequestId: string; supplierPartyId: string; currency: string; total: number; status: string; createdAt?: string }[]>([]);
   const [orderStatusFilter, setOrderStatusFilter] = useState('');
   const [orderForm, setOrderForm] = useState({ purchaseRequestId: '', supplierPartyId: '', currency: 'EGP', total: '', notes: '' });
+  const [serverReport, setServerReport] = useState<Awaited<ReturnType<typeof api.purchasesReport>> | null>(null);
   const [reportFrom, setReportFrom] = useState(new Date().toISOString().slice(0, 8) + '01');
   const [reportTo, setReportTo] = useState(new Date().toISOString().slice(0, 10));
+
   const [payments, setPayments] = useState<{ id: string; documentNumber: string | null; purchaseOrderId: string; amount: number; currency: string; paidOn: string; method: string; status: string }[]>([]);
   const [paymentOrderFilter, setPaymentOrderFilter] = useState('');
   const [paymentForm, setPaymentForm] = useState({ purchaseOrderId: '', amount: '', currency: 'EGP', paidOn: '', method: 'تحويل', reference: '' });
@@ -190,7 +192,7 @@ export default function App() {
   const [policyForm, setPolicyForm] = useState({ maxSizeMb: '', mimeTypes: '', retentionDays: '' });
   const [supplierInvoices, setSupplierInvoices] = useState<{ id: string; documentNumber: string | null; purchaseOrderId: string; supplierInvoiceNumber: string; invoiceDate: string; dueDate: string | null; amount: number; currency: string; status: string }[]>([]);
   const [invoiceOrderFilter, setInvoiceOrderFilter] = useState('');
-  const [printDoc, setPrintDoc] = useState<{ title: string; number: string; date: string; supplier: string; status: string; description: string; amount: number; currency: string; supplierInvoiceNumber?: string; lines?: { lineNo: number; description: string; quantity: number; unitPrice: number; lineTotal: number }[] } | null>(null);
+  const [printDoc, setPrintDoc] = useState<{ title: string; number: string; date: string; supplier: string; status: string; description: string; amount: number; currency: string; supplierInvoiceNumber?: string; numberLabel?: string; lines?: { lineNo: number; description: string; quantity: number; unitPrice: number; lineTotal: number }[] } | null>(null);
   const [orderLines, setOrderLines] = useState<{ description: string; quantity: string; unitPrice: string }[]>([]);
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState('');
   const [invoiceForm, setInvoiceForm] = useState({ purchaseOrderId: '', supplierInvoiceNumber: '', invoiceDate: '', dueDate: '', amount: '', currency: 'EGP', notes: '' });
@@ -215,6 +217,14 @@ export default function App() {
   const [conflicts, setConflicts] = useState<SyncConflict[]>([]);
   const [dark, setDark] = useState(false);
   const [selectedEntityId, setSelectedEntityId] = useState('');
+  useEffect(() => {
+    if (!selectedEntityId || !reportFrom || !reportTo) return;
+    void (async () => {
+      try { setServerReport(await api.purchasesReport(selectedEntityId, reportFrom, reportTo)); }
+      catch { setServerReport(null); }
+    })();
+  }, [selectedEntityId, reportFrom, reportTo]);
+
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const [projectForm, setProjectForm] = useState<{ code: string; nameAr: string; nameEn: string; currency: string; managerName: string; status: ProjectStatus }>({ code: '', nameAr: '', nameEn: '', currency: 'EGP', managerName: '', status: 'planned' });
   const [numberingForm, setNumberingForm] = useState({ documentType: 'document', prefix: 'DOC-', padding: 6 });
@@ -1299,36 +1309,27 @@ export default function App() {
             </div>
           </CardContent></Card>
                                         <Card id="section-purchases-report"><CardHeader><CardTitle>تقرير المشتريات · Purchases report</CardTitle></CardHeader><CardContent>
-          {(() => {
-            const inRange = (d: string | null | undefined) => !!d && d.slice(0, 10) >= reportFrom && d.slice(0, 10) <= reportTo;
-            const orders = purchaseOrders.filter(o => o.status !== 'cancelled' && inRange(o.createdAt));
-            const invoices = supplierInvoices.filter(i => inRange(i.invoiceDate));
-            const paid = payments.filter(pay => inRange(pay.paidOn) && pay.status !== 'voided');
-            const sum = (rows: { amount?: number; total?: number }[]) => rows.reduce((s, r) => s + (r.amount ?? r.total ?? 0), 0);
-            const download = (name: string, rows: string[][]) => {
-              const blob = new Blob([rows.map(r => r.join(',')).join('\n')], { type: 'text/csv' });
-              const url = URL.createObjectURL(blob);
-              const a = document.createElement('a'); a.href = url; a.download = name; a.click();
-              URL.revokeObjectURL(url);
-            };
-            return <div className="grid gap-3 text-sm">
-              <div className="flex flex-wrap gap-2">
-                <Input aria-label="من تاريخ" type="date" value={reportFrom} onChange={e => setReportFrom(e.target.value)} />
-                <Input aria-label="إلى تاريخ" type="date" value={reportTo} onChange={e => setReportTo(e.target.value)} />
-              </div>
-              <div className="text-muted-foreground">الفترة: {reportFrom} ← {reportTo} · {orders[0]?.currency ?? invoices[0]?.currency ?? ''}</div>
-              <div>أوامر الشراء: {orders.length} بقيمة {sum(orders)} · فواتير الموردين: {invoices.length} بقيمة {sum(invoices)} · المدفوع: {sum(paid)} · المتبقي: {sum(invoices) - sum(paid)}</div>
-              <div className="flex flex-wrap gap-2">
-                <Button type="button" variant="outline" onClick={() => download('purchase-orders.csv', [['number','supplier','status','total'], ...orders.map(o => [o.documentNumber ?? o.id, o.supplierPartyId, o.status, String(o.total)])])}>تصدير CSV أوامر</Button>
-                <Button type="button" variant="outline" onClick={() => download('supplier-invoices.csv', [['number','dueDate','amount','status'], ...invoices.map(i => [i.supplierInvoiceNumber, i.dueDate ?? '', String(i.amount), i.status])])}>تصدير CSV فواتير</Button>
-                <Button type="button" variant="outline" onClick={() => download('payments.csv', [['number','paidOn','amount','status'], ...paid.map(pay => [pay.documentNumber ?? pay.id, pay.paidOn, String(pay.amount), pay.status])])}>تصدير CSV مدفوعات</Button>
-                <Button type="button" variant="outline" onClick={() => setPrintDoc({ title: 'تقرير المشتريات / Purchases report', number: `${reportFrom} → ${reportTo}`, date: reportTo, supplier: '', status: '', description: `أوامر ${orders.length} (${sum(orders)}) · فواتير ${invoices.length} (${sum(invoices)}) · مدفوع ${sum(paid)} · متبقي ${sum(invoices) - sum(paid)}`, amount: sum(invoices) - sum(paid), currency: '' })}>طباعة التقرير / Print report</Button>
-              </div>
-              <div>{orders.map(o => <div key={o.id}>{o.documentNumber ?? o.id.slice(0, 8)} · {parties.find(pt => pt.id === o.supplierPartyId)?.nameAr ?? o.supplierPartyId} · {o.status} · {o.total}</div>)}</div>
-              <div>{invoices.map(i => <div key={i.id}>{i.supplierInvoiceNumber} · {i.dueDate ?? '—'} · {i.amount} · {i.status}</div>)}</div>
-              <div>{paid.map(pay => <div key={pay.id}>{pay.documentNumber ?? pay.id.slice(0, 8)} · {pay.paidOn} · {pay.amount} · {pay.status}</div>)}</div>
-            </div>;
-          })()}
+          <div className="grid gap-3 text-sm">
+            <div className="flex flex-wrap gap-2">
+              <Input aria-label="من تاريخ" type="date" value={reportFrom} onChange={e => setReportFrom(e.target.value)} />
+              <Input aria-label="إلى تاريخ" type="date" value={reportTo} onChange={e => setReportTo(e.target.value)} />
+            </div>
+            <div className="text-muted-foreground">الفترة: {reportFrom} ← {reportTo}{serverReport ? ` · ${[...new Set([...serverReport.orders.byCurrency, ...serverReport.invoices.byCurrency, ...serverReport.payments.byCurrency].map(c => c.currency))].join(' · ')}` : ''}</div>
+            {serverReport === null
+              ? <div>جارٍ تحميل التقرير من السيرفر… / Loading report…</div>
+              : <>
+                <div>أوامر الشراء: {serverReport.orders.count} ({serverReport.orders.byCurrency.map(c => `${c.amount} ${c.currency}`).join(' · ') || '0'}) · فواتير الموردين: {serverReport.invoices.count} ({serverReport.invoices.byCurrency.map(c => `${c.amount} ${c.currency}`).join(' · ') || '0'}) · المدفوع: {serverReport.payments.byCurrency.map(c => `${c.amount} ${c.currency}`).join(' · ') || '0'} · المتبقي: {serverReport.remaining.byCurrency.map(c => `${c.amount} ${c.currency}`).join(' · ') || '0'}</div>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" variant="outline" onClick={() => { const blob = new Blob([[['number','date','party','status','amount','currency'], ...serverReport.orders.rows.map(r => [r.number ?? '', r.date, r.party ?? '', r.status, String(r.amount), r.currency])].map(r => r.join(',')).join('\n')], { type: 'text/csv' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'purchase-orders.csv'; a.click(); URL.revokeObjectURL(url); }}>تصدير CSV أوامر</Button>
+                  <Button type="button" variant="outline" onClick={() => { const blob = new Blob([[['number','date','status','amount','currency'], ...serverReport.invoices.rows.map(r => [r.number ?? '', r.date, r.status, String(r.amount), r.currency])].map(r => r.join(',')).join('\n')], { type: 'text/csv' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'supplier-invoices.csv'; a.click(); URL.revokeObjectURL(url); }}>تصدير CSV فواتير</Button>
+                  <Button type="button" variant="outline" onClick={() => { const blob = new Blob([[['number','date','status','amount','currency'], ...serverReport.payments.rows.map(r => [r.number ?? '', r.date, r.status, String(r.amount), r.currency])].map(r => r.join(',')).join('\n')], { type: 'text/csv' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'payments.csv'; a.click(); URL.revokeObjectURL(url); }}>تصدير CSV مدفوعات</Button>
+                  <Button type="button" variant="outline" onClick={() => setPrintDoc({ title: 'تقرير المشتريات / Purchases report', number: `${serverReport.from} → ${serverReport.to}`, numberLabel: 'الفترة / Period', date: serverReport.to, supplier: '', status: '', description: `أوامر ${serverReport.orders.count} (${serverReport.orders.byCurrency.map(c => `${c.amount} ${c.currency}`).join(' · ') || '0'}) · فواتير ${serverReport.invoices.count} (${serverReport.invoices.byCurrency.map(c => `${c.amount} ${c.currency}`).join(' · ') || '0'}) · مدفوع ${serverReport.payments.byCurrency.map(c => `${c.amount} ${c.currency}`).join(' · ') || '0'} · متبقي ${serverReport.remaining.byCurrency.map(c => `${c.amount} ${c.currency}`).join(' · ') || '0'}`, amount: serverReport.remaining.byCurrency[0]?.amount ?? 0, currency: serverReport.remaining.byCurrency[0]?.currency ?? '' })}>طباعة التقرير / Print report</Button>
+                </div>
+                <div>{serverReport.orders.rows.map((r, i) => <div key={i}>{r.number ?? '—'} · {r.date} · {r.status} · {r.amount} {r.currency}</div>)}</div>
+                <div>{serverReport.invoices.rows.map((r, i) => <div key={i}>{r.number ?? '—'} · {r.date} · {r.amount} {r.currency} · {r.status}</div>)}</div>
+                <div>{serverReport.payments.rows.map((r, i) => <div key={i}>{r.number ?? '—'} · {r.date} · {r.amount} {r.currency} · {r.status}</div>)}</div>
+              </>}
+          </div>
         </CardContent></Card>
         <Card id="section-supplier-invoices"><CardHeader><CardTitle>فواتير الموردين · Supplier invoices</CardTitle></CardHeader><CardContent>
             <div className="mb-3 flex flex-wrap gap-2">
@@ -1755,7 +1756,7 @@ export default function App() {
           </div>
           <h3 className="mb-4 text-lg font-bold">{printDoc.title}</h3>
           <div className="grid gap-1 text-sm">
-            <span>رقم المستند: {printDoc.number}</span>{printDoc.supplierInvoiceNumber && <span>رقم فاتورة المورد: {printDoc.supplierInvoiceNumber}</span>}
+            <span>{printDoc.numberLabel ?? 'رقم المستند'}: {printDoc.number}</span>{printDoc.supplierInvoiceNumber && <span>رقم فاتورة المورد: {printDoc.supplierInvoiceNumber}</span>}
             <span>التاريخ: {printDoc.date}</span>
             <span>المورد: {printDoc.supplier}</span>
             <span>الحالة: {printDoc.status}</span>
