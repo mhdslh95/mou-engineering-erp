@@ -5,7 +5,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "start": "node dist/main.js",
+    "start": "node dist/src/main.js",
     "start:dev": "ts-node --transpile-only src/main.ts",
     "db:migrate": "ts-node --transpile-only src/database/migrate.ts",
     "db:seed": "ts-node --transpile-only src/database/seed.ts",
