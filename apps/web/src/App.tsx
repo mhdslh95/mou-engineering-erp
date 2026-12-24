@@ -176,7 +176,7 @@ export default function App() {
   const [newToken, setNewToken] = useState('');
   const [redeemToken, setRedeemToken] = useState('');
   const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>([]);
-  const [purchaseOrders, setPurchaseOrders] = useState<{ id: string; documentNumber: string | null; supplierPartyId: string; currency: string; total: number; status: string }[]>([]);
+  const [purchaseOrders, setPurchaseOrders] = useState<{ id: string; documentNumber: string | null; purchaseRequestId: string; supplierPartyId: string; currency: string; total: number; status: string }[]>([]);
   const [orderStatusFilter, setOrderStatusFilter] = useState('');
   const [orderForm, setOrderForm] = useState({ purchaseRequestId: '', supplierPartyId: '', currency: 'EGP', total: '', notes: '' });
   const [payments, setPayments] = useState<{ id: string; documentNumber: string | null; purchaseOrderId: string; amount: number; currency: string; paidOn: string; method: string; status: string }[]>([]);
