@@ -176,6 +176,9 @@ export default function App() {
   const [newToken, setNewToken] = useState('');
   const [redeemToken, setRedeemToken] = useState('');
   const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>([]);
+  const [receipts, setReceipts] = useState<{ id: string; purchaseOrderId: string; documentNumber: string | null; receivedOn: string; status: string }[]>([]);
+  const [receiptDate, setReceiptDate] = useState(new Date().toISOString().slice(0, 10));
+  const [receiptNotes, setReceiptNotes] = useState('');
   const [purchaseOrders, setPurchaseOrders] = useState<{ id: string; documentNumber: string | null; purchaseRequestId: string; supplierPartyId: string; currency: string; total: number; status: string; createdAt?: string }[]>([]);
   const [orderStatusFilter, setOrderStatusFilter] = useState('');
   const [orderForm, setOrderForm] = useState({ purchaseRequestId: '', supplierPartyId: '', currency: 'EGP', total: '', notes: '' });
@@ -290,6 +293,7 @@ export default function App() {
     try { setSupplierInvoices(await api.supplierInvoices(selectedEntityId)); } catch { setSupplierInvoices([]); }
     try { setAuthUsers(await api.authUsers(selectedEntityId)); } catch { setAuthUsers(null); }
     try { setSelfApproval((await api.selfApproval(selectedEntityId)).allowSelfApproval); } catch { setSelfApproval(null); }
+    try { setReceipts(await api.receipts(selectedEntityId)); } catch { setReceipts([]); }
     try { const policy = await api.documentPolicy(selectedEntityId); setDocPolicy(policy); setDocPolicyLoaded(true);
       if (policy) setPolicyForm({ maxSizeMb: String(policy.maxSizeBytes / 1048576), mimeTypes: policy.allowedMimeTypes.join(', '), retentionDays: policy.retentionDays === null ? '' : String(policy.retentionDays) }); }
     catch { setDocPolicy(null); setDocPolicyLoaded(true); }
@@ -1406,11 +1410,19 @@ export default function App() {
                       {order.status !== 'cancelled' && <Button type="button" variant="outline" onClick={() => void actOnOrder(order.id, 'cancel')}>إلغاء / Cancel</Button>}
                       {order.status === 'issued' && <Button type="button" variant="outline" onClick={() => void (async () => {
                         try {
-                          const receipt = await api.createReceipt({ legalEntityId: selectedEntityId, purchaseOrderId: order.id, receivedOn: new Date().toISOString().slice(0, 10) });
+                          const receipt = await api.createReceipt({ legalEntityId: selectedEntityId, purchaseOrderId: order.id, receivedOn: receiptDate, notes: receiptNotes || null });
+                          try { setReceipts(await api.receipts(selectedEntityId)); } catch { /* keep */ }
                           setNotice(`تم الاستلام / Received ${receipt.documentNumber ?? ''} ${receipt.receivedOn}`);
                           setPrintDoc({ title: 'إيصال استلام / Goods receipt', number: receipt.documentNumber ?? receipt.id.slice(0, 8), date: receipt.receivedOn, supplier: parties.find(pt => pt.id === order.supplierPartyId)?.nameAr ?? order.supplierPartyId, status: receipt.status, description: '', amount: order.total, currency: order.currency, lines: receipt.lines });
                         } catch (err) { setError(isHttpError(err) ? `تعذر الاستلام (${err.status}): ${err.message}` : 'تعذر الاستلام.'); }
-                      })()}>استلام / Receive</Button>}
+                      })()>استلام / Receive</Button>}
+                      {receipts.filter(r => r.purchaseOrderId === order.id && r.status === 'received').map(r => <span key={r.id} className="flex items-center gap-2 text-sm">مستلم · {r.documentNumber ?? 'بدون رقم'} · {r.receivedOn}
+                        <Button type="button" variant="outline" onClick={() => void (async () => {
+                          const reason = window.prompt('سبب إلغاء الاستلام / Reason') ?? '';
+                          if (!reason) return;
+                          try { await api.cancelReceipt(r.id, selectedEntityId, reason); setReceipts(await api.receipts(selectedEntityId)); }
+                          catch (err) { setError(isHttpError(err) ? `تعذر إلغاء الاستلام (${err.status}): ${err.message}` : 'تعذر إلغاء الاستلام.'); }
+                        })()}>إلغاء الاستلام / Cancel receipt</Button></span>)}
                       <Button type="button" variant="outline" onClick={() => void (async () => {
                         try {
                           const detail = await api.purchaseOrder(order.id, selectedEntityId);
