@@ -1363,7 +1363,7 @@ export default function App() {
                     <div className="mt-2 flex gap-1">
                       {order.status === 'draft' && <Button type="button" variant="outline" onClick={() => void actOnOrder(order.id, 'issue')}>إصدار / Issue</Button>}
                       {order.status !== 'cancelled' && <Button type="button" variant="outline" onClick={() => void actOnOrder(order.id, 'cancel')}>إلغاء / Cancel</Button>}
-                      <Button type="button" variant="outline" onClick={() => setPrintDoc({ title: 'أمر شراء / Purchase order', number: order.documentNumber ?? order.id.slice(0, 8), date: new Date().toISOString().slice(0, 10), supplier: parties.find(pt => pt.id === order.supplierPartyId)?.nameAr ?? order.supplierPartyId, status: order.status, description: '', amount: order.total, currency: order.currency })}>طباعة / Print</Button>
+                      <Button type="button" variant="outline" onClick={() => setPrintDoc({ title: 'أمر شراء / Purchase order', number: order.documentNumber ?? order.id.slice(0, 8), date: '—', supplier: parties.find(pt => pt.id === order.supplierPartyId)?.nameAr ?? order.supplierPartyId, status: order.status, description: '', amount: order.total, currency: order.currency })}>طباعة / Print</Button>
                     </div>
                   </div>)}</div>}
             <form className="mt-4 grid gap-2" onSubmit={submitPurchaseOrder}>

@@ -18,7 +18,7 @@ vi.mock('./lib/api', () => ({ isHttpError: () => false, configuredLegalEntityId:
   updateProjectParticipant: vi.fn().mockResolvedValue({}),
   supplierInvoices: vi.fn().mockResolvedValue([]),
   payments: vi.fn().mockResolvedValue([]),
-  purchaseOrders: vi.fn().mockResolvedValue([]),
+  purchaseOrders: vi.fn().mockResolvedValue([{ id: 'po-1', documentNumber: 'PO-001', supplierPartyId: 'party-1', currency: 'EGP', total: 1000, status: 'issued' }]),
   purchaseRequests: vi.fn().mockResolvedValue([{ id: 'pr1', legalEntityId: 'e1', documentNumber: null, requestedBy: 'manager-1', description: 'أسمنت', amount: 1000, currency: 'EGP', requiredDate: null, status: 'draft', workflowInstanceId: null, createdAt: new Date().toISOString() }]),
   createPurchaseRequest: vi.fn().mockResolvedValue({}),
   submitPurchaseRequest: vi.fn().mockResolvedValue({}),
@@ -36,7 +36,7 @@ vi.mock('./lib/api', () => ({ isHttpError: () => false, configuredLegalEntityId:
   markNotificationRead: vi.fn().mockResolvedValue({}),
   projects: vi.fn().mockResolvedValue([{ id: 'p1', code: 'PRJ-1', nameAr: 'مشروع اختبار', nameEn: 'Test', legalEntityId: 'e1', branchId: null, status: 'active', currency: 'EGP', startDate: null, plannedEndDate: null, managerName: 'Manager', version: 1, createdAt: '', updatedAt: '' }]),
   legalEntities: vi.fn().mockResolvedValue([{ id: 'e1', code: 'DEMO', nameAr: 'شركة', nameEn: 'Demo', countryCode: 'EG', baseCurrency: 'EGP' }]), branches: vi.fn().mockResolvedValue([]),
-  conflicts: vi.fn().mockResolvedValue([]), departments: vi.fn().mockResolvedValue([]), parties: vi.fn().mockResolvedValue([]), countries: vi.fn().mockResolvedValue([]), currencies: vi.fn().mockResolvedValue([]), units: vi.fn().mockResolvedValue([]), exchangeRates: vi.fn().mockResolvedValue([]), catalogItems: vi.fn().mockResolvedValue([]), documents: vi.fn().mockResolvedValue([]), tasks: vi.fn().mockResolvedValue([]), notifications: vi.fn().mockResolvedValue([]), auditEvents: vi.fn().mockResolvedValue({ items: [], total: 0, limit: 30, offset: 0 }), employees: vi.fn().mockResolvedValue([]), authUsers: vi.fn().mockResolvedValue([{ id: 'u1', email: 'a@b.c', actorId: 'admin-1', totpEnabled: false, status: 'active', createdAt: '2026-12-24T00:00:00Z' }]),
+  conflicts: vi.fn().mockResolvedValue([]), departments: vi.fn().mockResolvedValue([]), parties: vi.fn().mockResolvedValue([{ id: 'party-1', code: 'SUP1', partyType: 'company', nameAr: 'مورد تجريبي', nameEn: 'Test Supplier', roles: ['supplier'], taxId: null, status: 'active', version: 1 }]), countries: vi.fn().mockResolvedValue([]), currencies: vi.fn().mockResolvedValue([]), units: vi.fn().mockResolvedValue([]), exchangeRates: vi.fn().mockResolvedValue([]), catalogItems: vi.fn().mockResolvedValue([]), documents: vi.fn().mockResolvedValue([]), tasks: vi.fn().mockResolvedValue([]), notifications: vi.fn().mockResolvedValue([]), auditEvents: vi.fn().mockResolvedValue({ items: [], total: 0, limit: 30, offset: 0 }), employees: vi.fn().mockResolvedValue([]), authUsers: vi.fn().mockResolvedValue([{ id: 'u1', email: 'a@b.c', actorId: 'admin-1', totpEnabled: false, status: 'active', createdAt: '2026-12-24T00:00:00Z' }]),
   roles: vi.fn().mockResolvedValue([]), roleAssignments: vi.fn().mockResolvedValue([]), userProfiles: vi.fn().mockResolvedValue([]), costCenters: vi.fn().mockResolvedValue([]), numberingRules: vi.fn().mockResolvedValue([]), sites: vi.fn().mockResolvedValue([]),
 } }));
 describe('App', () => {
@@ -104,8 +104,10 @@ describe('print documents', () => {
     render(<App />);
     const buttons = await screen.findAllByText('طباعة / Print');
     fireEvent.click(buttons[0]);
-    expect(document.querySelector('.print-sheet')).not.toBeNull();
-    expect(screen.getByText(/رقم المستند/)).toBeInTheDocument();
+    const sheet = document.querySelector('.print-sheet');
+    expect(sheet).not.toBeNull();
+    expect(sheet?.textContent).toContain('PO-001');
+    expect(sheet?.textContent).toContain('مورد تجريبي');
     fireEvent.click(screen.getByText('إغلاق / Close'));
     expect(document.querySelector('.print-sheet')).toBeNull();
   });
