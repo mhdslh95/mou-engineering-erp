@@ -19,6 +19,7 @@ import { CatalogService } from '../src/catalog/catalog.service';
 import { AuthService, decryptSecret, totpCode } from '../src/auth/auth.service';
 import { DocumentsRepository } from '../src/documents/documents.repository';
 import { DocumentsService } from '../src/documents/documents.service';
+import { LocalDiskStorageAdapter } from '../src/storage/storage.adapter';
 import { WorkflowRepository } from '../src/workflow/workflow.repository';
 import { AuditSearchRepository } from '../src/audit-search/audit-search.repository';
 import { EmployeesRepository } from '../src/employees/employees.repository';
@@ -72,7 +73,7 @@ async function setup() {
   const reference = new ReferenceService(new ReferenceRepository(db), db);
   const catalog = new CatalogService(new CatalogRepository(db), db);
   const documentAccess = new DocumentAccessService(db);
-  const documents = new DocumentsService(new DocumentsRepository(db), db, documentAccess);
+  const documents = new DocumentsService(new DocumentsRepository(db), db, documentAccess, new LocalDiskStorageAdapter());
   const workflow = new WorkflowService(new WorkflowRepository(db), db);
   const approvals = new ApprovalWorkflowService(db);
   const auditSearch = new AuditSearchService(new AuditSearchRepository(db));
