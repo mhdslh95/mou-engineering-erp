@@ -146,6 +146,10 @@ export default function App() {
   const [costCenters, setCostCenters] = useState<CostCenter[]>([]);
   const [userProfiles, setUserProfiles] = useState<UserProfile[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
+  const [passwordForm, setPasswordForm] = useState({ current: '', next: '', confirm: '' });
+  const [totpSecret, setTotpSecret] = useState<{ secret: string; otpauthUrl: string } | null>(null);
+  const [totpCode, setTotpCode] = useState('');
+  const [mySessions, setMySessions] = useState<{ id: string; deviceId: string; deviceName: string | null; createdAt: string; scope: string; current?: boolean }[] | null>(null);
   const [authUsers, setAuthUsers] = useState<{ id: string; email: string; actorId: string; totpEnabled: boolean; status: string; createdAt: string }[] | null>(null);
   const [userForm, setUserForm] = useState({ email: '', actorId: '', password: '' });
   const [assignForm, setAssignForm] = useState({ actorId: '', roleId: '' });
@@ -771,6 +775,38 @@ export default function App() {
       setError(isHttpError(err) && err.status === 403 ? 'لا توجد صلاحية سجل النشاط (audit.read). / No audit.read permission.'
         : isHttpError(err) ? `تعذر تصدير CSV (${err.status}): ${err.message} / CSV export failed.` : 'تعذر تصدير CSV. / CSV export failed.');
     }
+  }
+
+  async function submitChangePassword(event: FormEvent) {
+    event.preventDefault();
+    if (passwordForm.next !== passwordForm.confirm) { setError('كلمة السر الجديدة وتأكيدها مش متطابقين. / New password and confirmation do not match.'); return; }
+    try { await authApi.changePassword(passwordForm.current, passwordForm.next);
+      setPasswordForm({ current: '', next: '', confirm: '' });
+      setNotice('اتغيرت كلمة السر. / Password changed.'); }
+    catch (err) { setError(isHttpError(err) && (err.status === 401 || err.status === 400)
+      ? `كلمة السر الحالية غلط أو الجديدة مش مطابقة للسياسة (${err.status}): ${err.message} / Current password wrong or new password rejected.`
+      : 'تعذر تغيير كلمة السر. / Could not change password.'); }
+  }
+  async function startTotpEnroll() {
+    try { setTotpSecret(await authApi.enrollTotp()); }
+    catch (err) { setError(isHttpError(err) ? `تعذر بدء التفعيل (${err.status}): ${err.message} / Could not start enrolment.` : 'تعذر بدء التفعيل.'); }
+  }
+  async function submitTotpVerify(event: FormEvent) {
+    event.preventDefault();
+    try { const result = await authApi.verifyTotp(totpCode);
+      setTotpSecret(null); setTotpCode('');
+      setNotice(`اتفعّل التحقق بخطوتين. أكواد الاسترداد: ${result.recoveryCodes.join(' ')} / Two-factor enabled. Save the recovery codes.`); }
+    catch (err) { setError(isHttpError(err) ? `الكود غلط (${err.status}): ${err.message} / Wrong code.` : 'تعذر التحقق.'); }
+  }
+  async function loadMySessions() {
+    try { setMySessions(await authApi.sessions()); }
+    catch (err) { setMySessions([]);
+      setError(isHttpError(err) ? `تعذر تحميل الجلسات (${err.status}): ${err.message} / Could not load sessions.` : 'تعذر تحميل الجلسات.'); }
+  }
+  async function revokeMySession(id: string) {
+    try { await authApi.revokeSession(id); await loadMySessions();
+      setNotice('اتلغت الجلسة. / Session revoked.'); }
+    catch (err) { setError(isHttpError(err) ? `تعذر إلغاء الجلسة (${err.status}): ${err.message} / Could not revoke session.` : 'تعذر إلغاء الجلسة.'); }
   }
   async function openNotification(note: AppNotification) {
     try {
@@ -1493,7 +1529,44 @@ export default function App() {
           <div className="mt-4 grid gap-2">{employees.map(employee=><div key={employee.id} className="rounded-lg border p-3 text-sm">
             {employee.code} · {employee.nameAr} {employee.jobTitle && <Badge>{employee.jobTitle}</Badge>}</div>)}</div>
         </CardContent></Card>
-                <Card id="section-users-access"><CardHeader><CardTitle>المستخدمون والوصول · Users & access</CardTitle></CardHeader><CardContent>
+                        <Card id="section-account-security"><CardHeader><CardTitle>حسابي والأمان · My account & security</CardTitle></CardHeader><CardContent>
+          <div className="grid gap-4">
+            <form className="grid gap-2" onSubmit={submitChangePassword}>
+              <strong>تغيير كلمة السر / Change password</strong>
+              <Input aria-label="كلمة السر الحالية" required type="password" placeholder="كلمة السر الحالية / Current password" value={passwordForm.current} onChange={e => setPasswordForm({ ...passwordForm, current: e.target.value })} />
+              <Input aria-label="كلمة السر الجديدة" required type="password" minLength={12} placeholder="كلمة السر الجديدة / New password" value={passwordForm.next} onChange={e => setPasswordForm({ ...passwordForm, next: e.target.value })} />
+              <Input aria-label="تأكيد كلمة السر الجديدة" required type="password" minLength={12} placeholder="تأكيد الجديدة / Confirm new password" value={passwordForm.confirm} onChange={e => setPasswordForm({ ...passwordForm, confirm: e.target.value })} />
+              <Button type="submit">تغيير كلمة السر / Change password</Button>
+            </form>
+            <div className="grid gap-2">
+              <strong>التحقق بخطوتين / Two-factor authentication</strong>
+              {session.user.totpEnabled
+                ? <p className="text-sm text-muted-foreground">مفعّل على حسابك. / Enabled on your account.</p>
+                : <div className="grid gap-2">
+                    <p className="text-sm text-muted-foreground">غير مفعّل. / Not enabled.</p>
+                    {!totpSecret && <Button type="button" onClick={() => void startTotpEnroll()}>بدء التفعيل / Start enrolment</Button>}
+                    {totpSecret && <div className="grid gap-2 text-sm">
+                      <span>ضيف السر ده في تطبيق المصادقة: <code dir="ltr">{totpSecret.secret}</code></span>
+                      <span dir="ltr" className="break-all">{totpSecret.otpauthUrl}</span>
+                      <form className="grid gap-2" onSubmit={submitTotpVerify}>
+                        <Input aria-label="كود التحقق" required inputMode="numeric" pattern="[0-9]{6}" placeholder="كود ٦ أرقام / 6-digit code" value={totpCode} onChange={e => setTotpCode(e.target.value)} />
+                        <Button type="submit">تأكيد التفعيل / Verify</Button>
+                      </form>
+                    </div>}
+                  </div>}
+            </div>
+            <div className="grid gap-2">
+              <strong>الجلسات النشطة / Active sessions</strong>
+              <Button type="button" variant="outline" onClick={() => void loadMySessions()}>عرض الجلسات / Load sessions</Button>
+              {mySessions !== null && mySessions.length === 0 && <p className="text-sm text-muted-foreground">لا جلسات ظاهرة. / No sessions shown.</p>}
+              {mySessions?.map(s => <div key={s.id} className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm">
+                <span>{s.deviceName ?? s.deviceId} · {s.createdAt?.slice(0, 10)} · {s.scope}{s.current ? ' · الحالية / Current' : ''}</span>
+                {!s.current && <Button type="button" variant="outline" onClick={() => void revokeMySession(s.id)}>إلغاء / Revoke</Button>}
+              </div>)}
+            </div>
+          </div>
+        </CardContent></Card>
+<Card id="section-users-access"><CardHeader><CardTitle>المستخدمون والوصول · Users & access</CardTitle></CardHeader><CardContent>
           {authUsers === null
             ? <p role="alert" className="text-sm text-red-700">القسم ده لمن عنده صلاحية إدارة الأدوار بس. / This section needs the roles.manage permission.</p>
             : <div className="grid gap-4">

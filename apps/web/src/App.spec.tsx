@@ -76,3 +76,9 @@ describe('App', () => {
     expect(screen.getByLabelText(/^طلب اعتماد مالي/)).toBeInTheDocument();
   });
 });
+
+describe('account security card', () => {
+  it('shows the my account and security card', async () => {
+    expect(await screen.findByText(/حسابي والأمان · My account & security/)).toBeInTheDocument();
+  });
+});
