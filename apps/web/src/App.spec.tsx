@@ -7,6 +7,13 @@ vi.mock('./lib/auth', () => ({
 vi.mock('./lib/api', () => ({ isHttpError: () => false, configuredLegalEntityId: 'e1',
   authApi: { restore: vi.fn().mockResolvedValue(null), logout: vi.fn().mockResolvedValue(undefined), login: vi.fn(), enrollTotp: vi.fn(), verifyTotp: vi.fn() },
   api: {
+  documentShares: vi.fn().mockResolvedValue([]),
+  documentLinks: vi.fn().mockResolvedValue([]),
+  createDocumentShare: vi.fn().mockResolvedValue({}),
+  createDocumentLink: vi.fn().mockResolvedValue({ token: 'tok' }),
+  revokeDocumentShare: vi.fn().mockResolvedValue({}),
+  revokeDocumentLink: vi.fn().mockResolvedValue({}),
+  redeemDocumentLink: vi.fn().mockResolvedValue({ documentId: 'd1', titleAr: 'مستند', uses: 1, maxUses: 2 }),
   approvalsInbox: vi.fn().mockResolvedValue([{ id: 'i1', legalEntityId: 'e1', documentType: 'payment', amount: 500, currency: 'EGP', status: 'running', currentSequence: 1, startedBy: 'requester-1', createdAt: new Date().toISOString(), stepNameAr: 'اعتماد', stepNameEn: 'Approve' }]),
   myTasks: vi.fn().mockResolvedValue([]),
   decideApproval: vi.fn().mockResolvedValue({}),
@@ -22,6 +29,8 @@ describe('App', () => {
     expect(screen.getByText('مزامنة Offline')).toBeInTheDocument();
     expect(await screen.findByText(/payment/)).toBeInTheDocument();
     expect(screen.getByText(/لا توجد مهام مسندة إليك/)).toBeInTheDocument();
+    expect(screen.getByText(/Temporary links/)).toBeInTheDocument();
+    expect(screen.getByText(/اختر مستندًا أولًا/)).toBeInTheDocument();
     expect(screen.getByLabelText(/^اعتماد مالي/)).toBeInTheDocument();
     expect(screen.getByLabelText(/^طلب اعتماد مالي/)).toBeInTheDocument();
   });

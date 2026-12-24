@@ -18,7 +18,7 @@ export interface DocumentShare {
 }
 export interface DocumentLink {
   id: string; legalEntityId: string; documentId: string; expiresAt: string;
-  maxUses: number | null; uses: number; status: string; createdBy: string; createdAt: string; revokedAt: string | null;
+  maxUses: number | null; uses: number; remainingUses: number | null; status: string; createdBy: string; createdAt: string; revokedAt: string | null;
 }
 export interface DocumentPolicy {
   id: string; legalEntityId: string; maxSizeBytes: number; allowedMimeTypes: string[];
@@ -44,7 +44,11 @@ export class DocumentAccessService {
     return {
       id: String(r.id), legalEntityId: String(r.legal_entity_id), documentId: String(r.document_id),
       expiresAt: iso(r.expires_at), maxUses: r.max_uses == null ? null : Number(r.max_uses), uses: Number(r.uses),
-      status: String(r.status), createdBy: String(r.created_by), createdAt: iso(r.created_at),
+      remainingUses: r.max_uses == null ? null : Math.max(0, Number(r.max_uses) - Number(r.uses)),
+      status: String(r.status) === 'active' && new Date(iso(r.expires_at)).getTime() <= Date.now() ? 'expired'
+        : String(r.status) === 'active' && r.max_uses != null && Number(r.uses) >= Number(r.max_uses) ? 'exhausted'
+        : String(r.status),
+      createdBy: String(r.created_by), createdAt: iso(r.created_at),
       revokedAt: r.revoked_at ? iso(r.revoked_at) : null,
     };
   }

@@ -2,7 +2,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Building2, CloudOff, FolderKanban, MapPin, Moon, Plus, RefreshCw, Search, Sun, Wifi, type LucideIcon } from 'lucide-react';
 import { permissionCatalog } from './lib/permissions';
 import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditEvent, SearchResult, Employee, Role, RoleAssignment, UserProfile, CostCenter, NumberingRule, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
-import { api, authApi, configuredLegalEntityId, isHttpError, type ApprovalInboxItem } from './lib/api';
+import { api, authApi, configuredLegalEntityId, isHttpError, type ApprovalInboxItem, type DocumentLink, type DocumentShare } from './lib/api';
 import { getSession, onSessionChange, type Session } from './lib/auth';
 import { enqueue, loadQueue, removeOperations } from './lib/offline-queue';
 import { Button } from './components/ui/button';
@@ -150,6 +150,12 @@ export default function App() {
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [selectedDocument, setSelectedDocument] = useState<DocumentRecord | null>(null);
+  const [shares, setShares] = useState<DocumentShare[]>([]);
+  const [links, setLinks] = useState<DocumentLink[]>([]);
+  const [shareForm, setShareForm] = useState({ granteeType: 'actor', granteeId: '', permission: 'view', expiresAt: '' });
+  const [linkForm, setLinkForm] = useState({ days: '7', maxUses: '' });
+  const [newToken, setNewToken] = useState('');
+  const [redeemToken, setRedeemToken] = useState('');
   const [documentVersions, setDocumentVersions] = useState<DocumentVersion[]>([]);
   const [selected, setSelected] = useState<Project | null>(null);
   const [search, setSearch] = useState('');
@@ -420,10 +426,66 @@ export default function App() {
       setNotice('تم إنشاء المستند.'); await refresh();
     } catch (err) { setError(isHttpError(err) ? `رفض الخادم المستند (${err.status}): ${err.message}` : 'تعذر إنشاء المستند لانقطاع الاتصال.'); }
   }
+  async function loadSharing(doc: DocumentRecord) {
+    try {
+      const [shareRows, linkRows] = await Promise.all([
+        api.documentShares(doc.id, doc.legalEntityId), api.documentLinks(doc.id, doc.legalEntityId)]);
+      setShares(shareRows); setLinks(linkRows);
+    } catch (err) { setShares([]); setLinks([]); setError(isHttpError(err) ? `تعذر تحميل المشاركات واللينكات (${err.status}): ${err.message}` : 'تعذر تحميل المشاركات واللينكات.'); }
+  }
   async function chooseDocument(doc: DocumentRecord) {
-    setSelectedDocument(doc);
+    setSelectedDocument(doc); setNewToken('');
     try { setDocumentVersions(await api.documentVersions(doc.id, doc.legalEntityId)); }
     catch (err) { setError(isHttpError(err) ? `تعذر تحميل إصدارات المستند (${err.status}): ${err.message}` : 'تعذر تحميل إصدارات المستند.'); }
+    await loadSharing(doc);
+  }
+  async function submitShare(event: FormEvent) {
+    event.preventDefault(); if (!selectedDocument) return;
+    try {
+      await api.createDocumentShare(selectedDocument.id, {
+        legalEntityId: selectedDocument.legalEntityId, granteeType: shareForm.granteeType,
+        granteeId: shareForm.granteeId, permission: shareForm.permission,
+        ...(shareForm.expiresAt ? { expiresAt: new Date(shareForm.expiresAt).toISOString() } : {}),
+      });
+      setShareForm({ ...shareForm, granteeId: '' }); setNotice('تمت إضافة المشاركة. / Share created.');
+      await loadSharing(selectedDocument);
+    } catch (err) { setError(isHttpError(err) ? `رفض الخادم المشاركة (${err.status}): ${err.message}` : 'تعذر إنشاء المشاركة.'); }
+  }
+  async function submitLink(event: FormEvent) {
+    event.preventDefault(); if (!selectedDocument) return;
+    try {
+      const created = await api.createDocumentLink(selectedDocument.id, {
+        legalEntityId: selectedDocument.legalEntityId,
+        expiresAt: new Date(Date.now() + Number(linkForm.days) * 86400000).toISOString(),
+        ...(linkForm.maxUses ? { maxUses: Number(linkForm.maxUses) } : {}),
+      });
+      setNewToken(created.token ?? ''); setNotice('تم إنشاء اللينك. التوكن يظهر مرة واحدة. / Link created; token shown once.');
+      await loadSharing(selectedDocument);
+    } catch (err) { setError(isHttpError(err) ? `رفض الخادم اللينك (${err.status}): ${err.message}` : 'تعذر إنشاء اللينك.'); }
+  }
+  async function revokeShare(share: DocumentShare) {
+    if (!selectedDocument) return;
+    try { await api.revokeDocumentShare(share.id, selectedDocument.legalEntityId); await loadSharing(selectedDocument); }
+    catch (err) { setError(isHttpError(err) ? `فشل إلغاء المشاركة (${err.status}): ${err.message}` : 'فشل إلغاء المشاركة.'); }
+  }
+  async function revokeLink(link: DocumentLink) {
+    if (!selectedDocument) return;
+    try { await api.revokeDocumentLink(link.id, selectedDocument.legalEntityId); await loadSharing(selectedDocument); }
+    catch (err) { setError(isHttpError(err) ? `فشل إلغاء اللينك (${err.status}): ${err.message}` : 'فشل إلغاء اللينك.'); }
+  }
+  async function submitRedeem(event: FormEvent) {
+    event.preventDefault();
+    try {
+      const redeemed = await api.redeemDocumentLink(redeemToken.trim());
+      setRedeemToken('');
+      setNotice(`تم استرداد اللينك: ${redeemed.titleAr ?? redeemed.documentType ?? redeemed.documentId} (استخدام ${redeemed.uses}${redeemed.maxUses ? ` من ${redeemed.maxUses}` : ''}).`);
+    } catch (err) {
+      const message = isHttpError(err) ? err.message : '';
+      setError(message.includes('revoked') ? 'اللينك ملغي. / Link has been revoked.'
+        : message.includes('expired') ? 'اللينك منتهي. / Link has expired.'
+        : message.includes('use limit') ? 'اللينك استنفد عدد استخداماته. / Link use limit reached.'
+        : isHttpError(err) ? `فشل الاسترداد (${err.status}): ${message}` : 'فشل الاسترداد.');
+    }
   }
   async function submitDocumentVersion(event: FormEvent) {
     event.preventDefault(); if (!selectedDocument) return;
@@ -730,6 +792,47 @@ export default function App() {
               <span>v{version.versionNumber} · {version.fileName} · {version.sizeBytes} bytes</span>
               {version.storageKey && selectedDocument && <Button variant="outline" onClick={()=>void api.downloadDocumentVersion(selectedDocument.id,version.id,selectedDocument.legalEntityId,version.fileName).catch(err=>setError(isHttpError(err)?`فشل التنزيل (${err.status}): ${err.message}`:'فشل التنزيل.'))}>تنزيل</Button>}
               </div>)}</div>
+          </CardContent></Card>
+        </section>
+        <section className="grid gap-5 lg:grid-cols-2">
+          <Card><CardHeader><CardTitle>مشاركة {selectedDocument ? selectedDocument.titleAr : 'المستند'} · Shares</CardTitle></CardHeader><CardContent>
+            {!selectedDocument && <p className="text-sm text-muted-foreground">اختر مستندًا أولًا. / Select a document first.</p>}
+            {selectedDocument && shares.length === 0 && <p className="text-sm text-muted-foreground">لا توجد مشاركات. / No shares.</p>}
+            <div className="grid gap-2">{shares.map(share => <div key={share.id} className="flex items-center justify-between rounded-lg border p-3 text-sm">
+              <span>{share.granteeType} · {share.granteeId} · {share.permission} · {share.expiresAt ? share.expiresAt.slice(0, 10) : 'من غير انتهاء'} <Badge>{share.status}</Badge></span>
+              {share.status === 'active' && <Button type="button" variant="outline" onClick={() => void revokeShare(share)}>إلغاء</Button>}
+            </div>)}</div>
+            <form className="mt-4 grid gap-3" onSubmit={submitShare}>
+              <select className="h-10 rounded-md border bg-background px-3 text-sm" value={shareForm.granteeType} onChange={e => setShareForm({ ...shareForm, granteeType: e.target.value })}>
+                <option value="actor">مستخدم / actor</option><option value="party">طرف / party</option>
+              </select>
+              <Input required placeholder="معرف المشارك (UUID)" value={shareForm.granteeId} onChange={e => setShareForm({ ...shareForm, granteeId: e.target.value })} />
+              <select className="h-10 rounded-md border bg-background px-3 text-sm" value={shareForm.permission} onChange={e => setShareForm({ ...shareForm, permission: e.target.value })}>
+                <option value="view">عرض / view</option><option value="download">تنزيل / download</option><option value="edit">تحرير / edit</option>
+              </select>
+              <Input type="date" value={shareForm.expiresAt} onChange={e => setShareForm({ ...shareForm, expiresAt: e.target.value })} />
+              <Button type="submit" disabled={!selectedDocument}><Plus />إنشاء مشاركة</Button>
+            </form>
+          </CardContent></Card>
+          <Card><CardHeader><CardTitle>اللينكات المؤقتة · Temporary links</CardTitle></CardHeader><CardContent>
+            {selectedDocument && links.length === 0 && <p className="text-sm text-muted-foreground">لا توجد لينكات. / No links.</p>}
+            <div className="grid gap-2">{links.map(link => <div key={link.id} className="flex items-center justify-between rounded-lg border p-3 text-sm">
+              <span>{link.createdAt.slice(0, 10)} ← {link.expiresAt.slice(0, 10)} · المتبقي {link.remainingUses ?? '∞'} <Badge>{link.status}</Badge></span>
+              {link.status === 'active' && <Button type="button" variant="outline" onClick={() => void revokeLink(link)}>إلغاء</Button>}
+            </div>)}</div>
+            <form className="mt-4 grid gap-3" onSubmit={submitLink}>
+              <Input required type="number" min="1" max="30" placeholder="مدة الصلاحية بالأيام" value={linkForm.days} onChange={e => setLinkForm({ ...linkForm, days: e.target.value })} />
+              <Input type="number" min="1" placeholder="حد الاستخدامات (اختياري)" value={linkForm.maxUses} onChange={e => setLinkForm({ ...linkForm, maxUses: e.target.value })} />
+              <Button type="submit" disabled={!selectedDocument}><Plus />إنشاء لينك</Button>
+            </form>
+            {newToken && <div className="mt-4 grid gap-2 rounded-lg border p-3 text-sm">
+              <span>التوكن (يظهر مرة واحدة):</span><code className="break-all">{newToken}</code>
+              <Button type="button" variant="outline" onClick={() => { void navigator.clipboard?.writeText(newToken); setNewToken(''); }}>نسخ وإخفاء</Button>
+            </div>}
+            <form className="mt-4 grid gap-3" onSubmit={submitRedeem}>
+              <Input required placeholder="الصق توكن لينك لاسترداده" value={redeemToken} onChange={e => setRedeemToken(e.target.value)} />
+              <Button type="submit" variant="outline">استرداد لينك</Button>
+            </form>
           </CardContent></Card>
         </section>
         <section className="grid gap-5 lg:grid-cols-2">
