@@ -2,6 +2,9 @@ import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Cur
 
 import { csrfToken, deviceId, getAccessToken, getSession, setSession, type Session } from './auth';
 
+export interface ProjectDashboard { projectId: string; code: string; nameAr: string; status: string; participants: { total: number; byRole: Record<string, number> }; phases: { total: number; byStatus: Record<string, number>; parallelGroups: number }; sites: number; tasks: { total: number; open: number }; documents: number; }
+export interface ProjectPhase { id: string; code: string; nameAr: string; nameEn: string; sequence: number; status: string; plannedStart: string | null; plannedEnd: string | null; actualStart: string | null; actualEnd: string | null; version: number; }
+export interface ProjectParticipant { id: string; partyId: string; partyNameAr: string | null; role: string; startsOn: string | null; endsOn: string | null; status: string; version: number; }
 export interface PurchaseRequest { id: string; legalEntityId: string; documentNumber: string | null; requestedBy: string; description: string; amount: number; currency: string; requiredDate: string | null; status: string; workflowInstanceId: string | null; createdAt: string; }
 export interface DocumentShare { id: string; granteeType: string; granteeId: string; permission: string; expiresAt: string | null; status: string; createdAt: string; }
 export interface DocumentLink { id: string; expiresAt: string; maxUses: number | null; uses: number; remainingUses: number | null; status: string; createdAt: string; token?: string; }
@@ -165,6 +168,13 @@ export const api = {
   employees: (legalEntityId: string) => request<Employee[]>(`/employees?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createEmployee: (body: unknown) => request<Employee>('/employees', { method: 'POST', body: JSON.stringify(body) }),
   search: (legalEntityId: string, q: string) => request<SearchResult[]>(`/search?legalEntityId=${encodeURIComponent(legalEntityId)}&q=${encodeURIComponent(q)}`),
+  projectDashboard: (id: string, legalEntityId: string) => request<ProjectDashboard>(`/projects/${id}/dashboard?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  projectPhases: (id: string, legalEntityId: string) => request<ProjectPhase[]>(`/projects/${id}/phases?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  createProjectPhase: (id: string, body: unknown) => request<ProjectPhase>(`/projects/${id}/phases`, { method: 'POST', body: JSON.stringify(body) }),
+  updateProjectPhase: (id: string, body: unknown) => request<ProjectPhase>(`/project-phases/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  projectParticipants: (id: string, legalEntityId: string) => request<ProjectParticipant[]>(`/projects/${id}/participants?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  createProjectParticipant: (id: string, body: unknown) => request<ProjectParticipant>(`/projects/${id}/participants`, { method: 'POST', body: JSON.stringify(body) }),
+  updateProjectParticipant: (id: string, body: unknown) => request<ProjectParticipant>(`/project-participants/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   purchaseRequests: (legalEntityId: string) => request<PurchaseRequest[]>(`/purchase-requests?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createPurchaseRequest: (body: unknown) => request<PurchaseRequest>('/purchase-requests', { method: 'POST', body: JSON.stringify(body) }),
   submitPurchaseRequest: (id: string, legalEntityId: string) => request<PurchaseRequest>(`/purchase-requests/${id}/submit`, { method: 'POST', body: JSON.stringify({ legalEntityId }) }),

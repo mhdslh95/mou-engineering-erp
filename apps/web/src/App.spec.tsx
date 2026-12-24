@@ -7,6 +7,13 @@ vi.mock('./lib/auth', () => ({
 vi.mock('./lib/api', () => ({ isHttpError: () => false, configuredLegalEntityId: 'e1',
   authApi: { restore: vi.fn().mockResolvedValue(null), logout: vi.fn().mockResolvedValue(undefined), login: vi.fn(), enrollTotp: vi.fn(), verifyTotp: vi.fn() },
   api: {
+  projectDashboard: vi.fn().mockResolvedValue({ projectId: 'p1', code: 'PRJ-1', nameAr: 'مشروع اختبار', status: 'active', participants: { total: 1, byRole: { contractor: 1 } }, phases: { total: 1, byStatus: { active: 1, completed: 0, blocked: 0, planned: 0 }, parallelGroups: 0 }, sites: 2, tasks: { total: 3, open: 1 }, documents: 4 }),
+  projectPhases: vi.fn().mockResolvedValue([{ id: 'ph1', code: 'PH1', nameAr: 'الأساسات', nameEn: 'Foundations', sequence: 1, status: 'active', plannedStart: null, plannedEnd: null, actualStart: null, actualEnd: null, version: 1 }]),
+  createProjectPhase: vi.fn().mockResolvedValue({}),
+  updateProjectPhase: vi.fn().mockResolvedValue({}),
+  projectParticipants: vi.fn().mockResolvedValue([{ id: 'pp1', partyId: 'party1', partyNameAr: 'مقاول عام', role: 'contractor', startsOn: null, endsOn: null, status: 'active', version: 1 }]),
+  createProjectParticipant: vi.fn().mockResolvedValue({}),
+  updateProjectParticipant: vi.fn().mockResolvedValue({}),
   purchaseRequests: vi.fn().mockResolvedValue([{ id: 'pr1', legalEntityId: 'e1', documentNumber: null, requestedBy: 'manager-1', description: 'أسمنت', amount: 1000, currency: 'EGP', requiredDate: null, status: 'draft', workflowInstanceId: null, createdAt: new Date().toISOString() }]),
   createPurchaseRequest: vi.fn().mockResolvedValue({}),
   submitPurchaseRequest: vi.fn().mockResolvedValue({}),
@@ -36,6 +43,8 @@ describe('App', () => {
     expect(screen.getByText(/Temporary links/)).toBeInTheDocument();
     expect(screen.getByText(/اختر مستندًا أولًا/)).toBeInTheDocument();
     expect(await screen.findByText(/أسمنت/)).toBeInTheDocument();
+    expect(await screen.findByText(/الأساسات/)).toBeInTheDocument();
+    expect(screen.getByText(/مقاول عام/)).toBeInTheDocument();
     expect(screen.getByLabelText(/^اعتماد مالي/)).toBeInTheDocument();
     expect(screen.getByLabelText(/^طلب اعتماد مالي/)).toBeInTheDocument();
   });
