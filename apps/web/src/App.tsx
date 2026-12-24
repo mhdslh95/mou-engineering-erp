@@ -164,6 +164,9 @@ export default function App() {
   const [paymentOrderFilter, setPaymentOrderFilter] = useState('');
   const [paymentForm, setPaymentForm] = useState({ purchaseOrderId: '', amount: '', currency: 'EGP', paidOn: '', method: 'تحويل', reference: '' });
   const [voidReason, setVoidReason] = useState('');
+  const [docPolicy, setDocPolicy] = useState<{ maxSizeBytes: number; allowedMimeTypes: string[]; retentionDays: number | null } | null>(null);
+  const [docPolicyLoaded, setDocPolicyLoaded] = useState(false);
+  const [policyForm, setPolicyForm] = useState({ maxSizeMb: '', mimeTypes: '', retentionDays: '' });
   const [supplierInvoices, setSupplierInvoices] = useState<{ id: string; documentNumber: string | null; purchaseOrderId: string; supplierInvoiceNumber: string; invoiceDate: string; dueDate: string | null; amount: number; currency: string; status: string }[]>([]);
   const [invoiceOrderFilter, setInvoiceOrderFilter] = useState('');
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState('');
@@ -252,6 +255,9 @@ export default function App() {
     try { setPurchaseOrders(await api.purchaseOrders(selectedEntityId)); } catch { setPurchaseOrders([]); }
     try { setPayments(await api.payments(selectedEntityId)); } catch { setPayments([]); }
     try { setSupplierInvoices(await api.supplierInvoices(selectedEntityId)); } catch { setSupplierInvoices([]); }
+    try { const policy = await api.documentPolicy(selectedEntityId); setDocPolicy(policy); setDocPolicyLoaded(true);
+      if (policy) setPolicyForm({ maxSizeMb: String(policy.maxSizeBytes / 1048576), mimeTypes: policy.allowedMimeTypes.join(', '), retentionDays: policy.retentionDays === null ? '' : String(policy.retentionDays) }); }
+    catch { setDocPolicy(null); setDocPolicyLoaded(true); }
   }, [selectedEntityId]);
   useEffect(() => { if (session?.scope === 'full') void loadInbox(); }, [loadInbox, session?.scope]);
   const loadBoard = useCallback(async () => {
@@ -685,6 +691,16 @@ export default function App() {
       await loadInbox(); }
     catch (err) { setError(isHttpError(err) ? `رفض السيرفر (${err.status}): ${err.message} / Server rejected.` : 'تعذر تنفيذ الإجراء. / Action failed.'); }
   }
+
+  async function submitDocumentPolicy(event: FormEvent) {
+    event.preventDefault(); if (!selectedEntityId) return;
+    try { const saved = await api.saveDocumentPolicy({ legalEntityId: selectedEntityId,
+      maxSizeBytes: Math.round(Number(policyForm.maxSizeMb) * 1048576),
+      allowedMimeTypes: policyForm.mimeTypes.split(',').map(s => s.trim()).filter(Boolean),
+      retentionDays: policyForm.retentionDays ? Number(policyForm.retentionDays) : null }) as typeof docPolicy;
+      setDocPolicy(saved); setNotice('اتحفظت سياسة المستندات. / Document policy saved.'); }
+    catch (err) { setError(isHttpError(err) ? `رفض السيرفر حفظ السياسة (${err.status}): ${err.message} / Server rejected the policy.` : 'تعذر حفظ السياسة. / Could not save policy.'); }
+  }
   async function openNotification(note: AppNotification) {
     try {
       await api.markNotificationRead(note.id, selectedEntityId);
@@ -973,7 +989,21 @@ export default function App() {
           </CardContent></Card>
         </section>
         <section className="grid gap-5 lg:grid-cols-2">
-          <Card id="section-documents"><CardHeader><CardTitle>المستندات</CardTitle></CardHeader><CardContent>
+                    <Card id="section-document-policy"><CardHeader><CardTitle>سياسة المستندات · Document policy</CardTitle></CardHeader><CardContent>
+            {docPolicyLoaded && !docPolicy && <p className="text-sm text-muted-foreground">لا توجد سياسة مستندات معرّفة لهذا الكيان بعد. / No document policy defined for this entity yet.</p>}
+            {docPolicy && <div className="grid gap-1 text-sm">
+              <span>أقصى حجم: {(docPolicy.maxSizeBytes / 1048576).toFixed(2)} MB</span>
+              <span>الأنواع المسموحة: {docPolicy.allowedMimeTypes.join(', ')}</span>
+              <span>الاحتفاظ: {docPolicy.retentionDays === null ? 'غير محددة / Not set' : `${docPolicy.retentionDays} يوم`}</span>
+            </div>}
+            <form className="mt-4 grid gap-2" onSubmit={submitDocumentPolicy}>
+              <Input aria-label="أقصى حجم بالميجابايت" required type="number" min="0.01" step="0.01" placeholder="أقصى حجم (MB) / Max size MB" value={policyForm.maxSizeMb} onChange={e => setPolicyForm({ ...policyForm, maxSizeMb: e.target.value })} />
+              <Input aria-label="أنواع الملفات المسموحة" required placeholder="application/pdf, image/png" value={policyForm.mimeTypes} onChange={e => setPolicyForm({ ...policyForm, mimeTypes: e.target.value })} />
+              <Input aria-label="مدة الاحتفاظ بالأيام" type="number" min="1" placeholder="الاحتفاظ بالأيام (اختياري) / Retention days" value={policyForm.retentionDays} onChange={e => setPolicyForm({ ...policyForm, retentionDays: e.target.value })} />
+              <Button type="submit">{docPolicy ? 'حفظ السياسة / Save policy' : 'إنشاء السياسة / Create policy'}</Button>
+            </form>
+          </CardContent></Card>
+<Card id="section-documents"><CardHeader><CardTitle>المستندات</CardTitle></CardHeader><CardContent>
             <form className="grid gap-3" onSubmit={submitDocument}>
               <Input aria-label="نوع المستند" required placeholder="نوع المستند" value={documentForm.documentType} onChange={e=>setDocumentForm({...documentForm,documentType:e.target.value})} />
               <Input aria-label="العنوان بالعربية" required placeholder="العنوان بالعربية" value={documentForm.titleAr} onChange={e=>setDocumentForm({...documentForm,titleAr:e.target.value})} />
@@ -993,7 +1023,7 @@ export default function App() {
               <Button type="submit" disabled={!selectedDocument}><Plus />إضافة إصدار</Button>
             </form>
             <label className="mt-4 grid gap-1 text-sm">رفع ملف فعلي كإصدار جديد
-              <Input type="file" aria-label="اختيار ملف" disabled={!selectedDocument} onChange={async e=>{const file=e.target.files?.[0]; if(!file||!selectedDocument)return; try{await api.uploadDocumentVersion(selectedDocument.id,selectedDocument.legalEntityId,file); setDocumentVersions(await api.documentVersions(selectedDocument.id,selectedDocument.legalEntityId)); setNotice('تم رفع الملف وحفظه.');}catch(err){setError(isHttpError(err)?`فشل الرفع (${err.status}): ${err.message}`:'فشل الرفع.');} e.target.value='';}} />
+              <Input type="file" aria-label="اختيار ملف" disabled={!selectedDocument} onChange={async e=>{const file=e.target.files?.[0]; if(!file||!selectedDocument)return; try{await api.uploadDocumentVersion(selectedDocument.id,selectedDocument.legalEntityId,file); setDocumentVersions(await api.documentVersions(selectedDocument.id,selectedDocument.legalEntityId)); setNotice('تم رفع الملف وحفظه.');}catch(err){setError(isHttpError(err)?`اترفض الرفع حسب سياسة المستندات (${err.status}): ${err.message} / Upload rejected by the document policy.`:'فشل الرفع. / Upload failed.');} e.target.value='';}} />
             </label>
             <div className="mt-4 grid gap-2">{documentVersions.map(version=><div key={version.id} className="flex items-center justify-between rounded-lg border p-3 text-sm">
               <span>v{version.versionNumber} · {version.fileName} · {version.sizeBytes} bytes</span>

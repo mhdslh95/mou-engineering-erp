@@ -203,6 +203,8 @@ export const api = {
   createDocumentLink: (id: string, body: unknown) => request<DocumentLink>(`/documents/${id}/links`, { method: 'POST', body: JSON.stringify(body) }),
   revokeDocumentLink: (id: string, legalEntityId: string) => request<DocumentLink>(`/document-links/${id}/revoke`, { method: 'POST', body: JSON.stringify({ legalEntityId }) }),
   redeemDocumentLink: (token: string) => request<RedeemedLink>('/document-links/redeem', { method: 'POST', body: JSON.stringify({ token }) }),
+  documentPolicy: (legalEntityId: string) => request<{ maxSizeBytes: number; allowedMimeTypes: string[]; retentionDays: number | null } | null>(`/document-policies?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  saveDocumentPolicy: (body: unknown) => request('/document-policies', { method: 'PUT', body: JSON.stringify(body) }),
   documents: (legalEntityId: string) => request<DocumentRecord[]>(`/documents?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createDocument: (body: unknown) => request<DocumentRecord>('/documents', { method: 'POST', body: JSON.stringify(body) }),
   documentVersions: (id: string, legalEntityId: string) => request<DocumentVersion[]>(`/documents/${id}/versions?legalEntityId=${encodeURIComponent(legalEntityId)}`),
