@@ -183,7 +183,16 @@ export default function App() {
   const [profileForm, setProfileForm] = useState({ actorId: '', displayNameAr: '', displayNameEn: '', email: '' });
   const [roleForm, setRoleForm] = useState({ code: '', nameAr: '', nameEn: '', permissions: ['projects.read'] as string[] });
   const [employeeForm, setEmployeeForm] = useState({ code: '', nameAr: '', nameEn: '', jobTitle: '', email: '' });
-  const [taskForm, setTaskForm] = useState({ titleAr: '', titleEn: '', assigneeId: 'local-admin', priority: 'normal' });
+  const [taskForm, setTaskForm] = useState({ titleAr: '', titleEn: '', assigneeId: 'local-admin', priority: 'normal', dueAt: '', projectId: '', siteId: '' });
+  const [taskTab, setTaskTab] = useState<'mine' | 'all'>('mine');
+  const [taskStatusFilter, setTaskStatusFilter] = useState('');
+  const [taskPriorityFilter, setTaskPriorityFilter] = useState('');
+  const [taskProjectFilter, setTaskProjectFilter] = useState('');
+  const [selectedTask, setSelectedTask] = useState<WorkflowTask | null>(null);
+  const [taskComments, setTaskComments] = useState<{ id: string; body: string; createdBy: string; createdAt: string }[]>([]);
+  const [commentBody, setCommentBody] = useState('');
+  const [notifUnreadOnly, setNotifUnreadOnly] = useState(true);
+  const [allNotifications, setAllNotifications] = useState<AppNotification[]>([]);
   const [documentForm, setDocumentForm] = useState({ documentType: 'contract', titleAr: '', titleEn: '', referenceCode: '' });
   const [versionForm, setVersionForm] = useState({ fileName: '', mimeType: 'application/pdf', sizeBytes: '', sha256: '' });
   const [catalogForm, setCatalogForm] = useState({ itemType: 'material', code: '', nameAr: '', nameEn: '', category: '', unitId: '' });
@@ -432,8 +441,8 @@ export default function App() {
   async function submitTask(event: FormEvent) {
     event.preventDefault(); if (!selectedEntityId) return;
     try {
-      await api.createTask({ legalEntityId: selectedEntityId, projectId: selected?.id ?? null, ...taskForm });
-      setTaskForm({ titleAr: '', titleEn: '', assigneeId: 'local-admin', priority: 'normal' }); setNotice('تم إنشاء المهمة.'); await refresh();
+      await api.createTask({ legalEntityId: selectedEntityId, titleAr: taskForm.titleAr, titleEn: taskForm.titleEn, assigneeId: taskForm.assigneeId, priority: taskForm.priority, status: 'todo', dueAt: taskForm.dueAt || null, projectId: taskForm.projectId || selected?.id || null, siteId: taskForm.siteId || null });
+      setTaskForm({ titleAr: '', titleEn: '', assigneeId: 'local-admin', priority: 'normal', dueAt: '', projectId: '', siteId: '' }); setNotice('تم إنشاء المهمة.'); await refresh();
     } catch (err) { setError(isHttpError(err) ? `رفض الخادم المهمة (${err.status}): ${err.message}` : 'تعذر إنشاء المهمة لانقطاع الاتصال.'); }
   }
   async function advanceTask(task: WorkflowTask) {
@@ -594,6 +603,28 @@ export default function App() {
       await loadInbox();
     } catch (err) { setError(isHttpError(err) ? `فشل القرار (${err.status}): ${err.message}` : 'فشل القرار. / Decision failed.'); }
   }
+
+  async function changeTaskStatus(task: WorkflowTask, status: string) {
+    try { await api.updateTask(task.id, { legalEntityId: selectedEntityId, expectedVersion: task.version, status }); await refresh(); await loadInbox(); }
+    catch (err) { setError(isHttpError(err) ? `رفض السيرفر انتقال الحالة (${err.status}): ${err.message} / Server rejected the status transition.` : 'تعذر تغيير حالة المهمة. / Could not change task status.'); }
+  }
+  async function chooseTask(task: WorkflowTask) {
+    setSelectedTask(task);
+    try { setTaskComments(await api.taskComments(task.id, selectedEntityId)); } catch { setTaskComments([]); }
+  }
+  async function submitComment(event: FormEvent) {
+    event.preventDefault(); if (!selectedTask || !commentBody.trim()) return;
+    try { await api.addTaskComment(selectedTask.id, { legalEntityId: selectedEntityId, body: commentBody }); setCommentBody(''); await chooseTask(selectedTask); }
+    catch (err) { setError(isHttpError(err) ? `رفض السيرفر التعليق (${err.status}): ${err.message}` : 'تعذر إضافة التعليق.'); }
+  }
+  async function loadNotifications(unreadOnly: boolean) {
+    setNotifUnreadOnly(unreadOnly);
+    try { setAllNotifications(await api.notificationsAll(selectedEntityId, unreadOnly)); } catch { setAllNotifications([]); }
+  }
+  async function markAllNotificationsRead() {
+    try { for (const note of allNotifications.filter(n => !n.readAt)) await api.markNotificationRead(note.id, selectedEntityId); await loadNotifications(notifUnreadOnly); await refresh(); }
+    catch (err) { setError(isHttpError(err) ? `تعذر تعليم الكل كمقروء (${err.status}): ${err.message}` : 'تعذر تعليم الكل كمقروء.'); }
+  }
   async function openNotification(note: AppNotification) {
     try {
       await api.markNotificationRead(note.id, selectedEntityId);
@@ -632,7 +663,7 @@ export default function App() {
               ['مشاريع نشطة / Active projects', projects.filter(p => p.status === 'active').length, 'section-projects'],
               ['موافقات مستنية قرارك / Pending approvals', inbox.length, 'section-approvals'],
               ['مهامي المفتوحة / My open tasks', myTasks.filter(task => task.status === 'todo' || task.status === 'in_progress').length, 'section-approvals'],
-              ['إشعارات غير مقروءة / Unread notifications', notifications.length, 'section-approvals'],
+              ['إشعارات غير مقروءة / Unread notifications', notifications.length, 'section-notifications'],
               ['طلبات شراء مسودة أو مستنية / Draft or pending purchase requests', purchaseRequests.filter(r => r.status === 'draft' || r.status === 'submitted').length, 'section-purchase-requests'],
               ['المستندات / Documents', documents.length, 'section-documents'],
             ] as [string, number, string][]).map(([label, value, target]) => (
@@ -1033,7 +1064,57 @@ export default function App() {
           </CardContent></Card>
         </section>
         <section className="grid gap-5 lg:grid-cols-2">
-          <Card id="section-approvals"><CardHeader><CardTitle>الموافقات والمهام · Approvals inbox</CardTitle></CardHeader><CardContent>
+                    <Card id="section-tasks"><CardHeader><CardTitle>المهام · Tasks</CardTitle></CardHeader><CardContent>
+            <div className="mb-3 flex flex-wrap gap-2">
+              <Button type="button" variant={taskTab === 'mine' ? 'default' : 'outline'} onClick={() => setTaskTab('mine')}>مهامي / My tasks</Button>
+              <Button type="button" variant={taskTab === 'all' ? 'default' : 'outline'} onClick={() => setTaskTab('all')}>كل المهام / All tasks</Button>
+              <select aria-label="فلتر حالة المهمة" className="h-10 rounded-md border bg-background px-3 text-sm" value={taskStatusFilter} onChange={e => setTaskStatusFilter(e.target.value)}>
+                <option value="">كل الحالات</option>{['todo', 'in_progress', 'blocked', 'done', 'cancelled'].map(s => <option key={s} value={s}>{s}</option>)}
+              </select>
+              <select aria-label="فلتر أولوية المهمة" className="h-10 rounded-md border bg-background px-3 text-sm" value={taskPriorityFilter} onChange={e => setTaskPriorityFilter(e.target.value)}>
+                <option value="">كل الأولويات</option>{['low', 'normal', 'high', 'critical'].map(s => <option key={s} value={s}>{s}</option>)}
+              </select>
+              <select aria-label="فلتر مشروع المهمة" className="h-10 rounded-md border bg-background px-3 text-sm" value={taskProjectFilter} onChange={e => setTaskProjectFilter(e.target.value)}>
+                <option value="">كل المشاريع</option>{projects.map(pr => <option key={pr.id} value={pr.id}>{pr.nameAr}</option>)}
+              </select>
+            </div>
+            {(() => { const rows = (taskTab === 'mine' ? myTasks : tasks)
+              .filter(task => !taskStatusFilter || task.status === taskStatusFilter)
+              .filter(task => !taskPriorityFilter || task.priority === taskPriorityFilter)
+              .filter(task => !taskProjectFilter || task.projectId === taskProjectFilter);
+              return rows.length === 0
+                ? <p className="text-sm text-muted-foreground">لا توجد مهام مطابقة. / No matching tasks.</p>
+                : <div className="grid gap-2">{rows.map(task => { const overdue = task.dueAt && new Date(task.dueAt) < new Date() && task.status !== 'done' && task.status !== 'cancelled';
+                    return <div key={task.id} className={`rounded-lg border p-3 text-sm ${overdue ? 'border-red-400 bg-red-50 dark:bg-red-950' : ''}`}>
+                      <button type="button" className="font-bold" onClick={() => void chooseTask(task)}>{task.titleAr} · {task.titleEn}</button>
+                      <div>{task.assigneeId} · {task.priority} · <Badge>{task.status}</Badge>{task.dueAt ? ` · ${task.dueAt.slice(0, 10)}` : ''}{overdue ? ' · متأخرة / Overdue' : ''}</div>
+                      <div className="mt-2 flex flex-wrap gap-1">{['todo', 'in_progress', 'blocked', 'done', 'cancelled'].filter(s => s !== task.status).map(s =>
+                        <Button key={s} type="button" variant="outline" onClick={() => void changeTaskStatus(task, s)}>{s}</Button>)}</div>
+                    </div>; })}</div>; })()}
+            {selectedTask && <div className="mt-4 grid gap-2">
+              <h3 className="font-bold">تعليقات: {selectedTask.titleAr}</h3>
+              {taskComments.length === 0 ? <p className="text-sm text-muted-foreground">لا تعليقات بعد. / No comments yet.</p>
+                : taskComments.map(c => <div key={c.id} className="rounded-lg border p-3 text-sm">{c.body} · {c.createdBy} · {c.createdAt.slice(0, 16).replace('T', ' ')}</div>)}
+              <form className="flex gap-2" onSubmit={submitComment}>
+                <Input aria-label="تعليق جديد" placeholder="تعليق جديد / New comment" value={commentBody} onChange={e => setCommentBody(e.target.value)} />
+                <Button type="submit">إضافة / Add</Button>
+              </form>
+            </div>}
+          </CardContent></Card>
+          <Card id="section-notifications"><CardHeader><CardTitle>الإشعارات · Notifications</CardTitle></CardHeader><CardContent>
+            <div className="mb-3 flex flex-wrap gap-2">
+              <Button type="button" variant={notifUnreadOnly ? 'default' : 'outline'} onClick={() => void loadNotifications(true)}>غير مقروء / Unread</Button>
+              <Button type="button" variant={!notifUnreadOnly ? 'default' : 'outline'} onClick={() => void loadNotifications(false)}>الكل / All</Button>
+              <Button type="button" variant="outline" onClick={() => void markAllNotificationsRead()}>تعليم الكل كمقروء / Mark all read</Button>
+            </div>
+            {(allNotifications.length ? allNotifications : notifications).length === 0
+              ? <p className="text-sm text-muted-foreground">لا توجد إشعارات. / No notifications.</p>
+              : <div className="grid gap-2">{(allNotifications.length ? allNotifications : notifications).map(note =>
+                  <button key={note.id} type="button" className="rounded-lg border p-3 text-right text-sm" onClick={() => void openNotification(note)}>
+                    <strong>{note.title}</strong><div>{note.body}</div>{note.readAt ? <Badge>مقروء</Badge> : <Badge>غير مقروء</Badge>}
+                  </button>)}</div>}
+          </CardContent></Card>
+<Card id="section-approvals"><CardHeader><CardTitle>الموافقات والمهام · Approvals inbox</CardTitle></CardHeader><CardContent>
             {inboxError && <p className="text-sm text-muted-foreground">{inboxError}</p>}
             {!inboxError && inbox.length === 0 && <p className="text-sm text-muted-foreground">لا توجد موافقات معلقة. / No pending approvals.</p>}
             <div className="grid gap-2">{inbox.map(item => {
@@ -1065,6 +1146,13 @@ export default function App() {
               <Input aria-label="المسؤول" required placeholder="المسؤول" value={taskForm.assigneeId} onChange={e=>setTaskForm({...taskForm,assigneeId:e.target.value})} />
               <select aria-label="أولوية المهمة" className="h-10 rounded-md border bg-background px-3 text-sm" value={taskForm.priority} onChange={e=>setTaskForm({...taskForm,priority:e.target.value})}>
                 <option value="low">منخفضة</option><option value="normal">عادية</option><option value="high">عالية</option><option value="critical">حرجة</option>
+              </select>
+              <Input aria-label="تاريخ استحقاق المهمة" type="date" value={taskForm.dueAt} onChange={e=>setTaskForm({...taskForm,dueAt:e.target.value})} />
+              <select aria-label="مشروع المهمة" className="h-10 rounded-md border bg-background px-3 text-sm" value={taskForm.projectId} onChange={e=>setTaskForm({...taskForm,projectId:e.target.value})}>
+                <option value="">المشروع المختار / Selected project</option>{projects.map(pr=><option key={pr.id} value={pr.id}>{pr.nameAr}</option>)}
+              </select>
+              <select aria-label="موقع المهمة" className="h-10 rounded-md border bg-background px-3 text-sm" value={taskForm.siteId} onChange={e=>setTaskForm({...taskForm,siteId:e.target.value})}>
+                <option value="">بدون موقع / No site</option>{sites.map(s=><option key={s.id} value={s.id}>{s.nameAr}</option>)}
               </select>
               <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء مهمة</Button>
             </form>

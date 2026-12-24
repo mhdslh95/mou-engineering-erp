@@ -148,6 +148,9 @@ export const api = {
   notifications: (legalEntityId: string) => request<AppNotification[]>(`/notifications?legalEntityId=${encodeURIComponent(legalEntityId)}&unreadOnly=true`),
   markNotificationRead: (id: string, legalEntityId: string) => request<AppNotification>(`/notifications/${id}/read`, { method: 'POST', body: JSON.stringify({ legalEntityId }) }),
   approvalsInbox: (legalEntityId: string) => request<ApprovalInboxItem[]>(`/approvals/inbox?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  taskComments: (id: string, legalEntityId: string) => request<{ id: string; body: string; createdBy: string; createdAt: string }[]>(`/tasks/${id}/comments?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  addTaskComment: (id: string, body: unknown) => request(`/tasks/${id}/comments`, { method: 'POST', body: JSON.stringify(body) }),
+  notificationsAll: (legalEntityId: string, unreadOnly: boolean) => request<AppNotification[]>(`/notifications?legalEntityId=${encodeURIComponent(legalEntityId)}&unreadOnly=${unreadOnly}`),
   myTasks: (legalEntityId: string) => request<WorkflowTask[]>(`/tasks/mine?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   decideApproval: (id: string, legalEntityId: string, action: 'approve' | 'reject' | 'return', reason?: string) =>
     request(`/workflow-instances/${id}/decisions`, {

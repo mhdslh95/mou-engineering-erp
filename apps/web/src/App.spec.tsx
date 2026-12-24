@@ -52,6 +52,9 @@ describe('App', () => {
     expect(screen.getByText(/أهلًا/)).toBeInTheDocument();
     expect(screen.getByText(/موافقات مستنية قرارك/)).toBeInTheDocument();
     expect(screen.getByText(/آخر النشاط/)).toBeInTheDocument();
+    expect(screen.getByText(/المهام · Tasks/)).toBeInTheDocument();
+    expect(screen.getByText(/الإشعارات · Notifications/)).toBeInTheDocument();
+    expect(screen.getByLabelText('فلتر حالة المهمة')).toBeInTheDocument();
     expect(screen.getByText('معاينة / Preview')).toBeInTheDocument();
     expect(document.querySelector('main')).not.toBeNull();
     expect(document.querySelector('h1')).not.toBeNull();
