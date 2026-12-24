@@ -187,7 +187,8 @@ export default function App() {
   const [policyForm, setPolicyForm] = useState({ maxSizeMb: '', mimeTypes: '', retentionDays: '' });
   const [supplierInvoices, setSupplierInvoices] = useState<{ id: string; documentNumber: string | null; purchaseOrderId: string; supplierInvoiceNumber: string; invoiceDate: string; dueDate: string | null; amount: number; currency: string; status: string }[]>([]);
   const [invoiceOrderFilter, setInvoiceOrderFilter] = useState('');
-  const [printDoc, setPrintDoc] = useState<{ title: string; number: string; date: string; supplier: string; status: string; description: string; amount: number; currency: string; supplierInvoiceNumber?: string } | null>(null);
+  const [printDoc, setPrintDoc] = useState<{ title: string; number: string; date: string; supplier: string; status: string; description: string; amount: number; currency: string; supplierInvoiceNumber?: string; lines?: { lineNo: number; description: string; quantity: number; unitPrice: number; lineTotal: number }[] } | null>(null);
+  const [orderLines, setOrderLines] = useState<{ description: string; quantity: string; unitPrice: string }[]>([]);
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState('');
   const [invoiceForm, setInvoiceForm] = useState({ purchaseOrderId: '', supplierInvoiceNumber: '', invoiceDate: '', dueDate: '', amount: '', currency: 'EGP', notes: '' });
   const [invoiceVoidReason, setInvoiceVoidReason] = useState('');
@@ -674,7 +675,10 @@ export default function App() {
   async function submitPurchaseOrder(event: FormEvent) {
     event.preventDefault(); if (!selectedEntityId) return;
     try { await api.createPurchaseOrder({ legalEntityId: selectedEntityId, purchaseRequestId: orderForm.purchaseRequestId,
-      supplierPartyId: orderForm.supplierPartyId, currency: orderForm.currency, total: Number(orderForm.total), notes: orderForm.notes || null });
+      supplierPartyId: orderForm.supplierPartyId, currency: orderForm.currency,
+      total: orderLines.length > 0 ? orderLines.reduce((sum, l) => sum + Number(l.quantity || 0) * Number(l.unitPrice || 0), 0) : Number(orderForm.total),
+      notes: orderForm.notes || null,
+      ...(orderLines.length > 0 ? { lines: orderLines.map(l => ({ description: l.description, quantity: Number(l.quantity), unitPrice: Number(l.unitPrice) })) } : {}) });
       setNotice('تم إنشاء أمر الشراء. / Purchase order created.'); await loadInbox(); }
     catch (err) { setError(isHttpError(err) ? `رفض السيرفر أمر الشراء (${err.status}): ${err.message} / Server rejected the purchase order.` : 'تعذر إنشاء أمر الشراء. / Could not create purchase order.'); }
   }
@@ -1374,6 +1378,17 @@ export default function App() {
               <Input aria-label="معرّف المورد" required placeholder="معرّف المورد / Supplier party ID" value={orderForm.supplierPartyId} onChange={e => setOrderForm({ ...orderForm, supplierPartyId: e.target.value })} />
               <Input aria-label="إجمالي أمر الشراء" required type="number" min="0.01" step="0.01" placeholder="الإجمالي / Total" value={orderForm.total} onChange={e => setOrderForm({ ...orderForm, total: e.target.value })} />
               <Input aria-label="ملاحظات أمر الشراء" placeholder="ملاحظات / Notes" value={orderForm.notes} onChange={e => setOrderForm({ ...orderForm, notes: e.target.value })} />
+              {orderLines.map((line, i) => <div key={i} className="flex flex-wrap gap-1">
+                <Input aria-label={`وصف البند ${i + 1}`} placeholder="وصف البند" value={line.description} onChange={e => setOrderLines(orderLines.map((l, j) => j === i ? { ...l, description: e.target.value } : l))} />
+                <Input aria-label={`كمية البند ${i + 1}`} type="number" min="0.0001" step="any" placeholder="الكمية" value={line.quantity} onChange={e => setOrderLines(orderLines.map((l, j) => j === i ? { ...l, quantity: e.target.value } : l))} />
+                <Input aria-label={`سعر البند ${i + 1}`} type="number" min="0" step="any" placeholder="سعر الوحدة" value={line.unitPrice} onChange={e => setOrderLines(orderLines.map((l, j) => j === i ? { ...l, unitPrice: e.target.value } : l))} />
+                <span className="self-center text-sm">{Number(line.quantity || 0) * Number(line.unitPrice || 0)}</span>
+                <Button type="button" variant="outline" onClick={() => setOrderLines(orderLines.filter((_, j) => j !== i))}>حذف بند</Button>
+              </div>)}
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="outline" onClick={() => setOrderLines([...orderLines, { description: '', quantity: '', unitPrice: '' }])}>إضافة بند / Add line</Button>
+                {orderLines.length > 0 && <span className="text-sm font-bold">إجمالي البنود: {orderLines.reduce((sum, l) => sum + Number(l.quantity || 0) * Number(l.unitPrice || 0), 0)}</span>}
+              </div>
               <Button type="submit">إنشاء أمر شراء / Create order</Button>
             </form>
           </CardContent></Card>
@@ -1697,7 +1712,9 @@ export default function App() {
             <span>الحالة: {printDoc.status}</span>
           </div>
           <table className="mt-6 w-full border text-sm"><thead><tr className="border-b"><th className="p-2 text-right">الوصف</th><th className="p-2 text-right">المبلغ</th><th className="p-2 text-right">العملة</th></tr></thead>
-          <tbody><tr><td className="p-2">{printDoc.description || printDoc.title}</td><td className="p-2">{printDoc.amount}</td><td className="p-2">{printDoc.currency}</td></tr></tbody></table>
+          <tbody>{printDoc.lines && printDoc.lines.length > 0
+            ? printDoc.lines.map(line => <tr key={line.lineNo}><td className="p-2">{line.lineNo}. {line.description}</td><td className="p-2">{line.quantity} × {line.unitPrice}</td><td className="p-2">{line.lineTotal}</td></tr>)
+            : <tr><td className="p-2">{printDoc.description || printDoc.title}</td><td className="p-2">{printDoc.amount}</td><td className="p-2">{printDoc.currency}</td></tr>}</tbody></table>
           <p className="mt-4 font-bold">الإجمالي: {printDoc.amount} {printDoc.currency}</p>
           <div className="mt-12 flex justify-between text-sm"><span>التوقيع: ____________</span><span>الاعتماد: ____________</span></div>
           <div className="no-print mt-8 flex gap-2">
