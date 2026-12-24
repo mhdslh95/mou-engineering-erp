@@ -146,7 +146,7 @@ describe('purchases report', () => {
   it('shows the report card with summary and export buttons', async () => {
     render(<App />);
     expect(await screen.findByText(/تقرير المشتريات/)).toBeInTheDocument();
-    expect(screen.getByText('تصدير CSV أوامر')).toBeInTheDocument();
+    expect(await screen.findByText('تصدير CSV أوامر')).toBeInTheDocument();
     expect(await screen.findByText(/أوامر الشراء: 1/)).toBeInTheDocument();
     fireEvent.click(await screen.findByText('طباعة التقرير / Print report'));
     expect(document.querySelector('.print-sheet')).not.toBeNull();
