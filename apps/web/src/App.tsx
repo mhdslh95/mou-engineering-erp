@@ -179,6 +179,8 @@ export default function App() {
   const [purchaseOrders, setPurchaseOrders] = useState<{ id: string; documentNumber: string | null; purchaseRequestId: string; supplierPartyId: string; currency: string; total: number; status: string }[]>([]);
   const [orderStatusFilter, setOrderStatusFilter] = useState('');
   const [orderForm, setOrderForm] = useState({ purchaseRequestId: '', supplierPartyId: '', currency: 'EGP', total: '', notes: '' });
+  const [reportFrom, setReportFrom] = useState(new Date().toISOString().slice(0, 8) + '01');
+  const [reportTo, setReportTo] = useState(new Date().toISOString().slice(0, 10));
   const [payments, setPayments] = useState<{ id: string; documentNumber: string | null; purchaseOrderId: string; amount: number; currency: string; paidOn: string; method: string; status: string }[]>([]);
   const [paymentOrderFilter, setPaymentOrderFilter] = useState('');
   const [paymentForm, setPaymentForm] = useState({ purchaseOrderId: '', amount: '', currency: 'EGP', paidOn: '', method: 'تحويل', reference: '' });
@@ -1296,7 +1298,38 @@ export default function App() {
                 {importResult.rows.filter(r => !r.ok).map(r => <p key={r.line} role="alert" className="text-red-700">سطر {r.line}: {r.error}</p>)}</div>}
             </div>
           </CardContent></Card>
-                                        <Card id="section-supplier-invoices"><CardHeader><CardTitle>فواتير الموردين · Supplier invoices</CardTitle></CardHeader><CardContent>
+                                        <Card id="section-purchases-report"><CardHeader><CardTitle>تقرير المشتريات · Purchases report</CardTitle></CardHeader><CardContent>
+          {(() => {
+            const inRange = (d: string | null | undefined) => !!d && d.slice(0, 10) >= reportFrom && d.slice(0, 10) <= reportTo;
+            const orders = purchaseOrders.filter(o => o.status !== 'cancelled');
+            const invoices = supplierInvoices.filter(i => inRange(i.invoiceDate));
+            const paid = payments.filter(pay => inRange(pay.paidOn) && pay.status !== 'voided');
+            const sum = (rows: { amount?: number; total?: number }[]) => rows.reduce((s, r) => s + (r.amount ?? r.total ?? 0), 0);
+            const download = (name: string, rows: string[][]) => {
+              const blob = new Blob([rows.map(r => r.join(',')).join('\n')], { type: 'text/csv' });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a'); a.href = url; a.download = name; a.click();
+              URL.revokeObjectURL(url);
+            };
+            return <div className="grid gap-3 text-sm">
+              <div className="flex flex-wrap gap-2">
+                <Input aria-label="من تاريخ" type="date" value={reportFrom} onChange={e => setReportFrom(e.target.value)} />
+                <Input aria-label="إلى تاريخ" type="date" value={reportTo} onChange={e => setReportTo(e.target.value)} />
+              </div>
+              <div>أوامر الشراء: {orders.length} بقيمة {sum(orders)} · فواتير الموردين: {invoices.length} بقيمة {sum(invoices)} · المدفوع: {sum(paid)} · المتبقي: {sum(invoices) - sum(paid)}</div>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" onClick={() => download('purchase-orders.csv', [['number','supplier','status','total'], ...orders.map(o => [o.documentNumber ?? o.id, o.supplierPartyId, o.status, String(o.total)])])}>تصدير CSV أوامر</Button>
+                <Button type="button" variant="outline" onClick={() => download('supplier-invoices.csv', [['number','dueDate','amount','status'], ...invoices.map(i => [i.supplierInvoiceNumber, i.dueDate ?? '', String(i.amount), i.status])])}>تصدير CSV فواتير</Button>
+                <Button type="button" variant="outline" onClick={() => download('payments.csv', [['number','paidOn','amount','status'], ...paid.map(pay => [pay.documentNumber ?? pay.id, pay.paidOn, String(pay.amount), pay.status])])}>تصدير CSV مدفوعات</Button>
+                <Button type="button" variant="outline" onClick={() => setPrintDoc({ title: 'تقرير المشتريات / Purchases report', number: `${reportFrom} → ${reportTo}`, date: reportTo, supplier: '', status: '', description: `أوامر ${orders.length} (${sum(orders)}) · فواتير ${invoices.length} (${sum(invoices)}) · مدفوع ${sum(paid)} · متبقي ${sum(invoices) - sum(paid)}`, amount: sum(invoices) - sum(paid), currency: '' })}>طباعة التقرير / Print report</Button>
+              </div>
+              <div>{orders.map(o => <div key={o.id}>{o.documentNumber ?? o.id.slice(0, 8)} · {parties.find(pt => pt.id === o.supplierPartyId)?.nameAr ?? o.supplierPartyId} · {o.status} · {o.total}</div>)}</div>
+              <div>{invoices.map(i => <div key={i.id}>{i.supplierInvoiceNumber} · {i.dueDate ?? '—'} · {i.amount} · {i.status}</div>)}</div>
+              <div>{paid.map(pay => <div key={pay.id}>{pay.documentNumber ?? pay.id.slice(0, 8)} · {pay.paidOn} · {pay.amount} · {pay.status}</div>)}</div>
+            </div>;
+          })()}
+        </CardContent></Card>
+        <Card id="section-supplier-invoices"><CardHeader><CardTitle>فواتير الموردين · Supplier invoices</CardTitle></CardHeader><CardContent>
             <div className="mb-3 flex flex-wrap gap-2">
               <select aria-label="فلتر فواتير أمر الشراء" className="h-10 rounded-md border bg-background px-3 text-sm" value={invoiceOrderFilter} onChange={e => setInvoiceOrderFilter(e.target.value)}>
                 <option value="">كل أوامر الشراء</option>{purchaseOrders.map(o => <option key={o.id} value={o.id}>{o.documentNumber ?? o.id.slice(0, 8)}</option>)}
