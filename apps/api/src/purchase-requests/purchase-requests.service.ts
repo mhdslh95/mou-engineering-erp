@@ -153,18 +153,28 @@ export class PurchaseRequestsService {
     });
   }
 
-  async cancel(id: string, entity: string, actor: Actor) {
+  async cancel(id: string, entity: string, actor: Actor, reason?: string | null) {
     return this.db.transaction(async (c) => {
       const before = await this.get(id, entity, c);
       if (!before) throw new NotFoundException('Purchase request not found for legal entity');
-      if (before.status !== 'draft' && before.status !== 'returned') {
+      const afterApproval = before.status === 'approved';
+      if (before.status !== 'draft' && before.status !== 'returned' && !afterApproval) {
         throw new ConflictException(`Only a draft or returned purchase request can be cancelled; this one is ${before.status}`);
+      }
+      if (afterApproval) {
+        const { rows: orders } = await c.query<Row>(
+          `SELECT id FROM purchase_orders WHERE purchase_request_id=$1::uuid AND legal_entity_id=$2::uuid AND status IN ('draft','issued') LIMIT 1`,
+          [id, entity]);
+        if (orders[0]) {
+          throw new ConflictException('Cancel the linked purchase order first; an active purchase order exists for this request');
+        }
       }
       const { rows } = await c.query<Row>(
         `UPDATE purchase_requests SET status='cancelled', version=version+1, updated_at=now()
          WHERE id=$1::uuid AND legal_entity_id=$2::uuid RETURNING *`, [id, entity]);
       const updated = this.map(rows[0]);
-      await this.audit(actor, entity, 'purchase_request.cancelled', id, before, updated, c);
+      await this.audit(actor, entity, afterApproval ? 'purchase_request.cancelled_after_approval' : 'purchase_request.cancelled', id, before,
+        { ...updated, reason: reason ?? null, cancelledBy: actor.id, cancelledAt: new Date().toISOString() }, c);
       return updated;
     });
   }

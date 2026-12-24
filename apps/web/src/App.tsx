@@ -176,7 +176,7 @@ export default function App() {
   const [newToken, setNewToken] = useState('');
   const [redeemToken, setRedeemToken] = useState('');
   const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>([]);
-  const [purchaseOrders, setPurchaseOrders] = useState<{ id: string; documentNumber: string | null; supplierPartyId: string; currency: string; total: number; status: string }[]>([]);
+  const [purchaseOrders, setPurchaseOrders] = useState<{ id: string; documentNumber: string | null; purchaseRequestId: string; supplierPartyId: string; currency: string; total: number; status: string }[]>([]);
   const [orderStatusFilter, setOrderStatusFilter] = useState('');
   const [orderForm, setOrderForm] = useState({ purchaseRequestId: '', supplierPartyId: '', currency: 'EGP', total: '', notes: '' });
   const [payments, setPayments] = useState<{ id: string; documentNumber: string | null; purchaseOrderId: string; amount: number; currency: string; paidOn: string; method: string; status: string }[]>([]);
@@ -1409,7 +1409,7 @@ export default function App() {
               <span>{pr.amount} {pr.currency} · الطالب {pr.requestedBy} <Badge>{pr.status}</Badge></span>
               <div className="flex gap-2">
                 {(pr.status === 'draft' || pr.status === 'returned') && <Button type="button" onClick={() => void actOnPurchaseRequest(pr, 'submit')}>تقديم للموافقة</Button>}
-                {(pr.status === 'draft' || pr.status === 'returned') && <Button type="button" variant="outline" onClick={() => void actOnPurchaseRequest(pr, 'cancel')}>إلغاء</Button>}
+                {(pr.status === 'draft' || pr.status === 'returned' || (pr.status === 'approved' && !purchaseOrders.some(o => o.purchaseRequestId === pr.id && (o.status === 'draft' || o.status === 'issued')))) && <Button type="button" variant="outline" onClick={() => { if (pr.status !== 'approved' || window.confirm('إلغاء طلب معتمد؟ / Cancel approved request?')) void actOnPurchaseRequest(pr, 'cancel'); }}>إلغاء / Cancel</Button>}
               </div>
             </div>)}</div>
           </CardContent></Card>
