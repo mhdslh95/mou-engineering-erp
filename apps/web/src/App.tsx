@@ -55,6 +55,7 @@ function LoginScreen() {
           </form>
         </CardContent>
       </Card>
+
     </main>
   );
 }
@@ -186,6 +187,7 @@ export default function App() {
   const [policyForm, setPolicyForm] = useState({ maxSizeMb: '', mimeTypes: '', retentionDays: '' });
   const [supplierInvoices, setSupplierInvoices] = useState<{ id: string; documentNumber: string | null; purchaseOrderId: string; supplierInvoiceNumber: string; invoiceDate: string; dueDate: string | null; amount: number; currency: string; status: string }[]>([]);
   const [invoiceOrderFilter, setInvoiceOrderFilter] = useState('');
+  const [printDoc, setPrintDoc] = useState<{ title: string; number: string; date: string; supplier: string; status: string; description: string; amount: number; currency: string; supplierInvoiceNumber?: string } | null>(null);
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState('');
   const [invoiceForm, setInvoiceForm] = useState({ purchaseOrderId: '', supplierInvoiceNumber: '', invoiceDate: '', dueDate: '', amount: '', currency: 'EGP', notes: '' });
   const [invoiceVoidReason, setInvoiceVoidReason] = useState('');
@@ -1302,6 +1304,7 @@ export default function App() {
               : <div className="grid gap-2">{supplierInvoices.filter(inv => (!invoiceOrderFilter || inv.purchaseOrderId === invoiceOrderFilter) && (!invoiceStatusFilter || inv.status === invoiceStatusFilter)).map(inv =>
                   <div key={inv.id} className="rounded-lg border p-3 text-sm">
                     <span>{inv.supplierInvoiceNumber} · {inv.purchaseOrderId.slice(0, 8)} · {inv.amount} {inv.currency} · {inv.invoiceDate}{inv.dueDate ? ` ← ${inv.dueDate}` : ''} <Badge>{inv.status}</Badge></span>
+                    <div className="mt-2"><Button type="button" variant="outline" onClick={() => setPrintDoc({ title: 'فاتورة مورد / Supplier invoice', number: inv.documentNumber ?? inv.supplierInvoiceNumber, date: inv.invoiceDate, supplier: parties.find(pt => pt.id === purchaseOrders.find(o => o.id === inv.purchaseOrderId)?.supplierPartyId)?.nameAr ?? purchaseOrders.find(o => o.id === inv.purchaseOrderId)?.supplierPartyId ?? '', supplierInvoiceNumber: inv.supplierInvoiceNumber, status: inv.status, description: '', amount: inv.amount, currency: inv.currency })}>طباعة / Print</Button></div>
                     {inv.status !== 'void' && <div className="mt-2 flex flex-wrap gap-1">
                       {inv.status === 'draft' && <Button type="button" variant="outline" onClick={() => void actOnInvoice(inv.id, 'approve')}>موافقة / Approve</Button>}
                       <Input aria-label="سبب إلغاء الفاتورة" placeholder="سبب الإلغاء / Void reason" value={invoiceVoidReason} onChange={e => setInvoiceVoidReason(e.target.value)} />
@@ -1360,6 +1363,7 @@ export default function App() {
                     <div className="mt-2 flex gap-1">
                       {order.status === 'draft' && <Button type="button" variant="outline" onClick={() => void actOnOrder(order.id, 'issue')}>إصدار / Issue</Button>}
                       {order.status !== 'cancelled' && <Button type="button" variant="outline" onClick={() => void actOnOrder(order.id, 'cancel')}>إلغاء / Cancel</Button>}
+                      <Button type="button" variant="outline" onClick={() => setPrintDoc({ title: 'أمر شراء / Purchase order', number: order.documentNumber ?? order.id.slice(0, 8), date: '—', supplier: parties.find(pt => pt.id === order.supplierPartyId)?.nameAr ?? order.supplierPartyId, status: order.status, description: '', amount: order.total, currency: order.currency })}>طباعة / Print</Button>
                     </div>
                   </div>)}</div>}
             <form className="mt-4 grid gap-2" onSubmit={submitPurchaseOrder}>
@@ -1679,6 +1683,29 @@ export default function App() {
           <div className="mt-4 grid gap-2">{numberingRules.map(rule=><div key={rule.id} className="rounded-lg border p-3 text-sm">
             {rule.documentType} · {rule.prefix} · التالي {rule.nextValue}</div>)}</div>
         </CardContent></Card>
+      {printDoc && <div className="print-overlay fixed inset-0 z-50 overflow-auto bg-black/40 p-4">
+        <div className="print-sheet mx-auto max-w-3xl rounded-lg bg-white p-8 text-black" dir="rtl">
+          <div className="mb-6 border-b pb-4">
+            <h2 className="text-xl font-bold">{entities.find(e => e.id === selectedEntityId)?.nameAr ?? 'الشركة'}</h2>
+            <p className="text-sm">{branches[0]?.nameAr ?? ''}</p>
+          </div>
+          <h3 className="mb-4 text-lg font-bold">{printDoc.title}</h3>
+          <div className="grid gap-1 text-sm">
+            <span>رقم المستند: {printDoc.number}</span>{printDoc.supplierInvoiceNumber && <span>رقم فاتورة المورد: {printDoc.supplierInvoiceNumber}</span>}
+            <span>التاريخ: {printDoc.date}</span>
+            <span>المورد: {printDoc.supplier}</span>
+            <span>الحالة: {printDoc.status}</span>
+          </div>
+          <table className="mt-6 w-full border text-sm"><thead><tr className="border-b"><th className="p-2 text-right">الوصف</th><th className="p-2 text-right">المبلغ</th><th className="p-2 text-right">العملة</th></tr></thead>
+          <tbody><tr><td className="p-2">{printDoc.description || printDoc.title}</td><td className="p-2">{printDoc.amount}</td><td className="p-2">{printDoc.currency}</td></tr></tbody></table>
+          <p className="mt-4 font-bold">الإجمالي: {printDoc.amount} {printDoc.currency}</p>
+          <div className="mt-12 flex justify-between text-sm"><span>التوقيع: ____________</span><span>الاعتماد: ____________</span></div>
+          <div className="no-print mt-8 flex gap-2">
+            <Button type="button" onClick={() => window.print()}>طباعة / Print</Button>
+            <Button type="button" variant="outline" onClick={() => setPrintDoc(null)}>إغلاق / Close</Button>
+          </div>
+        </div>
+      </div>}
       </main>
     </div>
   );

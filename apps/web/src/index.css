@@ -15,3 +15,11 @@
 body { margin: 0; background: hsl(var(--background)); color: hsl(var(--foreground)); font-family: Inter, system-ui, sans-serif; }
 
 :focus-visible { outline: 3px solid hsl(var(--ring)); outline-offset: 2px; }
+
+@media print {
+  body * { visibility: hidden; }
+  .print-sheet, .print-sheet * { visibility: visible; }
+  .print-sheet { position: absolute; inset: 0; width: 100%; }
+  .no-print { display: none !important; }
+  @page { size: A4; margin: 15mm; }
+}
