@@ -36,7 +36,7 @@ vi.mock('./lib/api', () => ({ isHttpError: () => false, configuredLegalEntityId:
 describe('App', () => {
   it('renders the projects vertical in Arabic RTL UI', async () => {
     render(<App />);
-    expect(await screen.findByText('مشروع اختبار')).toBeInTheDocument();
+    expect((await screen.findAllByText('مشروع اختبار'))[0]).toBeInTheDocument();
     expect(screen.getByText('مزامنة Offline')).toBeInTheDocument();
     expect(await screen.findByText(/payment/)).toBeInTheDocument();
     expect(screen.getByText(/لا توجد مهام مسندة إليك/)).toBeInTheDocument();
