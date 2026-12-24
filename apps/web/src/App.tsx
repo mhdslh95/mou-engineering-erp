@@ -179,6 +179,7 @@ export default function App() {
   const [purchaseOrders, setPurchaseOrders] = useState<{ id: string; documentNumber: string | null; purchaseRequestId: string; supplierPartyId: string; currency: string; total: number; status: string; createdAt?: string }[]>([]);
   const [orderStatusFilter, setOrderStatusFilter] = useState('');
   const [orderForm, setOrderForm] = useState({ purchaseRequestId: '', supplierPartyId: '', currency: 'EGP', total: '', notes: '' });
+  const [serverReport, setServerReport] = useState<Awaited<ReturnType<typeof api.purchasesReport>> | null>(null);
   const [reportFrom, setReportFrom] = useState(new Date().toISOString().slice(0, 8) + '01');
   const [reportTo, setReportTo] = useState(new Date().toISOString().slice(0, 10));
   const [payments, setPayments] = useState<{ id: string; documentNumber: string | null; purchaseOrderId: string; amount: number; currency: string; paidOn: string; method: string; status: string }[]>([]);
@@ -190,7 +191,7 @@ export default function App() {
   const [policyForm, setPolicyForm] = useState({ maxSizeMb: '', mimeTypes: '', retentionDays: '' });
   const [supplierInvoices, setSupplierInvoices] = useState<{ id: string; documentNumber: string | null; purchaseOrderId: string; supplierInvoiceNumber: string; invoiceDate: string; dueDate: string | null; amount: number; currency: string; status: string }[]>([]);
   const [invoiceOrderFilter, setInvoiceOrderFilter] = useState('');
-  const [printDoc, setPrintDoc] = useState<{ title: string; number: string; date: string; supplier: string; status: string; description: string; amount: number; currency: string; supplierInvoiceNumber?: string; lines?: { lineNo: number; description: string; quantity: number; unitPrice: number; lineTotal: number }[] } | null>(null);
+  const [printDoc, setPrintDoc] = useState<{ title: string; number: string; date: string; supplier: string; status: string; description: string; amount: number; currency: string; supplierInvoiceNumber?: string; numberLabel?: string; lines?: { lineNo: number; description: string; quantity: number; unitPrice: number; lineTotal: number }[] } | null>(null);
   const [orderLines, setOrderLines] = useState<{ description: string; quantity: string; unitPrice: string }[]>([]);
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState('');
   const [invoiceForm, setInvoiceForm] = useState({ purchaseOrderId: '', supplierInvoiceNumber: '', invoiceDate: '', dueDate: '', amount: '', currency: 'EGP', notes: '' });
@@ -1322,7 +1323,7 @@ export default function App() {
                 <Button type="button" variant="outline" onClick={() => download('purchase-orders.csv', [['number','supplier','status','total'], ...orders.map(o => [o.documentNumber ?? o.id, o.supplierPartyId, o.status, String(o.total)])])}>تصدير CSV أوامر</Button>
                 <Button type="button" variant="outline" onClick={() => download('supplier-invoices.csv', [['number','dueDate','amount','status'], ...invoices.map(i => [i.supplierInvoiceNumber, i.dueDate ?? '', String(i.amount), i.status])])}>تصدير CSV فواتير</Button>
                 <Button type="button" variant="outline" onClick={() => download('payments.csv', [['number','paidOn','amount','status'], ...paid.map(pay => [pay.documentNumber ?? pay.id, pay.paidOn, String(pay.amount), pay.status])])}>تصدير CSV مدفوعات</Button>
-                <Button type="button" variant="outline" onClick={() => setPrintDoc({ title: 'تقرير المشتريات / Purchases report', number: `${reportFrom} → ${reportTo}`, date: reportTo, supplier: '', status: '', description: `أوامر ${orders.length} (${sum(orders)}) · فواتير ${invoices.length} (${sum(invoices)}) · مدفوع ${sum(paid)} · متبقي ${sum(invoices) - sum(paid)}`, amount: sum(invoices) - sum(paid), currency: '' })}>طباعة التقرير / Print report</Button>
+                <Button type="button" variant="outline" onClick={() => setPrintDoc({ title: 'تقرير المشتريات / Purchases report', number: `${reportFrom} → ${reportTo}`, numberLabel: 'الفترة / Period', date: reportTo, supplier: '', status: '', description: `أوامر ${orders.length} (${sum(orders)}) · فواتير ${invoices.length} (${sum(invoices)}) · مدفوع ${sum(paid)} · متبقي ${sum(invoices) - sum(paid)}`, amount: sum(invoices) - sum(paid), currency: '' })}>طباعة التقرير / Print report</Button>
               </div>
               <div>{orders.map(o => <div key={o.id}>{o.documentNumber ?? o.id.slice(0, 8)} · {parties.find(pt => pt.id === o.supplierPartyId)?.nameAr ?? o.supplierPartyId} · {o.status} · {o.total}</div>)}</div>
               <div>{invoices.map(i => <div key={i.id}>{i.supplierInvoiceNumber} · {i.dueDate ?? '—'} · {i.amount} · {i.status}</div>)}</div>
@@ -1755,7 +1756,7 @@ export default function App() {
           </div>
           <h3 className="mb-4 text-lg font-bold">{printDoc.title}</h3>
           <div className="grid gap-1 text-sm">
-            <span>رقم المستند: {printDoc.number}</span>{printDoc.supplierInvoiceNumber && <span>رقم فاتورة المورد: {printDoc.supplierInvoiceNumber}</span>}
+            <span>{printDoc.numberLabel ?? 'رقم المستند'}: {printDoc.number}</span>{printDoc.supplierInvoiceNumber && <span>رقم فاتورة المورد: {printDoc.supplierInvoiceNumber}</span>}
             <span>التاريخ: {printDoc.date}</span>
             <span>المورد: {printDoc.supplier}</span>
             <span>الحالة: {printDoc.status}</span>
