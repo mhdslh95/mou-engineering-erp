@@ -20,8 +20,6 @@ function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
-  const [reenrollPassword, setReenrollPassword] = useState('');
-  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   async function submit(event: FormEvent) {
@@ -792,7 +790,9 @@ export default function App() {
       : 'تعذر تغيير كلمة السر. / Could not change password.'); }
   }
   async function startTotpEnroll() {
-    try { setTotpSecret(await authApi.enrollTotp(session.user.totpEnabled ? reenrollPassword : undefined)); }
+    if (!session) { setError('انتهت الجلسة، سجّل دخول تاني. / Session ended, sign in again.'); return; }
+    const totpEnabled = session?.user?.totpEnabled ?? false;
+    try { setTotpSecret(await authApi.enrollTotp(totpEnabled ? reenrollPassword : undefined)); }
     catch (err) { setError(isHttpError(err) && err.status === 401
       ? `كلمة السر الحالية غلط (${err.status}): ${err.message} / Current password is wrong.`
       : isHttpError(err) ? `تعذر بدء التفعيل (${err.status}): ${err.message} / Could not start enrolment.` : 'تعذر بدء التفعيل.'); }
@@ -1555,14 +1555,14 @@ export default function App() {
                   <Button type="button" onClick={() => setRecoveryCodes([])}>حفظتها / Saved</Button>
                 </div>
               </div>}
-              {session.user.totpEnabled && !totpSecret
+              {session?.user?.totpEnabled && !totpSecret
                 ? <div className="grid gap-2">
                     <p className="text-sm text-muted-foreground">مفعّل على حسابك. / Enabled on your account.</p>
                     <Input aria-label="كلمة السر الحالية لإعادة التفعيل" type="password" placeholder="كلمة السر الحالية لإعادة التفعيل / Current password to re-enrol" value={reenrollPassword} onChange={e => setReenrollPassword(e.target.value)} />
                     <Button type="button" variant="outline" onClick={() => void startTotpEnroll()}>إعادة التفعيل / Re-enrol</Button>
                   </div>
                 : <div className="grid gap-2">
-                    {!session.user.totpEnabled && <p className="text-sm text-muted-foreground">غير مفعّل. / Not enabled.</p>}
+                    {!session?.user?.totpEnabled && <p className="text-sm text-muted-foreground">غير مفعّل. / Not enabled.</p>}
                     {!totpSecret && <Button type="button" onClick={() => void startTotpEnroll()}>بدء التفعيل / Start enrolment</Button>}
                     {totpSecret && <div className="grid gap-2 text-sm">
                       <span>ضيف السر ده في تطبيق المصادقة: <code dir="ltr">{totpSecret.secret}</code></span>
