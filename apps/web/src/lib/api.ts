@@ -175,6 +175,8 @@ export const api = {
   projectParticipants: (id: string, legalEntityId: string) => request<ProjectParticipant[]>(`/projects/${id}/participants?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createProjectParticipant: (id: string, body: unknown) => request<ProjectParticipant>(`/projects/${id}/participants`, { method: 'POST', body: JSON.stringify(body) }),
   updateProjectParticipant: (id: string, body: unknown) => request<ProjectParticipant>(`/project-participants/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
+  importPreview: (kind: string, body: unknown) => request<{ total: number; valid: number; invalid: number; rows: { line: number; ok: boolean; error: string | null }[] }>(`/imports/${kind}/preview`, { method: 'POST', body: JSON.stringify(body) }),
+  importCommit: (kind: string, body: unknown) => request<{ created: number; rejected: number }>(`/imports/${kind}/commit`, { method: 'POST', body: JSON.stringify(body) }),
   purchaseRequests: (legalEntityId: string) => request<PurchaseRequest[]>(`/purchase-requests?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createPurchaseRequest: (body: unknown) => request<PurchaseRequest>('/purchase-requests', { method: 'POST', body: JSON.stringify(body) }),
   submitPurchaseRequest: (id: string, legalEntityId: string) => request<PurchaseRequest>(`/purchase-requests/${id}/submit`, { method: 'POST', body: JSON.stringify({ legalEntityId }) }),
