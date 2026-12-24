@@ -40,7 +40,7 @@ describe('App', () => {
     render(<App />);
     expect((await screen.findAllByText('مشروع اختبار'))[0]).toBeInTheDocument();
     expect(screen.getByText('مزامنة Offline')).toBeInTheDocument();
-    expect(await screen.findByText(/payment/)).toBeInTheDocument();
+    expect((await screen.findAllByText(/payment/))[0]).toBeInTheDocument();
     expect(screen.getByText(/لا توجد مهام مسندة إليك/)).toBeInTheDocument();
     expect(screen.getByText(/Temporary links/)).toBeInTheDocument();
     expect(screen.getByText(/اختر مستندًا أولًا/)).toBeInTheDocument();
