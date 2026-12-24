@@ -138,6 +138,27 @@ export const authApi = {
   },
 };
 
+
+export async function exportAuditCsv(legalEntityId: string, filters: { entityType?: string; action?: string; actorId?: string; from?: string; to?: string }): Promise<{ blob: Blob; truncated: boolean; total: number | null; filename: string | null }> {
+  const params = new URLSearchParams({ legalEntityId });
+  for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value);
+  const attempt = async () => {
+    const accessToken = getAccessToken();
+    return fetch(`${baseUrl}/audit-events/export.csv?${params.toString()}`, {
+      credentials: 'include',
+      headers: { ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
+    });
+  };
+  let response = await attempt();
+  if (response.status === 401 && await refreshSession()) response = await attempt();
+  if (!response.ok) throw new HttpError(response.status, errorMessage(response.status, await response.text()));
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const filename = /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? null;
+  const totalHeader = response.headers.get('X-Total-Count');
+  return { blob: await response.blob(), truncated: response.headers.get('X-Truncated') === 'true',
+    total: totalHeader === null ? null : Number(totalHeader), filename };
+}
+
 export const api = {
   legalEntities: () => request<LegalEntity[]>('/legal-entities'),
   createLegalEntity: (body: unknown) => request<LegalEntity>('/legal-entities', { method: 'POST', body: JSON.stringify(body) }),
@@ -158,6 +179,11 @@ export const api = {
       body: JSON.stringify({ legalEntityId, action, ...(reason ? { reason } : {}) }),
       headers: { 'x-confirm-action': 'approve', 'x-confirm-target': id, 'x-idempotency-key': newIdempotencyKey() },
     }),
+  auditEventsFiltered: (legalEntityId: string, filters: { entityType?: string; action?: string; actorId?: string; from?: string; to?: string; limit: number; offset: number }) => {
+    const params = new URLSearchParams({ legalEntityId, limit: String(filters.limit), offset: String(filters.offset) });
+    for (const [key, value] of Object.entries(filters)) if (value && key !== 'limit' && key !== 'offset') params.set(key, String(value));
+    return request<AuditPage>(`/audit-events?${params.toString()}`);
+  },
   auditEvents: (legalEntityId: string) => request<AuditPage>(`/audit-events?legalEntityId=${encodeURIComponent(legalEntityId)}&limit=30&offset=0`),
   numberingRules: (legalEntityId: string) => request<NumberingRule[]>(`/numbering-rules?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createNumberingRule: (body: unknown) => request<NumberingRule>('/numbering-rules', { method: 'POST', body: JSON.stringify(body) }),
