@@ -8,7 +8,8 @@ vi.mock('./lib/api', () => ({ isHttpError: () => false, configuredLegalEntityId:
   authApi: { restore: vi.fn().mockResolvedValue(null), logout: vi.fn().mockResolvedValue(undefined), login: vi.fn(), enrollTotp: vi.fn(), verifyTotp: vi.fn() },
   api: {
   projectFinancials: vi.fn().mockResolvedValue({ restricted: false, currencies: [{ currency: 'EGP', approvedRequests: { count: 1, amount: 1000 }, issuedOrders: { count: 1, amount: 800 }, recordedPayments: { count: 1, amount: 300 }, remainingOnIssuedOrders: 500 }] }),
-  projectDashboard: vi.fn().mockResolvedValue({ projectId: 'p1', code: 'PRJ-1', nameAr: 'مشروع اختبار', status: 'active', participants: { total: 1, byRole: { contractor: 1 } }, phases: { total: 1, byStatus: { active: 1, completed: 0, blocked: 0, planned: 0 }, parallelGroups: 0 }, sites: 2, tasks: { total: 3, open: 1 }, documents: 4 }),
+  projectDashboard: vi.fn().mockResolvedValue({ projectId: 'p1', code: 'PRJ-1', nameAr: 'مشروع اختبار', status: 'active', participants: { total: 1, byRole: { contractor: 1 } }, phases: { total: 1, byStatus: { active: 1, completed: 0, blocked: 0, planned: 0 }, parallelGroups: 0 }, sites: 2, tasks: { total: 3, open: 1 }, documentPolicy: vi.fn().mockResolvedValue({ maxSizeBytes: 10485760, allowedMimeTypes: ['application/pdf'], retentionDays: 365 }),
+  documents: 4 }),
   projectPhases: vi.fn().mockResolvedValue([{ id: 'ph1', code: 'PH1', nameAr: 'الأساسات', nameEn: 'Foundations', sequence: 1, status: 'active', plannedStart: null, plannedEnd: null, actualStart: null, actualEnd: null, version: 1 }]),
   createProjectPhase: vi.fn().mockResolvedValue({}),
   updateProjectPhase: vi.fn().mockResolvedValue({}),
@@ -62,6 +63,7 @@ describe('App', () => {
     expect(screen.getByText(/أوامر الشراء · Purchase orders/)).toBeInTheDocument();
     expect(screen.getByText(/المدفوعات · Payments/)).toBeInTheDocument();
     expect(screen.getByText(/فواتير الموردين · Supplier invoices/)).toBeInTheDocument();
+    expect(await screen.findByText(/سياسة المستندات · Document policy/)).toBeInTheDocument();
     expect(await screen.findByText(/الملخص المالي/)).toBeInTheDocument();
     expect(screen.getByText('معاينة / Preview')).toBeInTheDocument();
     expect(document.querySelector('main')).not.toBeNull();
