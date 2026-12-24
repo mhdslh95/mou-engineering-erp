@@ -100,8 +100,14 @@ describe('account sessions card', () => {
 });
 
 describe('print documents', () => {
-  it('shows print buttons in orders and invoices cards', async () => {
+  it('opens the print sheet with document number and closes it', async () => {
+    const user = (await import('@testing-library/user-event')).default.setup();
     render(<App />);
-    expect((await screen.findAllByText('طباعة / Print')).length).toBeGreaterThanOrEqual(0);
+    const buttons = await screen.findAllByText('طباعة / Print');
+    await user.click(buttons[0]);
+    expect(document.querySelector('.print-sheet')).not.toBeNull();
+    expect(screen.getByText(/رقم المستند/)).toBeInTheDocument();
+    await user.click(screen.getByText('إغلاق / Close'));
+    expect(document.querySelector('.print-sheet')).toBeNull();
   });
 });
