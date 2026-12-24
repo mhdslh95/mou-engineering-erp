@@ -18,7 +18,7 @@ vi.mock('./lib/api', () => ({ isHttpError: () => false, configuredLegalEntityId:
   updateProjectParticipant: vi.fn().mockResolvedValue({}),
   supplierInvoices: vi.fn().mockResolvedValue([]),
   payments: vi.fn().mockResolvedValue([]),
-  purchaseOrder: vi.fn().mockResolvedValue({ id: 'po-1', documentNumber: 'PO-001', supplierPartyId: 'party-1', currency: 'EGP', total: 1000, status: 'issued', createdAt: '2026-12-24T10:00:00Z', lines: [{ lineNo: 1, description: 'أسمنت بورتلاندي', quantity: 10, unitPrice: 100, lineTotal: 1000 }] }), purchasesReport: vi.fn().mockResolvedValue({ from: '2026-12-01', to: '2026-12-31', orders: { count: 1, byCurrency: [{ currency: 'EGP', amount: 1000 }], rows: [{ number: 'PO-001', date: '2026-12-01', party: 'party-1', status: 'issued', amount: 1000, currency: 'EGP' }] }, invoices: { count: 0, byCurrency: [], rows: [] }, payments: { count: 0, byCurrency: [], rows: [] }, remaining: { byCurrency: [] } }), purchaseOrders: vi.fn().mockResolvedValue([{ id: 'po-1', documentNumber: 'PO-001', supplierPartyId: 'party-1', currency: 'EGP', total: 1000, status: 'issued' }]),
+  purchaseOrder: vi.fn().mockResolvedValue({ id: 'po-1', documentNumber: 'PO-001', supplierPartyId: 'party-1', currency: 'EGP', total: 1000, status: 'issued', createdAt: '2026-12-24T10:00:00Z', lines: [{ lineNo: 1, description: 'أسمنت بورتلاندي', quantity: 10, unitPrice: 100, lineTotal: 1000 }] }), purchasesReport: vi.fn().mockResolvedValue({ from: '2026-12-01', to: '2026-12-31', orders: { count: 1, byCurrency: [{ currency: 'EGP', amount: 1000 }], rows: [{ number: 'PO-001', date: '2026-12-01', party: 'party-1', status: 'issued', amount: 1000, currency: 'EGP' }] }, invoices: { count: 0, byCurrency: [], rows: [] }, payments: { count: 0, byCurrency: [], rows: [] }, remaining: { byCurrency: [] } }), createReceipt: vi.fn().mockResolvedValue({ id: 'r1', documentNumber: 'GR-1', receivedOn: '2026-12-25', status: 'received', lines: [] }), purchaseOrders: vi.fn().mockResolvedValue([{ id: 'po-1', documentNumber: 'PO-001', supplierPartyId: 'party-1', currency: 'EGP', total: 1000, status: 'issued' }]),
   purchaseRequests: vi.fn().mockResolvedValue([{ id: 'pr1', legalEntityId: 'e1', documentNumber: null, requestedBy: 'manager-1', description: 'أسمنت', amount: 1000, currency: 'EGP', requiredDate: null, status: 'draft', workflowInstanceId: null, createdAt: new Date().toISOString() }]),
   createPurchaseRequest: vi.fn().mockResolvedValue({}),
   submitPurchaseRequest: vi.fn().mockResolvedValue({}),
@@ -150,5 +150,12 @@ describe('purchases report', () => {
     expect(await screen.findByText(/أوامر الشراء: 1/)).toBeInTheDocument();
     fireEvent.click(await screen.findByText('طباعة التقرير / Print report'));
     expect(document.querySelector('.print-sheet')).not.toBeNull();
+  });
+});
+
+describe('goods receipt', () => {
+  it('shows Receive on issued orders', async () => {
+    render(<App />);
+    expect(await screen.findByText('استلام / Receive')).toBeInTheDocument();
   });
 });

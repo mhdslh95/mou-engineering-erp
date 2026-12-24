@@ -1404,6 +1404,13 @@ export default function App() {
                     <div className="mt-2 flex gap-1">
                       {order.status === 'draft' && <Button type="button" variant="outline" onClick={() => void actOnOrder(order.id, 'issue')}>إصدار / Issue</Button>}
                       {order.status !== 'cancelled' && <Button type="button" variant="outline" onClick={() => void actOnOrder(order.id, 'cancel')}>إلغاء / Cancel</Button>}
+                      {order.status === 'issued' && <Button type="button" variant="outline" onClick={() => void (async () => {
+                        try {
+                          const receipt = await api.createReceipt({ legalEntityId: selectedEntityId, purchaseOrderId: order.id, receivedOn: new Date().toISOString().slice(0, 10) });
+                          setNotice(`تم الاستلام / Received ${receipt.documentNumber ?? ''} ${receipt.receivedOn}`);
+                          setPrintDoc({ title: 'إيصال استلام / Goods receipt', number: receipt.documentNumber ?? receipt.id.slice(0, 8), date: receipt.receivedOn, supplier: parties.find(pt => pt.id === order.supplierPartyId)?.nameAr ?? order.supplierPartyId, status: receipt.status, description: '', amount: order.total, currency: order.currency, lines: receipt.lines });
+                        } catch (err) { setError(isHttpError(err) ? `تعذر الاستلام (${err.status}): ${err.message}` : 'تعذر الاستلام.'); }
+                      })()}>استلام / Receive</Button>}
                       <Button type="button" variant="outline" onClick={() => void (async () => {
                         try {
                           const detail = await api.purchaseOrder(order.id, selectedEntityId);
