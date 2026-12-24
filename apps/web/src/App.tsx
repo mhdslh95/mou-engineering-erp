@@ -160,6 +160,10 @@ export default function App() {
   const [purchaseOrders, setPurchaseOrders] = useState<{ id: string; documentNumber: string | null; supplierPartyId: string; currency: string; total: number; status: string }[]>([]);
   const [orderStatusFilter, setOrderStatusFilter] = useState('');
   const [orderForm, setOrderForm] = useState({ purchaseRequestId: '', supplierPartyId: '', currency: 'EGP', total: '', notes: '' });
+  const [payments, setPayments] = useState<{ id: string; documentNumber: string | null; purchaseOrderId: string; amount: number; currency: string; paidOn: string; method: string; status: string }[]>([]);
+  const [paymentOrderFilter, setPaymentOrderFilter] = useState('');
+  const [paymentForm, setPaymentForm] = useState({ purchaseOrderId: '', amount: '', currency: 'EGP', paidOn: '', method: 'تحويل', reference: '' });
+  const [voidReason, setVoidReason] = useState('');
   const [importKind, setImportKind] = useState('parties');
   const [importCsv, setImportCsv] = useState('');
   const [importResult, setImportResult] = useState<{ total: number; valid: number; invalid: number; rows: { line: number; ok: boolean; error: string | null }[] } | null>(null);
@@ -240,6 +244,7 @@ export default function App() {
     try { setMyTasks(await api.myTasks(selectedEntityId)); } catch { setMyTasks([]); }
     try { setPurchaseRequests(await api.purchaseRequests(selectedEntityId)); } catch { setPurchaseRequests([]); }
     try { setPurchaseOrders(await api.purchaseOrders(selectedEntityId)); } catch { setPurchaseOrders([]); }
+    try { setPayments(await api.payments(selectedEntityId)); } catch { setPayments([]); }
   }, [selectedEntityId]);
   useEffect(() => { if (session?.scope === 'full') void loadInbox(); }, [loadInbox, session?.scope]);
   const loadBoard = useCallback(async () => {
@@ -640,6 +645,20 @@ export default function App() {
   async function actOnOrder(id: string, action: 'issue' | 'cancel') {
     try { if (action === 'issue') await api.issuePurchaseOrder(id, selectedEntityId); else await api.cancelPurchaseOrder(id, selectedEntityId); await loadInbox(); }
     catch (err) { setError(isHttpError(err) ? `رفض السيرفر (${err.status}): ${err.message} / Server rejected.` : 'تعذر تنفيذ الإجراء. / Action failed.'); }
+  }
+
+  async function submitPayment(event: FormEvent) {
+    event.preventDefault(); if (!selectedEntityId) return;
+    try { await api.createPayment({ legalEntityId: selectedEntityId, purchaseOrderId: paymentForm.purchaseOrderId,
+      amount: Number(paymentForm.amount), currency: paymentForm.currency, paidOn: paymentForm.paidOn,
+      method: paymentForm.method, reference: paymentForm.reference || null });
+      setNotice('اتسجل الدفع. / Payment recorded.'); await loadInbox(); }
+    catch (err) { setError(isHttpError(err) ? `رفض السيرفر الدفع (${err.status}): ${err.message} / Server rejected the payment.` : 'تعذر تسجيل الدفع. / Could not record payment.'); }
+  }
+  async function voidPaymentById(id: string) {
+    if (!voidReason.trim()) { setError('سبب الإلغاء إلزامي. / Void reason is required.'); return; }
+    try { await api.voidPayment(id, selectedEntityId, voidReason); setVoidReason(''); await loadInbox(); }
+    catch (err) { setError(isHttpError(err) ? `رفض السيرفر الإلغاء (${err.status}): ${err.message} / Server rejected the void.` : 'تعذر إلغاء الدفع. / Could not void payment.'); }
   }
   async function openNotification(note: AppNotification) {
     try {
@@ -1056,7 +1075,34 @@ export default function App() {
                 {importResult.rows.filter(r => !r.ok).map(r => <p key={r.line} role="alert" className="text-red-700">سطر {r.line}: {r.error}</p>)}</div>}
             </div>
           </CardContent></Card>
-                    <Card id="section-purchase-orders"><CardHeader><CardTitle>أوامر الشراء · Purchase orders</CardTitle></CardHeader><CardContent>
+                              <Card id="section-payments"><CardHeader><CardTitle>المدفوعات · Payments</CardTitle></CardHeader><CardContent>
+            <select aria-label="فلتر مدفوعات أمر الشراء" className="mb-3 h-10 rounded-md border bg-background px-3 text-sm" value={paymentOrderFilter} onChange={e => setPaymentOrderFilter(e.target.value)}>
+              <option value="">كل أوامر الشراء</option>{purchaseOrders.map(o => <option key={o.id} value={o.id}>{o.documentNumber ?? o.id.slice(0, 8)}</option>)}
+            </select>
+            {payments.filter(pay => !paymentOrderFilter || pay.purchaseOrderId === paymentOrderFilter).length === 0
+              ? <p className="text-sm text-muted-foreground">لا توجد مدفوعات مسجلة. / No payments recorded.</p>
+              : <div className="grid gap-2">{payments.filter(pay => !paymentOrderFilter || pay.purchaseOrderId === paymentOrderFilter).map(pay =>
+                  <div key={pay.id} className="rounded-lg border p-3 text-sm">
+                    <span>{pay.documentNumber ?? pay.id.slice(0, 8)} · {pay.purchaseOrderId.slice(0, 8)} · {pay.amount} {pay.currency} · {pay.paidOn} · {pay.method} <Badge>{pay.status}</Badge></span>
+                    {pay.status === 'recorded' && <div className="mt-2 flex gap-1">
+                      <Input aria-label="سبب إلغاء الدفع" placeholder="سبب الإلغاء / Void reason" value={voidReason} onChange={e => setVoidReason(e.target.value)} />
+                      <Button type="button" variant="outline" onClick={() => void voidPaymentById(pay.id)}>إلغاء / Void</Button>
+                    </div>}
+                  </div>)}</div>}
+            <form className="mt-4 grid gap-2" onSubmit={submitPayment}>
+              <select aria-label="أمر الشراء الصادر" required className="h-10 rounded-md border bg-background px-3 text-sm" value={paymentForm.purchaseOrderId} onChange={e => setPaymentForm({ ...paymentForm, purchaseOrderId: e.target.value })}>
+                <option value="">اختر أمرًا صادرًا / Issued order</option>
+                {purchaseOrders.filter(o => o.status === 'issued').map(o => { const paid = payments.filter(pay => pay.purchaseOrderId === o.id && pay.status === 'recorded').reduce((sum, pay) => sum + pay.amount, 0);
+                  return <option key={o.id} value={o.id}>{o.documentNumber ?? o.id.slice(0, 8)} · المتبقي {o.total - paid} {o.currency}</option>; })}
+              </select>
+              <Input aria-label="مبلغ الدفع" required type="number" min="0.01" step="0.01" placeholder="المبلغ / Amount" value={paymentForm.amount} onChange={e => setPaymentForm({ ...paymentForm, amount: e.target.value })} />
+              <Input aria-label="تاريخ الدفع" required type="date" value={paymentForm.paidOn} onChange={e => setPaymentForm({ ...paymentForm, paidOn: e.target.value })} />
+              <Input aria-label="طريقة الدفع" required placeholder="طريقة الدفع / Method" value={paymentForm.method} onChange={e => setPaymentForm({ ...paymentForm, method: e.target.value })} />
+              <Input aria-label="مرجع الدفع" placeholder="مرجع / Reference" value={paymentForm.reference} onChange={e => setPaymentForm({ ...paymentForm, reference: e.target.value })} />
+              <Button type="submit">تسجيل دفع / Record payment</Button>
+            </form>
+          </CardContent></Card>
+<Card id="section-purchase-orders"><CardHeader><CardTitle>أوامر الشراء · Purchase orders</CardTitle></CardHeader><CardContent>
             <select aria-label="فلتر حالة أمر الشراء" className="mb-3 h-10 rounded-md border bg-background px-3 text-sm" value={orderStatusFilter} onChange={e => setOrderStatusFilter(e.target.value)}>
               <option value="">كل الحالات</option>{['draft', 'issued', 'cancelled'].map(s => <option key={s} value={s}>{s}</option>)}
             </select>
