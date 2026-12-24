@@ -13,3 +13,5 @@
 }
 * { border-color: hsl(var(--border)); }
 body { margin: 0; background: hsl(var(--background)); color: hsl(var(--foreground)); font-family: Inter, system-ui, sans-serif; }
+
+:focus-visible { outline: 3px solid hsl(var(--ring)); outline-offset: 2px; }
