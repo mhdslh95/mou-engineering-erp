@@ -1203,7 +1203,7 @@ describe('Document access, temporary links and upload policy (P1-06.3 + P1-06.4)
     expect(policy?.allowedMimeTypes).toEqual(['application/pdf']);
     expect(policy?.retentionDays).toBe(30);
     const stored = await db.query<{ retention_until: string | null }>('SELECT retention_until FROM documents WHERE id=$1::uuid', [document.id]);
-    const expected = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+    const expected = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(Date.now() + 30 * 86400000));
     expect(new Date(String(stored.rows[0].retention_until)).toISOString().slice(0, 10)).toBe(expected);
   }, 60000);
 
