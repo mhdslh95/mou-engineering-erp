@@ -176,7 +176,7 @@ export default function App() {
   const [newToken, setNewToken] = useState('');
   const [redeemToken, setRedeemToken] = useState('');
   const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>([]);
-  const [purchaseOrders, setPurchaseOrders] = useState<{ id: string; documentNumber: string | null; purchaseRequestId: string; supplierPartyId: string; currency: string; total: number; status: string }[]>([]);
+  const [purchaseOrders, setPurchaseOrders] = useState<{ id: string; documentNumber: string | null; purchaseRequestId: string; supplierPartyId: string; currency: string; total: number; status: string; createdAt?: string }[]>([]);
   const [orderStatusFilter, setOrderStatusFilter] = useState('');
   const [orderForm, setOrderForm] = useState({ purchaseRequestId: '', supplierPartyId: '', currency: 'EGP', total: '', notes: '' });
   const [reportFrom, setReportFrom] = useState(new Date().toISOString().slice(0, 8) + '01');
@@ -1301,7 +1301,7 @@ export default function App() {
                                         <Card id="section-purchases-report"><CardHeader><CardTitle>تقرير المشتريات · Purchases report</CardTitle></CardHeader><CardContent>
           {(() => {
             const inRange = (d: string | null | undefined) => !!d && d.slice(0, 10) >= reportFrom && d.slice(0, 10) <= reportTo;
-            const orders = purchaseOrders.filter(o => o.status !== 'cancelled');
+            const orders = purchaseOrders.filter(o => o.status !== 'cancelled' && inRange(o.createdAt));
             const invoices = supplierInvoices.filter(i => inRange(i.invoiceDate));
             const paid = payments.filter(pay => inRange(pay.paidOn) && pay.status !== 'voided');
             const sum = (rows: { amount?: number; total?: number }[]) => rows.reduce((s, r) => s + (r.amount ?? r.total ?? 0), 0);
@@ -1316,6 +1316,7 @@ export default function App() {
                 <Input aria-label="من تاريخ" type="date" value={reportFrom} onChange={e => setReportFrom(e.target.value)} />
                 <Input aria-label="إلى تاريخ" type="date" value={reportTo} onChange={e => setReportTo(e.target.value)} />
               </div>
+              <div className="text-muted-foreground">الفترة: {reportFrom} ← {reportTo} · {orders[0]?.currency ?? invoices[0]?.currency ?? ''}</div>
               <div>أوامر الشراء: {orders.length} بقيمة {sum(orders)} · فواتير الموردين: {invoices.length} بقيمة {sum(invoices)} · المدفوع: {sum(paid)} · المتبقي: {sum(invoices) - sum(paid)}</div>
               <div className="flex flex-wrap gap-2">
                 <Button type="button" variant="outline" onClick={() => download('purchase-orders.csv', [['number','supplier','status','total'], ...orders.map(o => [o.documentNumber ?? o.id, o.supplierPartyId, o.status, String(o.total)])])}>تصدير CSV أوامر</Button>
