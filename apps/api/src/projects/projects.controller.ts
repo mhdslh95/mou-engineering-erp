@@ -1,6 +1,7 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiHeader, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { ProjectsService } from './projects.service';
+import { ProjectFinancialsService } from './project-financials.service';
 import { ArchiveProjectDto, CreateProjectDto, CreateSiteDto, UpdateProjectDto, UpdateSiteDto } from './projects.dto';
 import { legalEntityId } from '../common/legal-entity-id';
 import {CurrentActor, type Actor, RequirePermission } from '../common/actor';
@@ -10,7 +11,7 @@ import { RequireConfirmation } from '../common/confirmation';
 @ApiHeader({ name: 'x-actor-id', required: false })
 @Controller()
 export class ProjectsController {
-  constructor(private readonly service: ProjectsService) {}
+  constructor(private readonly service: ProjectsService, private readonly financials: ProjectFinancialsService) {}
   @RequirePermission('projects.read') @Get('projects') @ApiQuery({ name: 'legalEntityId', required: true })
   projects(@Query('legalEntityId') entity?: string, @Query('search') search?: string, @Query('status') status?: string) {
     return this.service.listProjects(legalEntityId(entity), search, status);
@@ -18,6 +19,11 @@ export class ProjectsController {
   @RequirePermission('projects.read') @Get('projects/:id') @ApiQuery({ name: 'legalEntityId', required: true })
   project(@Param('id', ParseUUIDPipe) id: string, @Query('legalEntityId') entity?: string) {
     return this.service.getProject(id, legalEntityId(entity));
+  }
+  @RequirePermission('projects.read') @Get('projects/:id/financials') @ApiQuery({ name: 'legalEntityId', required: true })
+  projectFinancials(@Param('id', ParseUUIDPipe) id: string, @Query('legalEntityId') entity: string | undefined,
+    @Query('currency') currency: string | undefined, @CurrentActor() actor: Actor) {
+    return this.financials.financials(id, legalEntityId(entity), actor, currency);
   }
   @RequirePermission('projects.write') @Post('projects')
   createProject(@Body() dto: CreateProjectDto, @CurrentActor() actor: Actor) { return this.service.createProject(dto, actor); }

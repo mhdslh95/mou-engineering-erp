@@ -171,6 +171,7 @@ export const api = {
   employees: (legalEntityId: string) => request<Employee[]>(`/employees?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createEmployee: (body: unknown) => request<Employee>('/employees', { method: 'POST', body: JSON.stringify(body) }),
   search: (legalEntityId: string, q: string) => request<SearchResult[]>(`/search?legalEntityId=${encodeURIComponent(legalEntityId)}&q=${encodeURIComponent(q)}`),
+  projectFinancials: (id: string, legalEntityId: string) => request<{ restricted: boolean; currencies: { currency: string; approvedRequests: { count: number; amount: number }; issuedOrders: { count: number; amount: number }; recordedPayments: { count: number; amount: number }; remainingOnIssuedOrders: number }[] }>(`/projects/${id}/financials?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   projectDashboard: (id: string, legalEntityId: string) => request<ProjectDashboard>(`/projects/${id}/dashboard?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   projectPhases: (id: string, legalEntityId: string) => request<ProjectPhase[]>(`/projects/${id}/phases?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createProjectPhase: (id: string, body: unknown) => request<ProjectPhase>(`/projects/${id}/phases`, { method: 'POST', body: JSON.stringify(body) }),

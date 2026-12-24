@@ -168,6 +168,7 @@ export default function App() {
   const [importCsv, setImportCsv] = useState('');
   const [importResult, setImportResult] = useState<{ total: number; valid: number; invalid: number; rows: { line: number; ok: boolean; error: string | null }[] } | null>(null);
   const [dashboard, setDashboard] = useState<ProjectDashboard | null>(null);
+  const [financials, setFinancials] = useState<{ restricted: boolean; currencies: { currency: string; approvedRequests: { count: number; amount: number }; issuedOrders: { count: number; amount: number }; recordedPayments: { count: number; amount: number }; remainingOnIssuedOrders: number }[] } | null>(null);
   const [phases, setPhases] = useState<ProjectPhase[]>([]);
   const [participants, setParticipants] = useState<ProjectParticipant[]>([]);
   const [phaseForm, setPhaseForm] = useState({ code: '', nameAr: '', nameEn: '', plannedStart: '', plannedEnd: '' });
@@ -255,6 +256,7 @@ export default function App() {
         api.projectPhases(selected.id, selectedEntityId),
         api.projectParticipants(selected.id, selectedEntityId)]);
       setDashboard(dash); setPhases(phaseRows); setParticipants(participantRows);
+      try { setFinancials(await api.projectFinancials(selected.id, selectedEntityId)); } catch { setFinancials(null); }
     } catch (err) { setError(isHttpError(err) ? `تعذر تحميل لوحة المشروع (${err.status}): ${err.message}` : 'تعذر تحميل لوحة المشروع.'); }
   }, [selected, selectedEntityId]);
   useEffect(() => { if (session?.scope === 'full') void loadBoard(); }, [loadBoard, session?.scope]);
@@ -1025,6 +1027,20 @@ export default function App() {
               <span>المراحل {dashboard.phases.total} (نشطة {dashboard.phases.byStatus.active ?? 0}، مكتملة {dashboard.phases.byStatus.completed ?? 0}، متوقفة {dashboard.phases.byStatus.blocked ?? 0}، مخططة {dashboard.phases.byStatus.planned ?? 0})</span>
               <span>المهام المفتوحة {dashboard.tasks.open} من {dashboard.tasks.total} · المشاركون النشطون {dashboard.participants.total}</span>
             </div>}
+            <div className="mt-4 grid gap-2">
+              <h3 className="font-bold">الملخص المالي · Financial summary</h3>
+              {!financials && <p className="text-sm text-muted-foreground">اختر مشروعًا لعرض ملخصه المالي. / Select a project.</p>}
+              {financials?.restricted && <p role="alert" className="text-sm text-red-700">لا توجد صلاحية مالية لهذا الحساب. / No finance permission for this account.</p>}
+              {financials && !financials.restricted && financials.currencies.length === 0 &&
+                <p className="text-sm text-muted-foreground">لا نشاط مالي على المشروع بعد. / No financial activity yet.</p>}
+              {financials?.currencies.map(c => <div key={c.currency} className="grid gap-1 rounded-lg border p-3 text-sm">
+                <strong>{c.currency}</strong>
+                <span>طلبات معتمدة {c.approvedRequests.count} · {c.approvedRequests.amount}</span>
+                <span>أوامر صادرة {c.issuedOrders.count} · {c.issuedOrders.amount}</span>
+                <span>مدفوعات مسجلة {c.recordedPayments.count} · {c.recordedPayments.amount}</span>
+                <span>المتبقي على الأوامر الصادرة {c.remainingOnIssuedOrders}</span>
+              </div>)}
+            </div>
             <div className="mt-4 grid gap-2">
               {dashboard && phases.length === 0 && <p className="text-sm text-muted-foreground">لا توجد مراحل. / No phases.</p>}
               {phases.map(phase => <div key={phase.id} className="grid gap-2 rounded-lg border p-3 text-sm">
