@@ -112,3 +112,14 @@ describe('print documents', () => {
     expect(document.querySelector('.print-sheet')).toBeNull();
   });
 });
+
+describe('purchase order lines editor', () => {
+  it('adds a line and computes the lines total', async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByText('إضافة بند / Add line'));
+    fireEvent.change(screen.getByLabelText('وصف البند 1'), { target: { value: 'أسمنت' } });
+    fireEvent.change(screen.getByLabelText('كمية البند 1'), { target: { value: '10' } });
+    fireEvent.change(screen.getByLabelText('سعر البند 1'), { target: { value: '100' } });
+    expect(await screen.findByText(/إجمالي البنود: 1000/)).toBeInTheDocument();
+  });
+});

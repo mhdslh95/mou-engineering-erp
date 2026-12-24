@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { DatabaseService, Queryable } from '../database/database.service';
 import type { Actor } from '../common/actor';
@@ -7,7 +7,8 @@ import { NumberingRepository } from '../numbering/numbering.repository';
 
 type Row = Record<string, unknown>;
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
-export interface CreatePurchaseOrderInput { legalEntityId: string; purchaseRequestId: string; supplierPartyId: string; currency: string; total: number; notes?: string | null; }
+export interface PurchaseOrderLineInput { description: string; quantity: number; unitPrice: number; unitId?: string | null; catalogItemId?: string | null; }
+export interface CreatePurchaseOrderInput { legalEntityId: string; purchaseRequestId: string; supplierPartyId: string; currency: string; total: number; notes?: string | null; lines?: PurchaseOrderLineInput[]; }
 
 @Injectable() export class PurchaseOrdersService {
   constructor(private readonly db: DatabaseService, private readonly authority: AuthorityService, private readonly numbering: NumberingRepository) {}
@@ -30,12 +31,52 @@ export interface CreatePurchaseOrderInput { legalEntityId: string; purchaseReque
        ORDER BY created_at DESC LIMIT 500`, [entity, status ?? null]);
     return rows.map(r => this.map(r));
   }
+  private validateLines(lines: PurchaseOrderLineInput[]): number {
+    let total = 0;
+    for (const line of lines) {
+      if (!line.description?.trim()) throw new BadRequestException('Line description is required');
+      if (!(line.quantity > 0)) throw new BadRequestException('Line quantity must be greater than zero');
+      if (!(line.unitPrice >= 0)) throw new BadRequestException('Line unit price must not be negative');
+      total += Math.round(line.quantity * line.unitPrice * 10000) / 10000;
+    }
+    return Math.round(total * 10000) / 10000;
+  }
+  private async insertLines(c: Queryable, entity: string, orderId: string, lines: PurchaseOrderLineInput[]) {
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      await c.query(`INSERT INTO purchase_order_lines(id,legal_entity_id,purchase_order_id,line_no,catalog_item_id,description,unit_id,quantity,unit_price)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+        [randomUUID(), entity, orderId, i + 1, line.catalogItemId ?? null, line.description, line.unitId ?? null, line.quantity, line.unitPrice]);
+    }
+  }
+  private mapLine(r: Row) {
+    return { id: String(r.id), lineNo: Number(r.line_no), catalogItemId: r.catalog_item_id ? String(r.catalog_item_id) : null,
+      description: String(r.description), unitId: r.unit_id ? String(r.unit_id) : null,
+      quantity: Number(r.quantity), unitPrice: Number(r.unit_price), lineTotal: Number(r.line_total) };
+  }
   async get(id: string, entity: string, c?: Queryable) {
     const { rows } = await (c ?? this.db).query<Row>(
       'SELECT * FROM purchase_orders WHERE id=$1::uuid AND legal_entity_id=$2::uuid', [id, entity]);
-    return rows[0] ? this.map(rows[0]) : null;
+    if (!rows[0]) return null;
+    const { rows: lines } = await (c ?? this.db).query<Row>(
+      'SELECT * FROM purchase_order_lines WHERE purchase_order_id=$1::uuid ORDER BY line_no ASC', [id]);
+    return { ...this.map(rows[0]), lines: lines.map(r => this.mapLine(r)) };
+  }
+  async replaceLines(id: string, entity: string, lines: PurchaseOrderLineInput[], actor: Actor) {
+    const total = this.validateLines(lines);
+    return this.db.transaction(async (c) => {
+      const before = await this.get(id, entity, c);
+      if (!before) throw new NotFoundException('Purchase order not found for legal entity');
+      if (before.status !== 'draft') throw new ConflictException(`Lines can only be replaced on a draft purchase order; this one is ${before.status}`);
+      await c.query('DELETE FROM purchase_order_lines WHERE purchase_order_id=$1::uuid', [id]);
+      await this.insertLines(c, entity, id, lines);
+      await c.query(`UPDATE purchase_orders SET total=$3, version=version+1, updated_at=now() WHERE id=$1::uuid AND legal_entity_id=$2::uuid`, [id, entity, total]);
+      await this.audit(actor, entity, 'purchase_order.lines_replaced', id, { total, lineCount: lines.length }, c);
+      return this.get(id, entity, c);
+    });
   }
   async create(input: CreatePurchaseOrderInput, actor: Actor) {
+    if (input.lines && input.lines.length > 0) input = { ...input, total: this.validateLines(input.lines) };
     const { rows: requests } = await this.db.query<Row>(
       'SELECT * FROM purchase_requests WHERE id=$1::uuid AND legal_entity_id=$2::uuid',
       [input.purchaseRequestId, input.legalEntityId]);
@@ -71,10 +112,11 @@ export interface CreatePurchaseOrderInput { legalEntityId: string; purchaseReque
          VALUES($1,$2,$3,$4,$5,$6,$7,$8,'draft',$9) RETURNING *`,
         [id, input.legalEntityId, documentNumber, input.purchaseRequestId, input.supplierPartyId,
          input.currency.toUpperCase(), input.total, input.notes ?? null, actor.id]);
+      if (input.lines && input.lines.length > 0) await this.insertLines(c, input.legalEntityId, id, input.lines);
       const created = this.map(rows[0]);
       await this.audit(actor, input.legalEntityId, 'purchase_order.created', id,
-        { ...created, authorityLevel: evaluation.level }, c);
-      return created;
+        { ...created, authorityLevel: evaluation.level, lineCount: input.lines?.length ?? 0 }, c);
+      return { ...created, lines: (input.lines ?? []).map((line, i) => ({ id: '', lineNo: i + 1, catalogItemId: line.catalogItemId ?? null, description: line.description, unitId: line.unitId ?? null, quantity: line.quantity, unitPrice: line.unitPrice, lineTotal: Math.round(line.quantity * line.unitPrice * 10000) / 10000 })) };
     });
   }
   private async transition(id: string, entity: string, actor: Actor, from: string[], to: string, action: string) {
