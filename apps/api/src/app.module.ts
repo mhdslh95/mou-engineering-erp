@@ -23,9 +23,10 @@ import { AuthModule } from './auth/auth.module';
 import { AuthorityModule } from './authority/authority.module';
 import { PurchaseRequestsModule } from './purchase-requests/purchase-requests.module';
 import { ImportsModule } from './imports/imports.module';
+import { PurchaseOrdersModule } from './purchase-orders/purchase-orders.module';
 
 @Module({
-  imports: [DatabaseModule, HealthModule, OrganizationModule, PartiesModule, ReferenceModule, CatalogModule, DocumentsModule, WorkflowModule, AuditSearchModule, EmployeesModule, RolesModule, UserProfilesModule, CostCentersModule, NumberingModule, ProjectsModule, OfflineModule, AuthModule, AuthorityModule, PurchaseRequestsModule, ImportsModule],
+  imports: [DatabaseModule, HealthModule, OrganizationModule, PartiesModule, ReferenceModule, CatalogModule, DocumentsModule, WorkflowModule, AuditSearchModule, EmployeesModule, RolesModule, UserProfilesModule, CostCentersModule, NumberingModule, ProjectsModule, OfflineModule, AuthModule, AuthorityModule, PurchaseRequestsModule, ImportsModule, PurchaseOrdersModule],
   providers: [{ provide: APP_GUARD, useClass: ActorHeadersGuard }, { provide: APP_GUARD, useClass: PermissionGuard }, { provide: APP_GUARD, useClass: ConfirmationGuard }, { provide: APP_INTERCEPTOR, useClass: ConfirmationInterceptor }, { provide: APP_FILTER, useClass: ApiErrorFilter }],
 })
 export class AppModule {}
