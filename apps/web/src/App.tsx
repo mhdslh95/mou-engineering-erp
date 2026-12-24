@@ -180,6 +180,8 @@ export default function App() {
   const [orderStatusFilter, setOrderStatusFilter] = useState('');
   const [orderForm, setOrderForm] = useState({ purchaseRequestId: '', supplierPartyId: '', currency: 'EGP', total: '', notes: '' });
   const [serverReport, setServerReport] = useState<Awaited<ReturnType<typeof api.purchasesReport>> | null>(null);
+  const [reportFrom, setReportFrom] = useState(new Date().toISOString().slice(0, 8) + '01');
+  const [reportTo, setReportTo] = useState(new Date().toISOString().slice(0, 10));
   useEffect(() => {
     if (!selectedEntityId || !reportFrom || !reportTo) return;
     void (async () => {
@@ -187,8 +189,7 @@ export default function App() {
       catch { setServerReport(null); }
     })();
   }, [selectedEntityId, reportFrom, reportTo]);
-  const [reportFrom, setReportFrom] = useState(new Date().toISOString().slice(0, 8) + '01');
-  const [reportTo, setReportTo] = useState(new Date().toISOString().slice(0, 10));
+
   const [payments, setPayments] = useState<{ id: string; documentNumber: string | null; purchaseOrderId: string; amount: number; currency: string; paidOn: string; method: string; status: string }[]>([]);
   const [paymentOrderFilter, setPaymentOrderFilter] = useState('');
   const [paymentForm, setPaymentForm] = useState({ purchaseOrderId: '', amount: '', currency: 'EGP', paidOn: '', method: 'تحويل', reference: '' });
@@ -1312,14 +1313,16 @@ export default function App() {
               <Input aria-label="من تاريخ" type="date" value={reportFrom} onChange={e => setReportFrom(e.target.value)} />
               <Input aria-label="إلى تاريخ" type="date" value={reportTo} onChange={e => setReportTo(e.target.value)} />
             </div>
-            <div className="text-muted-foreground">الفترة: {reportFrom} ← {reportTo}</div>
+            <div className="text-muted-foreground">الفترة: {reportFrom} ← {reportTo}{serverReport ? ` · ${[...new Set([...serverReport.orders.byCurrency, ...serverReport.invoices.byCurrency, ...serverReport.payments.byCurrency].map(c => c.currency))].join(' · ')}` : ''}</div>
             {serverReport === null
               ? <div>جارٍ تحميل التقرير من السيرفر… / Loading report…</div>
               : <>
                 <div>أوامر الشراء: {serverReport.orders.count} ({serverReport.orders.byCurrency.map(c => `${c.amount} ${c.currency}`).join(' · ') || '0'}) · فواتير الموردين: {serverReport.invoices.count} ({serverReport.invoices.byCurrency.map(c => `${c.amount} ${c.currency}`).join(' · ') || '0'}) · المدفوع: {serverReport.payments.byCurrency.map(c => `${c.amount} ${c.currency}`).join(' · ') || '0'} · المتبقي: {serverReport.remaining.byCurrency.map(c => `${c.amount} ${c.currency}`).join(' · ') || '0'}</div>
                 <div className="flex flex-wrap gap-2">
                   <Button type="button" variant="outline" onClick={() => { const blob = new Blob([[['number','date','party','status','amount','currency'], ...serverReport.orders.rows.map(r => [r.number ?? '', r.date, r.party ?? '', r.status, String(r.amount), r.currency])].map(r => r.join(',')).join('\n')], { type: 'text/csv' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'purchase-orders.csv'; a.click(); URL.revokeObjectURL(url); }}>تصدير CSV أوامر</Button>
-                  <Button type="button" variant="outline" onClick={() => setPrintDoc({ title: 'تقرير المشتريات / Purchases report', number: `${serverReport.from} → ${serverReport.to}`, numberLabel: 'الفترة / Period', date: serverReport.to, supplier: '', status: '', description: `أوامر ${serverReport.orders.count} · فواتير ${serverReport.invoices.count} · متبقي ${serverReport.remaining.byCurrency.map(c => `${c.amount} ${c.currency}`).join(' · ') || '0'}`, amount: serverReport.remaining.byCurrency[0]?.amount ?? 0, currency: serverReport.remaining.byCurrency[0]?.currency ?? '' })}>طباعة التقرير / Print report</Button>
+                  <Button type="button" variant="outline" onClick={() => { const blob = new Blob([[['number','date','status','amount','currency'], ...serverReport.invoices.rows.map(r => [r.number ?? '', r.date, r.status, String(r.amount), r.currency])].map(r => r.join(',')).join('\n')], { type: 'text/csv' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'supplier-invoices.csv'; a.click(); URL.revokeObjectURL(url); }}>تصدير CSV فواتير</Button>
+                  <Button type="button" variant="outline" onClick={() => { const blob = new Blob([[['number','date','status','amount','currency'], ...serverReport.payments.rows.map(r => [r.number ?? '', r.date, r.status, String(r.amount), r.currency])].map(r => r.join(',')).join('\n')], { type: 'text/csv' }); const url = URL.createObjectURL(blob); const a = document.createElement('a'); a.href = url; a.download = 'payments.csv'; a.click(); URL.revokeObjectURL(url); }}>تصدير CSV مدفوعات</Button>
+                  <Button type="button" variant="outline" onClick={() => setPrintDoc({ title: 'تقرير المشتريات / Purchases report', number: `${serverReport.from} → ${serverReport.to}`, numberLabel: 'الفترة / Period', date: serverReport.to, supplier: '', status: '', description: `أوامر ${serverReport.orders.count} (${serverReport.orders.byCurrency.map(c => `${c.amount} ${c.currency}`).join(' · ') || '0'}) · فواتير ${serverReport.invoices.count} (${serverReport.invoices.byCurrency.map(c => `${c.amount} ${c.currency}`).join(' · ') || '0'}) · مدفوع ${serverReport.payments.byCurrency.map(c => `${c.amount} ${c.currency}`).join(' · ') || '0'} · متبقي ${serverReport.remaining.byCurrency.map(c => `${c.amount} ${c.currency}`).join(' · ') || '0'}`, amount: serverReport.remaining.byCurrency[0]?.amount ?? 0, currency: serverReport.remaining.byCurrency[0]?.currency ?? '' })}>طباعة التقرير / Print report</Button>
                 </div>
                 <div>{serverReport.orders.rows.map((r, i) => <div key={i}>{r.number ?? '—'} · {r.date} · {r.status} · {r.amount} {r.currency}</div>)}</div>
                 <div>{serverReport.invoices.rows.map((r, i) => <div key={i}>{r.number ?? '—'} · {r.date} · {r.amount} {r.currency} · {r.status}</div>)}</div>
