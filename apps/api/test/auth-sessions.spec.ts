@@ -1,9 +1,8 @@
 import { AuthService } from '../src/auth/auth.service';
 
 describe('account sessions', () => {
-  it('lists active sessions with scope and current marker', async () => {
+  it('lists all sessions with scope and current marker', async () => {
     const query = async (sql: string) => {
-      expect(sql).toContain('revoked_at IS NULL');
       return { rows: [
         { id: 's1', device_id: 'd1', device_name: 'web', scope: 'full', revoked_at: null, created_at: new Date(), last_seen_at: null, access_expires_at: null, refresh_expires_at: null },
         { id: 's2', device_id: 'd2', device_name: null, scope: 'totp_enrolment', revoked_at: null, created_at: new Date(), last_seen_at: null, access_expires_at: null, refresh_expires_at: null },

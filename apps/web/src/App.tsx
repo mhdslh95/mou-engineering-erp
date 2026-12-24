@@ -806,7 +806,7 @@ export default function App() {
     catch (err) { setError(isHttpError(err) ? `الكود غلط (${err.status}): ${err.message} / Wrong code.` : 'تعذر التحقق.'); }
   }
   async function loadMySessions() {
-    try { setMySessions(await authApi.sessions()); }
+    try { setMySessions((await authApi.sessions()).filter((s: { revokedAt?: string | null }) => !s.revokedAt)); }
     catch (err) { setMySessions([]);
       setError(isHttpError(err) ? `تعذر تحميل الجلسات (${err.status}): ${err.message} / Could not load sessions.` : 'تعذر تحميل الجلسات.'); }
   }
