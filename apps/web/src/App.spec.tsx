@@ -36,7 +36,8 @@ vi.mock('./lib/api', () => ({ isHttpError: () => false, configuredLegalEntityId:
   markNotificationRead: vi.fn().mockResolvedValue({}),
   projects: vi.fn().mockResolvedValue([{ id: 'p1', code: 'PRJ-1', nameAr: 'مشروع اختبار', nameEn: 'Test', legalEntityId: 'e1', branchId: null, status: 'active', currency: 'EGP', startDate: null, plannedEndDate: null, managerName: 'Manager', version: 1, createdAt: '', updatedAt: '' }]),
   legalEntities: vi.fn().mockResolvedValue([{ id: 'e1', code: 'DEMO', nameAr: 'شركة', nameEn: 'Demo', countryCode: 'EG', baseCurrency: 'EGP' }]), branches: vi.fn().mockResolvedValue([]),
-  conflicts: vi.fn().mockResolvedValue([]), departments: vi.fn().mockResolvedValue([]), parties: vi.fn().mockResolvedValue([]), countries: vi.fn().mockResolvedValue([]), currencies: vi.fn().mockResolvedValue([]), units: vi.fn().mockResolvedValue([]), exchangeRates: vi.fn().mockResolvedValue([]), catalogItems: vi.fn().mockResolvedValue([]), documents: vi.fn().mockResolvedValue([]), tasks: vi.fn().mockResolvedValue([]), notifications: vi.fn().mockResolvedValue([]), auditEvents: vi.fn().mockResolvedValue({ items: [], total: 0, limit: 30, offset: 0 }), employees: vi.fn().mockResolvedValue([]), roles: vi.fn().mockResolvedValue([]), roleAssignments: vi.fn().mockResolvedValue([]), userProfiles: vi.fn().mockResolvedValue([]), costCenters: vi.fn().mockResolvedValue([]), numberingRules: vi.fn().mockResolvedValue([]), sites: vi.fn().mockResolvedValue([]),
+  conflicts: vi.fn().mockResolvedValue([]), departments: vi.fn().mockResolvedValue([]), parties: vi.fn().mockResolvedValue([]), countries: vi.fn().mockResolvedValue([]), currencies: vi.fn().mockResolvedValue([]), units: vi.fn().mockResolvedValue([]), exchangeRates: vi.fn().mockResolvedValue([]), catalogItems: vi.fn().mockResolvedValue([]), documents: vi.fn().mockResolvedValue([]), tasks: vi.fn().mockResolvedValue([]), notifications: vi.fn().mockResolvedValue([]), auditEvents: vi.fn().mockResolvedValue({ items: [], total: 0, limit: 30, offset: 0 }), employees: vi.fn().mockResolvedValue([]), authUsers: vi.fn().mockResolvedValue([{ id: 'u1', email: 'a@b.c', actorId: 'admin-1', totpEnabled: false, status: 'active', createdAt: '2026-12-24T00:00:00Z' }]),
+  roles: vi.fn().mockResolvedValue([]), roleAssignments: vi.fn().mockResolvedValue([]), userProfiles: vi.fn().mockResolvedValue([]), costCenters: vi.fn().mockResolvedValue([]), numberingRules: vi.fn().mockResolvedValue([]), sites: vi.fn().mockResolvedValue([]),
 } }));
 describe('App', () => {
   it('renders the projects vertical in Arabic RTL UI', async () => {
@@ -65,6 +66,7 @@ describe('App', () => {
     expect(screen.getByText(/فواتير الموردين · Supplier invoices/)).toBeInTheDocument();
     expect(await screen.findByText(/سياسة المستندات · Document policy/)).toBeInTheDocument();
     expect(screen.getByText(/كشف حساب المورد · Supplier statement/)).toBeInTheDocument();
+    expect(await screen.findByText(/المستخدمون والوصول · Users & access/)).toBeInTheDocument();
     expect(await screen.findByText(/الملخص المالي/)).toBeInTheDocument();
     expect(screen.getByText('معاينة / Preview')).toBeInTheDocument();
     expect(document.querySelector('main')).not.toBeNull();

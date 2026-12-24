@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Post, Req, Res, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Param, Post, Query, Req, Res, UnauthorizedException } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { AuthService } from './auth.service';
 import { ChangePasswordDto, CreateUserDto, ForgotPasswordDto, LoginDto, ResetPasswordDto, VerifyTotpDto, EnrollTotpDto } from './auth.dto';
@@ -24,6 +24,7 @@ type SessionResult = { refreshToken: string } & Record<string, unknown>;
     return body;
   }
   @RequirePermission('roles.manage') @Post('users') createUser(@Body() dto: CreateUserDto) { return this.service.createUser(dto); }
+  @RequirePermission('roles.manage') @Get('users') listUsers(@Query('legalEntityId') legalEntityId: string) { return this.service.listUsers(legalEntityId); }
   @Post('login') async login(@Body() dto: LoginDto, @Req() req: Request & { ip?: string }, @Res({ passthrough: true }) res: ResponseLike) {
     return this.withSessionCookies(res, await this.service.login({ ...dto, ip: req.ip }));
   }

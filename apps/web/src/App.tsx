@@ -146,6 +146,9 @@ export default function App() {
   const [costCenters, setCostCenters] = useState<CostCenter[]>([]);
   const [userProfiles, setUserProfiles] = useState<UserProfile[]>([]);
   const [roles, setRoles] = useState<Role[]>([]);
+  const [authUsers, setAuthUsers] = useState<{ id: string; email: string; actorId: string; totpEnabled: boolean; status: string; createdAt: string }[] | null>(null);
+  const [userForm, setUserForm] = useState({ email: '', actorId: '', password: '' });
+  const [assignForm, setAssignForm] = useState({ actorId: '', roleId: '' });
   const [roleAssignments, setRoleAssignments] = useState<RoleAssignment[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
@@ -259,6 +262,7 @@ export default function App() {
     try { setPurchaseOrders(await api.purchaseOrders(selectedEntityId)); } catch { setPurchaseOrders([]); }
     try { setPayments(await api.payments(selectedEntityId)); } catch { setPayments([]); }
     try { setSupplierInvoices(await api.supplierInvoices(selectedEntityId)); } catch { setSupplierInvoices([]); }
+    try { setAuthUsers(await api.authUsers(selectedEntityId)); } catch { setAuthUsers(null); }
     try { const policy = await api.documentPolicy(selectedEntityId); setDocPolicy(policy); setDocPolicyLoaded(true);
       if (policy) setPolicyForm({ maxSizeMb: String(policy.maxSizeBytes / 1048576), mimeTypes: policy.allowedMimeTypes.join(', '), retentionDays: policy.retentionDays === null ? '' : String(policy.retentionDays) }); }
     catch { setDocPolicy(null); setDocPolicyLoaded(true); }
@@ -710,6 +714,25 @@ export default function App() {
     if (!statementPartyId || !selectedEntityId) return;
     try { setStatement(await api.supplierStatement(statementPartyId, selectedEntityId, statementFrom || undefined, statementTo || undefined)); }
     catch (err) { setError(isHttpError(err) ? `تعذر تحميل كشف الحساب (${err.status}): ${err.message} / Could not load statement.` : 'تعذر تحميل كشف الحساب.'); }
+  }
+
+  async function submitAuthUser(event: FormEvent) {
+    event.preventDefault(); if (!selectedEntityId) return;
+    try { await api.createAuthUser({ legalEntityId: selectedEntityId, ...userForm });
+      setUserForm({ email: '', actorId: '', password: '' });
+      setNotice('اتعمل حساب الدخول. / Login account created.');
+      setAuthUsers(await api.authUsers(selectedEntityId)); }
+    catch (err) { setError(isHttpError(err) ? `رفض السيرفر إنشاء الحساب (${err.status}): ${err.message} / Server rejected account creation.` : 'تعذر إنشاء الحساب. / Could not create account.'); }
+  }
+  async function submitAssignment(event: FormEvent) {
+    event.preventDefault(); if (!selectedEntityId) return;
+    try { await api.createRoleAssignment({ legalEntityId: selectedEntityId, ...assignForm });
+      setNotice('اتربط الحساب بالدور. / Role assigned.'); await refresh(); }
+    catch (err) { setError(isHttpError(err) ? `رفض السيرفر الربط (${err.status}): ${err.message} / Server rejected assignment.` : 'تعذر الربط. / Could not assign.'); }
+  }
+  async function archiveAssignment(id: string) {
+    try { await api.archiveRoleAssignment(id, selectedEntityId); await refresh(); }
+    catch (err) { setError(isHttpError(err) ? `رفض السيرفر الأرشفة (${err.status}): ${err.message} / Server rejected archive.` : 'تعذرت الأرشفة. / Could not archive.'); }
   }
   async function openNotification(note: AppNotification) {
     try {
@@ -1413,7 +1436,41 @@ export default function App() {
           <div className="mt-4 grid gap-2">{employees.map(employee=><div key={employee.id} className="rounded-lg border p-3 text-sm">
             {employee.code} · {employee.nameAr} {employee.jobTitle && <Badge>{employee.jobTitle}</Badge>}</div>)}</div>
         </CardContent></Card>
-        <Card><CardHeader><CardTitle>الأدوار والصلاحيات</CardTitle></CardHeader><CardContent>
+                <Card id="section-users-access"><CardHeader><CardTitle>المستخدمون والوصول · Users & access</CardTitle></CardHeader><CardContent>
+          {authUsers === null
+            ? <p role="alert" className="text-sm text-red-700">القسم ده لمن عنده صلاحية إدارة الأدوار بس. / This section needs the roles.manage permission.</p>
+            : <div className="grid gap-4">
+              {authUsers.length === 0
+                ? <p className="text-sm text-muted-foreground">لا توجد حسابات دخول بعد. / No login accounts yet.</p>
+                : <div className="grid gap-2">{authUsers.map(u => <div key={u.id} className="rounded-lg border p-3 text-sm">
+                    <span>{u.email} · {u.actorId} · TOTP {u.totpEnabled ? 'مفعّل / Enabled' : 'غير مفعّل / Disabled'} · {u.status} · {u.createdAt.slice(0, 10)}</span>
+                  </div>)}</div>}
+              <form className="grid gap-2" onSubmit={submitAuthUser}>
+                <p className="text-sm text-muted-foreground">سياسة كلمة السر: 12 حرف على الأقل، حرف كبير وصغير ورقم. / Password policy: at least 12 characters with upper, lower, and a digit.</p>
+                <Input aria-label="بريد حساب الدخول" required type="email" placeholder="البريد / Email" value={userForm.email} onChange={e => setUserForm({ ...userForm, email: e.target.value })} />
+                <Input aria-label="Actor ID لحساب الدخول" required placeholder="Actor ID" value={userForm.actorId} onChange={e => setUserForm({ ...userForm, actorId: e.target.value })} />
+                <Input aria-label="كلمة السر الأولية" required type="password" minLength={12} placeholder="كلمة سر أولية / Initial password" value={userForm.password} onChange={e => setUserForm({ ...userForm, password: e.target.value })} />
+                <Button type="submit">إنشاء حساب دخول / Create login account</Button>
+              </form>
+              <form className="grid gap-2" onSubmit={submitAssignment}>
+                <select aria-label="حساب الربط بالدور" required className="h-10 rounded-md border bg-background px-3 text-sm" value={assignForm.actorId} onChange={e => setAssignForm({ ...assignForm, actorId: e.target.value })}>
+                  <option value="">اختر حسابًا / Account</option>{authUsers.map(u => <option key={u.id} value={u.actorId}>{u.email} ({u.actorId})</option>)}
+                </select>
+                <select aria-label="دور الربط" required className="h-10 rounded-md border bg-background px-3 text-sm" value={assignForm.roleId} onChange={e => setAssignForm({ ...assignForm, roleId: e.target.value })}>
+                  <option value="">اختر دورًا / Role</option>{roles.map(role => <option key={role.id} value={role.id}>{role.nameAr} ({role.code})</option>)}
+                </select>
+                <Button type="submit">ربط بالدور / Assign role</Button>
+              </form>
+              <div className="grid gap-2">
+                {roleAssignments.length === 0 && <p className="text-sm text-muted-foreground">لا إسنادات أدوار. / No role assignments.</p>}
+                {roleAssignments.map(a => <div key={a.id} className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm">
+                  <span>{a.actorId} · {roles.find(r => r.id === a.roleId)?.nameAr ?? a.roleId.slice(0, 8)} <Badge>{a.status}</Badge></span>
+                  {a.status === 'active' && <Button type="button" variant="outline" onClick={() => void archiveAssignment(a.id)}>أرشفة / Archive</Button>}
+                </div>)}
+              </div>
+            </div>}
+        </CardContent></Card>
+<Card><CardHeader><CardTitle>الأدوار والصلاحيات</CardTitle></CardHeader><CardContent>
           <form className="grid gap-3 md:grid-cols-2" onSubmit={submitRole}>
             <Input aria-label="الكود" required placeholder="الكود" value={roleForm.code} onChange={e=>setRoleForm({...roleForm,code:e.target.value})} />
             <Input aria-label="اسم الدور بالعربية" required placeholder="اسم الدور بالعربية" value={roleForm.nameAr} onChange={e=>setRoleForm({...roleForm,nameAr:e.target.value})} />
