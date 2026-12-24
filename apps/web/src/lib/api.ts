@@ -125,8 +125,17 @@ export const authApi = {
       setSession(null);
     }
   },
-  async enrollTotp(): Promise<{ secret: string; otpauthUrl: string }> {
-    return request('/auth/totp/enroll', { method: 'POST', body: JSON.stringify({}) });
+  async changePassword(currentPassword: string, newPassword: string): Promise<unknown> {
+    return request('/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) });
+  },
+  async sessions(): Promise<{ id: string; deviceId: string; deviceName: string | null; createdAt: string; scope: string; current?: boolean }[]> {
+    return request('/auth/sessions');
+  },
+  async revokeSession(id: string): Promise<unknown> {
+    return request(`/auth/sessions/${id}`, { method: 'DELETE' });
+  },
+  async enrollTotp(currentPassword?: string): Promise<{ secret: string; otpauthUrl: string }> {
+    return request('/auth/totp/enroll', { method: 'POST', body: JSON.stringify(currentPassword ? { currentPassword } : {}) });
   },
   async verifyTotp(code: string): Promise<{ totpEnabled: boolean; recoveryCodes: string[] }> {
     const result = await request<{ totpEnabled: boolean; recoveryCodes: string[] }>('/auth/totp/verify', {
