@@ -2,7 +2,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Building2, CloudOff, FolderKanban, MapPin, Moon, Plus, RefreshCw, Search, Sun, Wifi, type LucideIcon } from 'lucide-react';
 import { permissionCatalog } from './lib/permissions';
 import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditEvent, SearchResult, Employee, Role, RoleAssignment, UserProfile, CostCenter, NumberingRule, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
-import { api, authApi, configuredLegalEntityId, isHttpError, type ApprovalInboxItem, type DocumentLink, type DocumentShare, type PurchaseRequest } from './lib/api';
+import { api, authApi, configuredLegalEntityId, isHttpError, type ApprovalInboxItem, type DocumentLink, type DocumentShare, type PurchaseRequest, type ProjectDashboard, type ProjectParticipant, type ProjectPhase } from './lib/api';
 import { getSession, onSessionChange, type Session } from './lib/auth';
 import { enqueue, loadQueue, removeOperations } from './lib/offline-queue';
 import { Button } from './components/ui/button';
@@ -157,6 +157,11 @@ export default function App() {
   const [newToken, setNewToken] = useState('');
   const [redeemToken, setRedeemToken] = useState('');
   const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>([]);
+  const [dashboard, setDashboard] = useState<ProjectDashboard | null>(null);
+  const [phases, setPhases] = useState<ProjectPhase[]>([]);
+  const [participants, setParticipants] = useState<ProjectParticipant[]>([]);
+  const [phaseForm, setPhaseForm] = useState({ code: '', nameAr: '', nameEn: '', plannedStart: '', plannedEnd: '' });
+  const [participantForm, setParticipantForm] = useState({ partyId: '', role: 'contractor', startsOn: '', endsOn: '' });
   const [prForm, setPrForm] = useState({ description: '', amount: '', currency: 'EGP', costCenterId: '', projectId: '', supplierPartyId: '', requiredDate: '' });
   const [documentVersions, setDocumentVersions] = useState<DocumentVersion[]>([]);
   const [selected, setSelected] = useState<Project | null>(null);
@@ -219,6 +224,17 @@ export default function App() {
     try { setPurchaseRequests(await api.purchaseRequests(selectedEntityId)); } catch { setPurchaseRequests([]); }
   }, [selectedEntityId]);
   useEffect(() => { if (session?.scope === 'full') void loadInbox(); }, [loadInbox, session?.scope]);
+  const loadBoard = useCallback(async () => {
+    if (!selected || !selectedEntityId) { setDashboard(null); setPhases([]); setParticipants([]); return; }
+    try {
+      const [dash, phaseRows, participantRows] = await Promise.all([
+        api.projectDashboard(selected.id, selectedEntityId),
+        api.projectPhases(selected.id, selectedEntityId),
+        api.projectParticipants(selected.id, selectedEntityId)]);
+      setDashboard(dash); setPhases(phaseRows); setParticipants(participantRows);
+    } catch (err) { setError(isHttpError(err) ? `تعذر تحميل لوحة المشروع (${err.status}): ${err.message}` : 'تعذر تحميل لوحة المشروع.'); }
+  }, [selected, selectedEntityId]);
+  useEffect(() => { if (session?.scope === 'full') void loadBoard(); }, [loadBoard, session?.scope]);
   useEffect(() => { document.documentElement.classList.toggle('dark', dark); }, [dark]);
 
   const stats = useMemo(() => ({
@@ -441,6 +457,46 @@ export default function App() {
     try { setDocumentVersions(await api.documentVersions(doc.id, doc.legalEntityId)); }
     catch (err) { setError(isHttpError(err) ? `تعذر تحميل إصدارات المستند (${err.status}): ${err.message}` : 'تعذر تحميل إصدارات المستند.'); }
     await loadSharing(doc);
+  }
+  async function submitPhase(event: FormEvent) {
+    event.preventDefault(); if (!selected) return;
+    try {
+      await api.createProjectPhase(selected.id, {
+        legalEntityId: selectedEntityId, code: phaseForm.code, nameAr: phaseForm.nameAr, nameEn: phaseForm.nameEn,
+        ...(phaseForm.plannedStart ? { plannedStart: phaseForm.plannedStart } : {}),
+        ...(phaseForm.plannedEnd ? { plannedEnd: phaseForm.plannedEnd } : {}),
+      });
+      setPhaseForm({ code: '', nameAr: '', nameEn: '', plannedStart: '', plannedEnd: '' });
+      setNotice('تمت إضافة المرحلة. / Phase created.'); await loadBoard();
+    } catch (err) { setError(isHttpError(err) ? `رفض الخادم المرحلة (${err.status}): ${err.message}` : 'تعذر إنشاء المرحلة.'); }
+  }
+  async function changePhaseStatus(phase: ProjectPhase, status: string) {
+    try {
+      await api.updateProjectPhase(phase.id, { legalEntityId: selectedEntityId, expectedVersion: phase.version, status });
+      await loadBoard();
+    } catch (err) {
+      if (isHttpError(err) && err.status === 409) {
+        setError(`انتقال حالة غير مسموح من ${phase.status} إلى ${status}. المسموح: planned ← active/cancelled، active ← blocked/completed/cancelled، blocked ← active/cancelled، والمكتملة والملغاة نهائيتان. / Invalid phase transition ${phase.status} to ${status}. Allowed: planned to active/cancelled, active to blocked/completed/cancelled, blocked to active/cancelled; completed and cancelled are final.`);
+      } else setError(isHttpError(err) ? `فشل تعديل المرحلة (${err.status}): ${err.message}` : 'فشل تعديل المرحلة.');
+    }
+  }
+  async function submitParticipant(event: FormEvent) {
+    event.preventDefault(); if (!selected) return;
+    try {
+      await api.createProjectParticipant(selected.id, {
+        legalEntityId: selectedEntityId, partyId: participantForm.partyId, role: participantForm.role,
+        ...(participantForm.startsOn ? { startsOn: participantForm.startsOn } : {}),
+        ...(participantForm.endsOn ? { endsOn: participantForm.endsOn } : {}),
+      });
+      setParticipantForm({ ...participantForm, partyId: '' });
+      setNotice('تمت إضافة المشارك. / Participant added.'); await loadBoard();
+    } catch (err) { setError(isHttpError(err) ? `رفض الخادم المشارك (${err.status}): ${err.message}` : 'تعذر إضافة المشارك.'); }
+  }
+  async function endParticipant(participant: ProjectParticipant) {
+    try {
+      await api.updateProjectParticipant(participant.id, { legalEntityId: selectedEntityId, expectedVersion: participant.version, status: 'ended' });
+      await loadBoard();
+    } catch (err) { setError(isHttpError(err) ? `فشل تعديل المشارك (${err.status}): ${err.message}` : 'فشل تعديل المشارك.'); }
   }
   async function submitPurchaseRequest(event: FormEvent) {
     event.preventDefault(); if (!selectedEntityId) return;
@@ -859,6 +915,50 @@ export default function App() {
             <form className="mt-4 grid gap-3" onSubmit={submitRedeem}>
               <Input required placeholder="الصق توكن لينك لاسترداده" value={redeemToken} onChange={e => setRedeemToken(e.target.value)} />
               <Button type="submit" variant="outline">استرداد لينك</Button>
+            </form>
+          </CardContent></Card>
+        </section>
+        <section className="grid gap-5 lg:grid-cols-2">
+          <Card><CardHeader><CardTitle>لوحة المشروع {dashboard ? dashboard.nameAr : ''} · Project board</CardTitle></CardHeader><CardContent>
+            {!dashboard && <p className="text-sm text-muted-foreground">اختر مشروعًا لعرض لوحته. / Select a project.</p>}
+            {dashboard && <div className="grid gap-2 text-sm">
+              <span>المواقع {dashboard.sites} · المستندات {dashboard.documents}</span>
+              <span>المراحل {dashboard.phases.total} (نشطة {dashboard.phases.byStatus.active ?? 0}، مكتملة {dashboard.phases.byStatus.completed ?? 0}، متوقفة {dashboard.phases.byStatus.blocked ?? 0}، مخططة {dashboard.phases.byStatus.planned ?? 0})</span>
+              <span>المهام المفتوحة {dashboard.tasks.open} من {dashboard.tasks.total} · المشاركون النشطون {dashboard.participants.total}</span>
+            </div>}
+            <div className="mt-4 grid gap-2">
+              {dashboard && phases.length === 0 && <p className="text-sm text-muted-foreground">لا توجد مراحل. / No phases.</p>}
+              {phases.map(phase => <div key={phase.id} className="grid gap-2 rounded-lg border p-3 text-sm">
+                <span>{phase.sequence}. {phase.nameAr} ({phase.code}) <Badge>{phase.status}</Badge></span>
+                <span>مخطط {phase.plannedStart ?? '—'} ← {phase.plannedEnd ?? '—'} · فعلي {phase.actualStart ?? '—'} ← {phase.actualEnd ?? '—'}</span>
+                <select className="h-10 rounded-md border bg-background px-3 text-sm" value={phase.status} onChange={e => void changePhaseStatus(phase, e.target.value)}>
+                  <option value="planned">planned</option><option value="active">active</option><option value="blocked">blocked</option><option value="completed">completed</option><option value="cancelled">cancelled</option>
+                </select>
+              </div>)}
+            </div>
+            <form className="mt-4 grid gap-3" onSubmit={submitPhase}>
+              <Input required placeholder="كود المرحلة" value={phaseForm.code} onChange={e => setPhaseForm({ ...phaseForm, code: e.target.value })} />
+              <Input required placeholder="اسم المرحلة بالعربية" value={phaseForm.nameAr} onChange={e => setPhaseForm({ ...phaseForm, nameAr: e.target.value })} />
+              <Input required placeholder="Phase name in English" value={phaseForm.nameEn} onChange={e => setPhaseForm({ ...phaseForm, nameEn: e.target.value })} />
+              <Input type="date" value={phaseForm.plannedStart} onChange={e => setPhaseForm({ ...phaseForm, plannedStart: e.target.value })} />
+              <Input type="date" value={phaseForm.plannedEnd} onChange={e => setPhaseForm({ ...phaseForm, plannedEnd: e.target.value })} />
+              <Button type="submit" disabled={!selected}><Plus />إنشاء مرحلة</Button>
+            </form>
+          </CardContent></Card>
+          <Card><CardHeader><CardTitle>مشاركو المشروع · Participants</CardTitle></CardHeader><CardContent>
+            {dashboard && participants.length === 0 && <p className="text-sm text-muted-foreground">لا يوجد مشاركون. / No participants.</p>}
+            <div className="grid gap-2">{participants.map(participant => <div key={participant.id} className="flex items-center justify-between rounded-lg border p-3 text-sm">
+              <span>{participant.partyNameAr ?? participant.partyId} · {participant.role} · {participant.startsOn ?? '—'} ← {participant.endsOn ?? '—'} <Badge>{participant.status === 'ended' ? 'منتهي' : participant.status}</Badge></span>
+              {participant.status === 'active' && <Button type="button" variant="outline" onClick={() => void endParticipant(participant)}>إنهاء</Button>}
+            </div>)}</div>
+            <form className="mt-4 grid gap-3" onSubmit={submitParticipant}>
+              <Input required placeholder="معرف الطرف (UUID)" value={participantForm.partyId} onChange={e => setParticipantForm({ ...participantForm, partyId: e.target.value })} />
+              <select className="h-10 rounded-md border bg-background px-3 text-sm" value={participantForm.role} onChange={e => setParticipantForm({ ...participantForm, role: e.target.value })}>
+                <option value="client">client</option><option value="consultant">consultant</option><option value="contractor">contractor</option><option value="subcontractor">subcontractor</option><option value="supplier">supplier</option><option value="funder">funder</option><option value="partner">partner</option>
+              </select>
+              <Input type="date" value={participantForm.startsOn} onChange={e => setParticipantForm({ ...participantForm, startsOn: e.target.value })} />
+              <Input type="date" value={participantForm.endsOn} onChange={e => setParticipantForm({ ...participantForm, endsOn: e.target.value })} />
+              <Button type="submit" disabled={!selected}><Plus />إضافة مشارك</Button>
             </form>
           </CardContent></Card>
         </section>
