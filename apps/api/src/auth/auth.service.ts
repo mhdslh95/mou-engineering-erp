@@ -59,6 +59,14 @@ export class AuthService {
       VALUES($1::uuid,$2::uuid,$3::text,$4::text,$5::text,'user',$6::text,$7::jsonb)`,
       [randomUUID(), entity, actorId, 'permission:auth', action, userId, JSON.stringify(after)]);
   }
+  async listUsers(legalEntityId: string) {
+    const { rows } = await this.db.query<Row>(
+      `SELECT id,email,actor_id,totp_enabled,status,created_at FROM users
+       WHERE legal_entity_id=$1::uuid ORDER BY created_at ASC LIMIT 500`, [legalEntityId]);
+    return rows.map(u => ({ id: String(u.id), email: String(u.email), actorId: String(u.actor_id),
+      totpEnabled: Boolean(u.totp_enabled), status: String(u.status),
+      createdAt: u.created_at instanceof Date ? u.created_at.toISOString() : String(u.created_at) }));
+  }
   async createUser(input: { legalEntityId: string; actorId: string; email: string; password: string }) {
     passwordPolicy(input.password);
     const hash = await argon2.hash(input.password, { type: argon2.argon2id });
