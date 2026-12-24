@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { IsArray, IsNumber, IsOptional, IsString, IsUUID, Length, Min, ValidateNested } from 'class-validator';
-import { Type } from 'class-transformer' from 'class-validator';
+import { Type } from 'class-transformer';
 import { CurrentActor, RequirePermission, type Actor } from '../common/actor';
 import { PurchaseOrdersService } from './purchase-orders.service';
 class LineDto {
