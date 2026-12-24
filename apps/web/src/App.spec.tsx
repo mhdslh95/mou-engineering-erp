@@ -79,6 +79,8 @@ describe('App', () => {
 
 describe('account security card', () => {
   it('shows the my account and security card', async () => {
+    render(<App />);
     expect(await screen.findByText(/حسابي والأمان · My account & security/)).toBeInTheDocument();
+    expect(screen.getByLabelText('كلمة السر الحالية')).toBeInTheDocument();
   });
 });
