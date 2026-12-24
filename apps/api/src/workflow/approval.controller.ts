@@ -4,6 +4,7 @@ import { ApprovalWorkflowService } from './approval.service';
 import { CreateWorkflowDto, StartWorkflowDto, WorkflowDecisionDto } from './approval.dto';
 import { legalEntityId } from '../common/legal-entity-id';
 import { CurrentActor, RequirePermission, type Actor } from '../common/actor';
+import { RequireConfirmation } from '../common/confirmation';
 
 @ApiTags('workflow-approvals')
 @Controller()
@@ -35,7 +36,11 @@ export class ApprovalWorkflowController {
   start(@Body() dto: StartWorkflowDto, @CurrentActor() actor: Actor) {
     return this.service.start(dto, actor);
   }
-  @RequirePermission('finance.approve') @Post('workflow-instances/:id/decisions')
+  @RequirePermission('finance.approve') @Get('approvals/inbox') @ApiQuery({ name: 'legalEntityId', required: true })
+  inbox(@Query('legalEntityId') entity: string | undefined, @CurrentActor() actor: Actor) {
+    return this.service.inbox(legalEntityId(entity), actor);
+  }
+  @RequirePermission('finance.approve') @RequireConfirmation('approve') @Post('workflow-instances/:id/decisions')
   decide(@Param('id', ParseUUIDPipe) id: string, @Body() dto: WorkflowDecisionDto, @CurrentActor() actor: Actor) {
     return this.service.decide(id, dto, actor);
   }

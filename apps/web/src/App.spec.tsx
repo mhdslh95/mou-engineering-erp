@@ -7,6 +7,10 @@ vi.mock('./lib/auth', () => ({
 vi.mock('./lib/api', () => ({ isHttpError: () => false, configuredLegalEntityId: 'e1',
   authApi: { restore: vi.fn().mockResolvedValue(null), logout: vi.fn().mockResolvedValue(undefined), login: vi.fn(), enrollTotp: vi.fn(), verifyTotp: vi.fn() },
   api: {
+  approvalsInbox: vi.fn().mockResolvedValue([{ id: 'i1', legalEntityId: 'e1', documentType: 'payment', amount: 500, currency: 'EGP', status: 'running', currentSequence: 1, startedBy: 'requester-1', createdAt: new Date().toISOString(), stepNameAr: 'اعتماد', stepNameEn: 'Approve' }]),
+  myTasks: vi.fn().mockResolvedValue([]),
+  decideApproval: vi.fn().mockResolvedValue({}),
+  markNotificationRead: vi.fn().mockResolvedValue({}),
   projects: vi.fn().mockResolvedValue([{ id: 'p1', code: 'PRJ-1', nameAr: 'مشروع اختبار', nameEn: 'Test', legalEntityId: 'e1', branchId: null, status: 'active', currency: 'EGP', startDate: null, plannedEndDate: null, managerName: 'Manager', version: 1, createdAt: '', updatedAt: '' }]),
   legalEntities: vi.fn().mockResolvedValue([{ id: 'e1', code: 'DEMO', nameAr: 'شركة', nameEn: 'Demo', countryCode: 'EG', baseCurrency: 'EGP' }]), branches: vi.fn().mockResolvedValue([]),
   conflicts: vi.fn().mockResolvedValue([]), departments: vi.fn().mockResolvedValue([]), parties: vi.fn().mockResolvedValue([]), countries: vi.fn().mockResolvedValue([]), currencies: vi.fn().mockResolvedValue([]), units: vi.fn().mockResolvedValue([]), exchangeRates: vi.fn().mockResolvedValue([]), catalogItems: vi.fn().mockResolvedValue([]), documents: vi.fn().mockResolvedValue([]), tasks: vi.fn().mockResolvedValue([]), notifications: vi.fn().mockResolvedValue([]), auditEvents: vi.fn().mockResolvedValue({ items: [], total: 0, limit: 30, offset: 0 }), employees: vi.fn().mockResolvedValue([]), roles: vi.fn().mockResolvedValue([]), roleAssignments: vi.fn().mockResolvedValue([]), userProfiles: vi.fn().mockResolvedValue([]), costCenters: vi.fn().mockResolvedValue([]), numberingRules: vi.fn().mockResolvedValue([]), sites: vi.fn().mockResolvedValue([]),
@@ -16,6 +20,8 @@ describe('App', () => {
     render(<App />);
     expect(await screen.findByText('مشروع اختبار')).toBeInTheDocument();
     expect(screen.getByText('مزامنة Offline')).toBeInTheDocument();
+    expect(await screen.findByText(/payment/)).toBeInTheDocument();
+    expect(screen.getByText(/لا توجد مهام مسندة إليك/)).toBeInTheDocument();
     expect(screen.getByLabelText(/^اعتماد مالي/)).toBeInTheDocument();
     expect(screen.getByLabelText(/^طلب اعتماد مالي/)).toBeInTheDocument();
   });

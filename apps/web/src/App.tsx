@@ -2,7 +2,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Building2, CloudOff, FolderKanban, MapPin, Moon, Plus, RefreshCw, Search, Sun, Wifi, type LucideIcon } from 'lucide-react';
 import { permissionCatalog } from './lib/permissions';
 import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditEvent, SearchResult, Employee, Role, RoleAssignment, UserProfile, CostCenter, NumberingRule, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
-import { api, authApi, configuredLegalEntityId, isHttpError } from './lib/api';
+import { api, authApi, configuredLegalEntityId, isHttpError, type ApprovalInboxItem } from './lib/api';
 import { getSession, onSessionChange, type Session } from './lib/auth';
 import { enqueue, loadQueue, removeOperations } from './lib/offline-queue';
 import { Button } from './components/ui/button';
@@ -133,6 +133,11 @@ export default function App() {
   const [exchangeRates, setExchangeRates] = useState<ExchangeRate[]>([]);
   const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([]);
   const [tasks, setTasks] = useState<WorkflowTask[]>([]);
+  const [inbox, setInbox] = useState<ApprovalInboxItem[]>([]);
+  const [myTasks, setMyTasks] = useState<WorkflowTask[]>([]);
+  const [inboxError, setInboxError] = useState('');
+  const [decisionReason, setDecisionReason] = useState<Record<string, string>>({});
+  const [confirming, setConfirming] = useState<{ id: string; action: 'approve' | 'reject' } | null>(null);
   const [numberingRules, setNumberingRules] = useState<NumberingRule[]>([]);
   const [costCenters, setCostCenters] = useState<CostCenter[]>([]);
   const [userProfiles, setUserProfiles] = useState<UserProfile[]>([]);
@@ -198,6 +203,13 @@ export default function App() {
   useEffect(() => onSessionChange(setSessionState), []);
   useEffect(() => { void authApi.restore().finally(() => setRestoring(false)); }, []);
   useEffect(() => { if (session?.scope === 'full') void refresh(); }, [refresh, session?.scope]);
+  const loadInbox = useCallback(async () => {
+    if (!selectedEntityId) return;
+    try { setInbox(await api.approvalsInbox(selectedEntityId)); setInboxError(''); }
+    catch (err) { setInbox([]); setInboxError(isHttpError(err) && err.status === 403 ? 'لا توجد صلاحية موافقات مالية لهذا الحساب. / No finance approval permission.' : 'تعذر تحميل صندوق الموافقات. / Could not load the approvals inbox.'); }
+    try { setMyTasks(await api.myTasks(selectedEntityId)); } catch { setMyTasks([]); }
+  }, [selectedEntityId]);
+  useEffect(() => { if (session?.scope === 'full') void loadInbox(); }, [loadInbox, session?.scope]);
   useEffect(() => { document.documentElement.classList.toggle('dark', dark); }, [dark]);
 
   const stats = useMemo(() => ({
@@ -422,6 +434,22 @@ export default function App() {
     } catch (err) { setError(isHttpError(err) ? `رفض الخادم إصدار المستند (${err.status}): ${err.message}` : 'تعذر إضافة إصدار المستند لانقطاع الاتصال.'); }
   }
 
+  async function decide(item: ApprovalInboxItem, action: 'approve' | 'reject') {
+    const reason = (decisionReason[item.id] ?? '').trim();
+    if (action === 'reject' && reason.length < 3) { setError('سبب الرفض إلزامي. / A rejection reason is required.'); return; }
+    if (confirming?.id !== item.id || confirming.action !== action) { setConfirming({ id: item.id, action }); return; }
+    try {
+      await api.decideApproval(item.id, item.legalEntityId, action, reason || undefined);
+      setConfirming(null); setNotice(action === 'approve' ? 'تمت الموافقة. / Approved.' : 'تم الرفض. / Rejected.');
+      await loadInbox();
+    } catch (err) { setError(isHttpError(err) ? `فشل القرار (${err.status}): ${err.message}` : 'فشل القرار. / Decision failed.'); }
+  }
+  async function openNotification(note: AppNotification) {
+    try {
+      await api.markNotificationRead(note.id, selectedEntityId);
+      setNotifications(rows => rows.filter(r => r.id !== note.id));
+    } catch (err) { setError(isHttpError(err) ? `فشل تعليم الإشعار (${err.status}): ${err.message}` : 'فشل تعليم الإشعار.'); }
+  }
   if (restoring) return <main className="mx-auto grid min-h-screen max-w-md content-center px-4"><p>جارٍ استعادة الجلسة…</p></main>;
   if (!session) return <LoginScreen />;
   if (session.scope !== 'full') return <TotpEnrolmentScreen session={session} />;
@@ -705,6 +733,31 @@ export default function App() {
           </CardContent></Card>
         </section>
         <section className="grid gap-5 lg:grid-cols-2">
+          <Card><CardHeader><CardTitle>الموافقات والمهام · Approvals inbox</CardTitle></CardHeader><CardContent>
+            {inboxError && <p className="text-sm text-muted-foreground">{inboxError}</p>}
+            {!inboxError && inbox.length === 0 && <p className="text-sm text-muted-foreground">لا توجد موافقات معلقة. / No pending approvals.</p>}
+            <div className="grid gap-2">{inbox.map(item => {
+              const ageDays = Math.max(0, Math.floor((Date.now() - new Date(item.createdAt).getTime()) / 86400000));
+              return <div key={item.id} className="grid gap-2 rounded-lg border p-3 text-sm">
+                <span>{item.documentType} · {item.stepNameAr} · الطالب {item.startedBy}</span>
+                <span>{item.amount != null ? `${item.amount} ${item.currency ?? ''}` : 'من غير مبلغ'} · منذ {ageDays} يوم</span>
+                <Input placeholder="سبب الرفض (إلزامي عند الرفض) / Rejection reason" value={decisionReason[item.id] ?? ''} onChange={e => setDecisionReason({ ...decisionReason, [item.id]: e.target.value })} />
+                <div className="flex gap-2">
+                  <Button type="button" onClick={() => void decide(item, 'approve')}>{confirming?.id === item.id && confirming.action === 'approve' ? 'تأكيد الموافقة؟' : 'موافقة'}</Button>
+                  <Button type="button" variant="outline" onClick={() => void decide(item, 'reject')}>{confirming?.id === item.id && confirming.action === 'reject' ? 'تأكيد الرفض؟' : 'رفض'}</Button>
+                </div>
+              </div>;
+            })}</div>
+          </CardContent></Card>
+          <Card><CardHeader><CardTitle>مهامي · My tasks</CardTitle></CardHeader><CardContent>
+            {myTasks.length === 0 && <p className="text-sm text-muted-foreground">لا توجد مهام مسندة إليك. / No tasks assigned to you.</p>}
+            <div className="grid gap-2">{myTasks.map(task => <div key={task.id} className="flex items-center justify-between rounded-lg border p-3 text-sm">
+              <span>{task.titleAr} <Badge>{task.status}</Badge></span>
+              {(task.status === 'todo' || task.status === 'in_progress') && <Button type="button" variant="outline" onClick={() => void advanceTask(task).then(loadInbox)}>{task.status === 'todo' ? 'بدء' : 'إنهاء'}</Button>}
+            </div>)}</div>
+          </CardContent></Card>
+        </section>
+        <section className="grid gap-5 lg:grid-cols-2">
           <Card><CardHeader><CardTitle>مهام سير العمل</CardTitle></CardHeader><CardContent>
             <form className="grid gap-3" onSubmit={submitTask}>
               <Input required placeholder="عنوان المهمة بالعربية" value={taskForm.titleAr} onChange={e=>setTaskForm({...taskForm,titleAr:e.target.value})} />
@@ -720,8 +773,8 @@ export default function App() {
               {(task.status==='todo'||task.status==='in_progress') && <Button type="button" variant="outline" onClick={()=>void advanceTask(task)}>{task.status==='todo'?'بدء':'إنهاء'}</Button>}
             </div>)}</div>
           </CardContent></Card>
-          <Card><CardHeader><CardTitle>الإشعارات غير المقروءة</CardTitle></CardHeader><CardContent>
-            <div className="grid gap-2">{notifications.map(note=><div key={note.id} className="rounded-lg border p-3 text-sm"><strong>{note.title}</strong><div>{note.body}</div></div>)}</div>
+          <Card><CardHeader><CardTitle>الإشعارات غير المقروءة ({notifications.length})</CardTitle></CardHeader><CardContent>
+            <div className="grid gap-2">{notifications.length===0 && <p className="text-sm text-muted-foreground">لا توجد إشعارات غير مقروءة. / No unread notifications.</p>}{notifications.map(note=><button key={note.id} type="button" className="rounded-lg border p-3 text-right text-sm" onClick={()=>void openNotification(note)}><strong>{note.title}</strong><div>{note.body}</div></button>)}</div>
           </CardContent></Card>
         </section>
         <section className="grid gap-5 lg:grid-cols-2">
