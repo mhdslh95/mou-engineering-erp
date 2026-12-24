@@ -6,6 +6,7 @@ import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { AppModule } from './app.module';
 import { AuthService } from './auth/auth.service';
 import { ProjectPlanService } from './projects/project-plan.service';
+import { ApprovalWorkflowService } from './workflow/approval.service';
 import { isProductionLike } from './common/actor';
 import { csrfSecret } from './common/cookies';
 
@@ -33,6 +34,13 @@ async function bootstrap(): Promise<void> {
   void sweepParticipants();
   const participantExpiry = setInterval(() => { void sweepParticipants(); }, 6 * 60 * 60 * 1000);
   participantExpiry.unref();
+  const escalationMs = Number(process.env.ESCALATION_SWEEP_INTERVAL_MS ?? 3600000);
+  const sweepEscalations = () => app.get(ApprovalWorkflowService).escalateOverdue()
+    .catch((error: unknown) => logger.warn(`escalation sweep failed: ${error instanceof Error ? error.message : String(error)}`));
+  void sweepEscalations();
+  const escalationSweep = setInterval(() => { void sweepEscalations(); },
+    Number.isFinite(escalationMs) && escalationMs > 0 ? escalationMs : 3600000);
+  escalationSweep.unref();
   await app.listen(Number(process.env.API_PORT ?? 3000));
 }
 void bootstrap();
