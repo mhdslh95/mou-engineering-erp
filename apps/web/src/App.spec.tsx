@@ -84,3 +84,10 @@ describe('account security card', () => {
     expect(screen.getByLabelText('كلمة السر الحالية')).toBeInTheDocument();
   });
 });
+
+describe('totp re-enrolment', () => {
+  it('shows current-password field when TOTP is already enabled', async () => {
+    render(<App />);
+    expect(await screen.findByLabelText('كلمة السر الحالية لإعادة التفعيل')).toBeInTheDocument();
+  });
+});

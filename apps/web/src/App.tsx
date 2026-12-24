@@ -20,6 +20,8 @@ function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
+  const [reenrollPassword, setReenrollPassword] = useState('');
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   async function submit(event: FormEvent) {
@@ -149,6 +151,8 @@ export default function App() {
   const [passwordForm, setPasswordForm] = useState({ current: '', next: '', confirm: '' });
   const [totpSecret, setTotpSecret] = useState<{ secret: string; otpauthUrl: string } | null>(null);
   const [totpCode, setTotpCode] = useState('');
+  const [reenrollPassword, setReenrollPassword] = useState('');
+  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [mySessions, setMySessions] = useState<{ id: string; deviceId: string; deviceName: string | null; createdAt: string; scope: string; current?: boolean }[] | null>(null);
   const [authUsers, setAuthUsers] = useState<{ id: string; email: string; actorId: string; totpEnabled: boolean; status: string; createdAt: string }[] | null>(null);
   const [userForm, setUserForm] = useState({ email: '', actorId: '', password: '' });
@@ -788,14 +792,17 @@ export default function App() {
       : 'تعذر تغيير كلمة السر. / Could not change password.'); }
   }
   async function startTotpEnroll() {
-    try { setTotpSecret(await authApi.enrollTotp()); }
-    catch (err) { setError(isHttpError(err) ? `تعذر بدء التفعيل (${err.status}): ${err.message} / Could not start enrolment.` : 'تعذر بدء التفعيل.'); }
+    try { setTotpSecret(await authApi.enrollTotp(session.user.totpEnabled ? reenrollPassword : undefined)); }
+    catch (err) { setError(isHttpError(err) && err.status === 401
+      ? `كلمة السر الحالية غلط (${err.status}): ${err.message} / Current password is wrong.`
+      : isHttpError(err) ? `تعذر بدء التفعيل (${err.status}): ${err.message} / Could not start enrolment.` : 'تعذر بدء التفعيل.'); }
   }
   async function submitTotpVerify(event: FormEvent) {
     event.preventDefault();
     try { const result = await authApi.verifyTotp(totpCode);
-      setTotpSecret(null); setTotpCode('');
-      setNotice(`اتفعّل التحقق بخطوتين. أكواد الاسترداد: ${result.recoveryCodes.join(' ')} / Two-factor enabled. Save the recovery codes.`); }
+      setTotpSecret(null); setTotpCode(''); setReenrollPassword('');
+      setRecoveryCodes(result.recoveryCodes);
+      setNotice('اتفعّل التحقق بخطوتين. / Two-factor enabled.'); }
     catch (err) { setError(isHttpError(err) ? `الكود غلط (${err.status}): ${err.message} / Wrong code.` : 'تعذر التحقق.'); }
   }
   async function loadMySessions() {
@@ -1540,10 +1547,22 @@ export default function App() {
             </form>
             <div className="grid gap-2">
               <strong>التحقق بخطوتين / Two-factor authentication</strong>
-              {session.user.totpEnabled
-                ? <p className="text-sm text-muted-foreground">مفعّل على حسابك. / Enabled on your account.</p>
+              {recoveryCodes.length > 0 && <div className="grid gap-2 rounded-lg border border-amber-300 p-3 text-sm">
+                <strong>أكواد الاسترداد — تظهر مرة واحدة، احفظها في مكان آمن. / Recovery codes — shown once, save them.</strong>
+                <div className="grid grid-cols-2 gap-1">{recoveryCodes.map(code => <code key={code} dir="ltr">{code}</code>)}</div>
+                <div className="flex gap-2">
+                  <Button type="button" variant="outline" onClick={() => void navigator.clipboard.writeText(recoveryCodes.join('\n'))}>نسخ / Copy</Button>
+                  <Button type="button" onClick={() => setRecoveryCodes([])}>حفظتها / Saved</Button>
+                </div>
+              </div>}
+              {session.user.totpEnabled && !totpSecret
+                ? <div className="grid gap-2">
+                    <p className="text-sm text-muted-foreground">مفعّل على حسابك. / Enabled on your account.</p>
+                    <Input aria-label="كلمة السر الحالية لإعادة التفعيل" type="password" placeholder="كلمة السر الحالية لإعادة التفعيل / Current password to re-enrol" value={reenrollPassword} onChange={e => setReenrollPassword(e.target.value)} />
+                    <Button type="button" variant="outline" onClick={() => void startTotpEnroll()}>إعادة التفعيل / Re-enrol</Button>
+                  </div>
                 : <div className="grid gap-2">
-                    <p className="text-sm text-muted-foreground">غير مفعّل. / Not enabled.</p>
+                    {!session.user.totpEnabled && <p className="text-sm text-muted-foreground">غير مفعّل. / Not enabled.</p>}
                     {!totpSecret && <Button type="button" onClick={() => void startTotpEnroll()}>بدء التفعيل / Start enrolment</Button>}
                     {totpSecret && <div className="grid gap-2 text-sm">
                       <span>ضيف السر ده في تطبيق المصادقة: <code dir="ltr">{totpSecret.secret}</code></span>

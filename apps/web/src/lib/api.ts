@@ -134,8 +134,8 @@ export const authApi = {
   async revokeSession(id: string): Promise<unknown> {
     return request(`/auth/sessions/${id}`, { method: 'DELETE' });
   },
-  async enrollTotp(): Promise<{ secret: string; otpauthUrl: string }> {
-    return request('/auth/totp/enroll', { method: 'POST', body: JSON.stringify({}) });
+  async enrollTotp(currentPassword?: string): Promise<{ secret: string; otpauthUrl: string }> {
+    return request('/auth/totp/enroll', { method: 'POST', body: JSON.stringify(currentPassword ? { currentPassword } : {}) });
   },
   async verifyTotp(code: string): Promise<{ totpEnabled: boolean; recoveryCodes: string[] }> {
     const result = await request<{ totpEnabled: boolean; recoveryCodes: string[] }>('/auth/totp/verify', {
