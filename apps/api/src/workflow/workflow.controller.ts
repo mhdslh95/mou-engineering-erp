@@ -7,6 +7,7 @@ import { legalEntityId, optionalUuid } from '../common/legal-entity-id';
 @ApiTags('workflow') @Controller() export class WorkflowController{
  constructor(private readonly service:WorkflowService){}
  @RequirePermission('tasks.read') @Get('tasks') list(@Query('legalEntityId') e?:string,@Query('status') status?:string,@Query('assigneeId') assigneeId?:string,@Query('projectId') projectId?:string){return this.service.list(legalEntityId(e),{status,assigneeId,projectId:optionalUuid(projectId,'projectId')});}
+ @RequirePermission('tasks.read') @Get('tasks/mine') mine(@Query('legalEntityId') e:string|undefined,@Query('status') status:string|undefined,@CurrentActor() actor:Actor){return this.service.list(legalEntityId(e),{status,assigneeId:actor.id});}
  @RequirePermission('tasks.write') @Post('tasks') create(@Body() dto:CreateWorkflowTaskDto,@CurrentActor() actor:Actor){return this.service.create(dto,actor);}
  @RequirePermission('tasks.write') @Patch('tasks/:id') update(@Param('id',ParseUUIDPipe) id:string,@Body() dto:UpdateWorkflowTaskDto,@CurrentActor() actor:Actor){return this.service.update(id,dto,actor);}
  @RequirePermission('tasks.read') @Get('tasks/:id/comments') comments(@Param('id',ParseUUIDPipe) id:string,@Query('legalEntityId') e?:string){return this.service.listComments(id,legalEntityId(e));}

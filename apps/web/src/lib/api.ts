@@ -2,6 +2,11 @@ import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Cur
 
 import { csrfToken, deviceId, getAccessToken, getSession, setSession, type Session } from './auth';
 
+export interface ApprovalInboxItem {
+  id: string; legalEntityId: string; documentType: string; amount: number | null; currency: string | null;
+  status: string; currentSequence: number; startedBy: string; createdAt: string;
+  stepNameAr: string; stepNameEn: string;
+}
 const baseUrl = import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:3000/api/v1';
 // The legal entity for login comes from deployment configuration, never from a
 // pre-authentication entity list (that would leak the company's structure).
@@ -134,6 +139,15 @@ export const api = {
   createTask: (body: unknown) => request<WorkflowTask>('/tasks', { method: 'POST', body: JSON.stringify(body) }),
   updateTask: (id: string, body: unknown) => request<WorkflowTask>(`/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(body) }),
   notifications: (legalEntityId: string) => request<AppNotification[]>(`/notifications?legalEntityId=${encodeURIComponent(legalEntityId)}&unreadOnly=true`),
+  markNotificationRead: (id: string, legalEntityId: string) => request<AppNotification>(`/notifications/${id}/read`, { method: 'POST', body: JSON.stringify({ legalEntityId }) }),
+  approvalsInbox: (legalEntityId: string) => request<ApprovalInboxItem[]>(`/approvals/inbox?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  myTasks: (legalEntityId: string) => request<WorkflowTask[]>(`/tasks/mine?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  decideApproval: (id: string, legalEntityId: string, action: 'approve' | 'reject' | 'return', reason?: string) =>
+    request(`/workflow-instances/${id}/decisions`, {
+      method: 'POST',
+      body: JSON.stringify({ legalEntityId, action, ...(reason ? { reason } : {}) }),
+      headers: { 'x-confirm-action': 'approve', 'x-confirm-target': id, 'x-idempotency-key': newIdempotencyKey() },
+    }),
   auditEvents: (legalEntityId: string) => request<AuditPage>(`/audit-events?legalEntityId=${encodeURIComponent(legalEntityId)}&limit=30&offset=0`),
   numberingRules: (legalEntityId: string) => request<NumberingRule[]>(`/numbering-rules?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createNumberingRule: (body: unknown) => request<NumberingRule>('/numbering-rules', { method: 'POST', body: JSON.stringify(body) }),

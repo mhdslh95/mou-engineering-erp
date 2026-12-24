@@ -181,6 +181,34 @@ export class ApprovalWorkflowService {
     return rows.map((r) => this.mapInstance(r));
   }
 
+
+  /** Pending requests the current actor can actually decide in this entity:
+   *  running, current step assigned to the actor / their role / them as
+   *  substitute, amount inside the step band, and not started by them
+   *  (separation of requester and approver). Read-only; decide() re-checks
+   *  every rule, so this list can never grant a decision the engine refuses. */
+  async inbox(entity: string, actor: Actor) {
+    const { rows } = await this.db.query<Row>(
+      `SELECT i.*, s.name_ar AS step_name_ar, s.name_en AS step_name_en,
+              s.assignee_type, s.assignee_id
+       FROM workflow_instances i
+       JOIN workflow_steps s ON s.workflow_id=i.workflow_id AND s.sequence=i.current_sequence
+       WHERE i.legal_entity_id=$1::uuid AND i.status='running' AND i.started_by<>$2
+         AND (s.substitute_actor_id=$2
+              OR (s.assignee_type='actor' AND s.assignee_id=$2)
+              OR (s.assignee_type='role' AND EXISTS(
+                    SELECT 1 FROM role_assignments a JOIN roles r ON r.id=a.role_id AND r.status='active'
+                    WHERE a.legal_entity_id=i.legal_entity_id AND a.actor_id=$2 AND a.status='active' AND r.code=s.assignee_id)))
+         AND (s.min_amount IS NULL OR (i.amount IS NOT NULL AND i.amount>=s.min_amount))
+         AND (s.max_amount IS NULL OR (i.amount IS NOT NULL AND i.amount<=s.max_amount))
+       ORDER BY i.created_at ASC LIMIT 200`, [entity, actor.id]);
+    return rows.map((r) => ({
+      ...this.mapInstance(r),
+      stepNameAr: String(r.step_name_ar), stepNameEn: String(r.step_name_en),
+      assigneeType: String(r.assignee_type), assigneeId: String(r.assignee_id),
+    }));
+  }
+
   /** Approve, reject, or return the current step. Reject and return require a written reason. */
   async decide(instanceId: string, input: WorkflowDecisionDto, actor: Actor) {
     return this.db.transaction(async (c) => {
@@ -205,7 +233,7 @@ export class ApprovalWorkflowService {
         if (!roleRows[0] && step.substituteActorId !== actor.id) throw new ForbiddenException('This step is assigned to another role');
       }
       if (actor.id === instance.startedBy && input.action === 'approve') {
-        throw new ForbiddenException('The requester cannot approve their own request');
+        throw new ConflictException('The requester cannot approve their own request');
       }
       const hasBand = step.minAmount != null || step.maxAmount != null;
       if (hasBand && instance.amount == null) throw new BadRequestException('This step has an amount band, so the request needs an amount');
