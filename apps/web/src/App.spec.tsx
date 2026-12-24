@@ -36,7 +36,7 @@ vi.mock('./lib/api', () => ({ isHttpError: () => false, configuredLegalEntityId:
 describe('App', () => {
   it('renders the projects vertical in Arabic RTL UI', async () => {
     render(<App />);
-    expect(await screen.findByText('مشروع اختبار')).toBeInTheDocument();
+    expect((await screen.findAllByText('مشروع اختبار'))[0]).toBeInTheDocument();
     expect(screen.getByText('مزامنة Offline')).toBeInTheDocument();
     expect(await screen.findByText(/payment/)).toBeInTheDocument();
     expect(screen.getByText(/لا توجد مهام مسندة إليك/)).toBeInTheDocument();
@@ -52,6 +52,9 @@ describe('App', () => {
     expect(screen.getByText(/أهلًا/)).toBeInTheDocument();
     expect(screen.getByText(/موافقات مستنية قرارك/)).toBeInTheDocument();
     expect(screen.getByText(/آخر النشاط/)).toBeInTheDocument();
+    expect(screen.getByText(/المهام · Tasks/)).toBeInTheDocument();
+    expect(screen.getByText(/الإشعارات · Notifications/)).toBeInTheDocument();
+    expect(screen.getByLabelText('فلتر حالة المهمة')).toBeInTheDocument();
     expect(screen.getByText('معاينة / Preview')).toBeInTheDocument();
     expect(document.querySelector('main')).not.toBeNull();
     expect(document.querySelector('h1')).not.toBeNull();
