@@ -15,6 +15,15 @@ async function duplicateCode<T>(label: string, code: string, work: () => Promise
 export class OrganizationService {
   constructor(private readonly repo: OrganizationRepository, private readonly db: DatabaseService) {}
   listLegalEntities(){return this.repo.listLegalEntities();}
+  async getSelfApproval(id:string){const {rows}=await this.db.query<{allow_self_approval:boolean}>('SELECT allow_self_approval FROM legal_entities WHERE id=$1::uuid',[id]);if(!rows[0])throw new NotFoundException('Legal entity not found');return {id,allowSelfApproval:rows[0].allow_self_approval===true};}
+  async setSelfApproval(id:string,allowSelfApproval:boolean,actor:Actor){return this.db.transaction(async c=>{
+    const {rows}=await c.query<{allow_self_approval:boolean}>('SELECT allow_self_approval FROM legal_entities WHERE id=$1::uuid',[id]);
+    if(!rows[0])throw new NotFoundException('Legal entity not found');
+    const before=rows[0].allow_self_approval===true;
+    await c.query('UPDATE legal_entities SET allow_self_approval=$2 WHERE id=$1::uuid',[id,allowSelfApproval]);
+    await this.repo.audit(actor,id,'legal_entity.self_approval_changed','legal_entity',id,{allowSelfApproval:before},{allowSelfApproval},c);
+    return {id,allowSelfApproval};
+  });}
   async getLegalEntity(id:string){const e=await this.repo.getLegalEntity(id);if(!e)throw new NotFoundException('Legal entity not found');return e;}
   createLegalEntity(input:CreateLegalEntityInput,actor:Actor){return duplicateCode('Legal entity',input.code,()=>this.db.transaction(async c=>{const e=await this.repo.createLegalEntity(input,c);await this.repo.audit(actor,e.id,'legal_entity.created','legal_entity',e.id,null,e,c);return e;}));}
   updateLegalEntity(id:string,input:UpdateLegalEntityInput,actor:Actor){return this.db.transaction(async c=>{
