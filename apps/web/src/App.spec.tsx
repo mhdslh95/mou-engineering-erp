@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 vi.mock('./lib/auth', () => ({
   getSession: () => ({ sessionId: 's1', scope: 'full', accessToken: 'a', refreshToken: 'r', user: { id: 'u1', legalEntityId: 'e1', actorId: 'manager-1', email: 'm@example.com', totpEnabled: true } }),
@@ -104,8 +104,8 @@ describe('print documents', () => {
     render(<App />);
     const buttons = await screen.findAllByText('طباعة / Print');
     fireEvent.click(buttons[0]);
+    await waitFor(() => expect(document.querySelector('.print-sheet')).not.toBeNull());
     const sheet = document.querySelector('.print-sheet');
-    expect(sheet).not.toBeNull();
     expect(sheet?.textContent).toContain('PO-001');
     expect(sheet?.textContent).toContain('مورد تجريبي');
     fireEvent.click(screen.getByText('إغلاق / Close'));
