@@ -624,6 +624,33 @@ export default function App() {
         {error && <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-red-800 dark:bg-red-950 dark:text-red-100">{error}</div>}
         {notice && <div role="status" aria-live="polite" className="rounded-lg border border-emerald-300 bg-emerald-50 p-4 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-100">{notice}</div>}
 
+        <section aria-label="الرئيسية" className="grid gap-4">
+          <div><h2 className="text-lg font-bold">أهلًا {session.user.email}</h2>
+            <p className="text-sm text-muted-foreground">{entities.find(e => e.id === selectedEntityId)?.nameAr ?? 'اختر كيانًا قانونيًا'} · Home</p></div>
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {([
+              ['مشاريع نشطة / Active projects', projects.filter(p => p.status === 'active').length, 'section-projects'],
+              ['موافقات مستنية قرارك / Pending approvals', inbox.length, 'section-approvals'],
+              ['مهامي المفتوحة / My open tasks', myTasks.filter(task => task.status === 'todo' || task.status === 'in_progress').length, 'section-approvals'],
+              ['إشعارات غير مقروءة / Unread notifications', notifications.length, 'section-approvals'],
+              ['طلبات شراء مسودة أو مستنية / Draft or pending purchase requests', purchaseRequests.filter(r => r.status === 'draft' || r.status === 'submitted').length, 'section-purchase-requests'],
+              ['المستندات / Documents', documents.length, 'section-documents'],
+            ] as [string, number, string][]).map(([label, value, target]) => (
+              <button key={label} type="button" onClick={() => document.getElementById(target)?.scrollIntoView({ behavior: 'smooth' })}
+                className="rounded-lg border bg-card p-5 text-right shadow-sm hover:bg-muted">
+                <p className="text-sm text-muted-foreground">{label}</p><p className="text-3xl font-bold">{value}</p>
+              </button>
+            ))}
+          </div>
+          {inboxError && <p role="alert" className="text-sm text-red-700">{inboxError}</p>}
+          <Card><CardHeader><CardTitle>آخر النشاط · Recent activity</CardTitle></CardHeader><CardContent>
+            {auditEvents.length === 0
+              ? <p className="text-sm text-muted-foreground">لا نشاط مسجل بعد. / No activity yet.</p>
+              : <div className="grid gap-2">{auditEvents.slice(0, 5).map(event => (
+                  <div key={event.id} className="rounded-lg border p-3 text-sm">{event.action} · {event.entityType} · {event.actorId} · {event.createdAt?.slice(0, 16).replace('T', ' ')}</div>))}</div>}
+          </CardContent></Card>
+        </section>
+
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {([
             ['إجمالي المشروعات', stats.total, FolderKanban], ['مشروعات نشطة', stats.active, Building2],
@@ -637,7 +664,7 @@ export default function App() {
         </section>
 
         <section className="grid gap-5 lg:grid-cols-[1.4fr_1fr]">
-          <Card>
+          <Card id="section-projects">
             <CardHeader className="gap-3">
               <div className="flex items-center justify-between"><CardTitle>المشروعات</CardTitle>
                 <Button variant="outline" onClick={() => void refresh()}><RefreshCw />تحديث</Button></div>
@@ -854,7 +881,7 @@ export default function App() {
           </CardContent></Card>
         </section>
         <section className="grid gap-5 lg:grid-cols-2">
-          <Card><CardHeader><CardTitle>المستندات</CardTitle></CardHeader><CardContent>
+          <Card id="section-documents"><CardHeader><CardTitle>المستندات</CardTitle></CardHeader><CardContent>
             <form className="grid gap-3" onSubmit={submitDocument}>
               <Input aria-label="نوع المستند" required placeholder="نوع المستند" value={documentForm.documentType} onChange={e=>setDocumentForm({...documentForm,documentType:e.target.value})} />
               <Input aria-label="العنوان بالعربية" required placeholder="العنوان بالعربية" value={documentForm.titleAr} onChange={e=>setDocumentForm({...documentForm,titleAr:e.target.value})} />
@@ -981,7 +1008,7 @@ export default function App() {
                 {importResult.rows.filter(r => !r.ok).map(r => <p key={r.line} role="alert" className="text-red-700">سطر {r.line}: {r.error}</p>)}</div>}
             </div>
           </CardContent></Card>
-          <Card><CardHeader><CardTitle>طلبات الشراء · Purchase requests</CardTitle></CardHeader><CardContent>
+          <Card id="section-purchase-requests"><CardHeader><CardTitle>طلبات الشراء · Purchase requests</CardTitle></CardHeader><CardContent>
             {purchaseRequests.length === 0 && <p className="text-sm text-muted-foreground">لا توجد طلبات شراء. / No purchase requests.</p>}
             <div className="grid gap-2">{purchaseRequests.map(pr => <div key={pr.id} className="grid gap-2 rounded-lg border p-3 text-sm">
               <span>{pr.documentNumber ?? 'مسودة'} · {pr.description}</span>
@@ -1006,7 +1033,7 @@ export default function App() {
           </CardContent></Card>
         </section>
         <section className="grid gap-5 lg:grid-cols-2">
-          <Card><CardHeader><CardTitle>الموافقات والمهام · Approvals inbox</CardTitle></CardHeader><CardContent>
+          <Card id="section-approvals"><CardHeader><CardTitle>الموافقات والمهام · Approvals inbox</CardTitle></CardHeader><CardContent>
             {inboxError && <p className="text-sm text-muted-foreground">{inboxError}</p>}
             {!inboxError && inbox.length === 0 && <p className="text-sm text-muted-foreground">لا توجد موافقات معلقة. / No pending approvals.</p>}
             <div className="grid gap-2">{inbox.map(item => {
