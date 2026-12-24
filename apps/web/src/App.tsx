@@ -1396,7 +1396,8 @@ export default function App() {
               <Button type="submit">تسجيل دفع / Record payment</Button>
             </form>
           </CardContent></Card>
-<Card id="section-purchase-orders"><CardHeader><CardTitle>أوامر الشراء · Purchase orders</CardTitle></CardHeader><CardContent>
+<div className="flex flex-wrap gap-2"><Input type="date" aria-label="تاريخ الاستلام" value={receiptDate} onChange={e => setReceiptDate(e.target.value)} /><Input aria-label="ملاحظات الاستلام" placeholder="ملاحظات الاستلام / Receipt notes" value={receiptNotes} onChange={e => setReceiptNotes(e.target.value)} /></div>
+        <Card id="section-purchase-orders"><CardHeader><CardTitle>أوامر الشراء · Purchase orders</CardTitle></CardHeader><CardContent>
             <select aria-label="فلتر حالة أمر الشراء" className="mb-3 h-10 rounded-md border bg-background px-3 text-sm" value={orderStatusFilter} onChange={e => setOrderStatusFilter(e.target.value)}>
               <option value="">كل الحالات</option>{['draft', 'issued', 'cancelled'].map(s => <option key={s} value={s}>{s}</option>)}
             </select>
@@ -1415,7 +1416,7 @@ export default function App() {
                           setNotice(`تم الاستلام / Received ${receipt.documentNumber ?? ''} ${receipt.receivedOn}`);
                           setPrintDoc({ title: 'إيصال استلام / Goods receipt', number: receipt.documentNumber ?? receipt.id.slice(0, 8), date: receipt.receivedOn, supplier: parties.find(pt => pt.id === order.supplierPartyId)?.nameAr ?? order.supplierPartyId, status: receipt.status, description: '', amount: order.total, currency: order.currency, lines: receipt.lines });
                         } catch (err) { setError(isHttpError(err) ? `تعذر الاستلام (${err.status}): ${err.message}` : 'تعذر الاستلام.'); }
-                      })()>استلام / Receive</Button>}
+                      })()}>استلام / Receive</Button>}
                       {receipts.filter(r => r.purchaseOrderId === order.id && r.status === 'received').map(r => <span key={r.id} className="flex items-center gap-2 text-sm">مستلم · {r.documentNumber ?? 'بدون رقم'} · {r.receivedOn}
                         <Button type="button" variant="outline" onClick={() => void (async () => {
                           const reason = window.prompt('سبب إلغاء الاستلام / Reason') ?? '';
