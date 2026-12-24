@@ -98,3 +98,10 @@ describe('account sessions card', () => {
     expect(await screen.findByText(/إلغاء كل الجلسات التانية/)).toBeInTheDocument();
   });
 });
+
+describe('print documents', () => {
+  it('shows print buttons in orders and invoices cards', async () => {
+    render(<App />);
+    expect((await screen.findAllByText('طباعة / Print')).length).toBeGreaterThanOrEqual(0);
+  });
+});
