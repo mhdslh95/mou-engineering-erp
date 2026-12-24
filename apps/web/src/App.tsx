@@ -125,6 +125,10 @@ export default function App() {
   const [branches, setBranches] = useState<Branch[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [parties, setParties] = useState<Party[]>([]);
+  const [statementPartyId, setStatementPartyId] = useState('');
+  const [statementFrom, setStatementFrom] = useState('');
+  const [statementTo, setStatementTo] = useState('');
+  const [statement, setStatement] = useState<{ restricted: boolean; orders: { id: string; documentNumber: string | null; amount: number; currency: string; status: string; date: string }[]; invoices: { id: string; supplierInvoiceNumber: string; amount: number; currency: string; status: string; date: string }[]; payments: { id: string; documentNumber: string | null; amount: number; currency: string; status: string; date: string }[]; totals: { currency: string; ordersTotal: number; invoicesTotal: number; paymentsTotal: number; balance: number }[] } | null>(null);
   const [selectedParty, setSelectedParty] = useState<Party | null>(null);
   const [partyContacts, setPartyContacts] = useState<PartyContact[]>([]);
   const [countries, setCountries] = useState<Country[]>([]);
@@ -701,6 +705,12 @@ export default function App() {
       setDocPolicy(saved); setNotice('اتحفظت سياسة المستندات. / Document policy saved.'); }
     catch (err) { setError(isHttpError(err) ? `رفض السيرفر حفظ السياسة (${err.status}): ${err.message} / Server rejected the policy.` : 'تعذر حفظ السياسة. / Could not save policy.'); }
   }
+
+  async function loadStatement() {
+    if (!statementPartyId || !selectedEntityId) return;
+    try { setStatement(await api.supplierStatement(statementPartyId, selectedEntityId, statementFrom || undefined, statementTo || undefined)); }
+    catch (err) { setError(isHttpError(err) ? `تعذر تحميل كشف الحساب (${err.status}): ${err.message} / Could not load statement.` : 'تعذر تحميل كشف الحساب.'); }
+  }
   async function openNotification(note: AppNotification) {
     try {
       await api.markNotificationRead(note.id, selectedEntityId);
@@ -897,7 +907,29 @@ export default function App() {
           </CardContent></Card>
         </section>
         <section className="grid gap-5 lg:grid-cols-2">
-          <Card><CardHeader><CardTitle>الأطراف</CardTitle></CardHeader><CardContent>
+                    <Card id="section-supplier-statement"><CardHeader><CardTitle>كشف حساب المورد · Supplier statement</CardTitle></CardHeader><CardContent>
+            <div className="mb-3 flex flex-wrap gap-2">
+              <select aria-label="مورد كشف الحساب" className="h-10 rounded-md border bg-background px-3 text-sm" value={statementPartyId} onChange={e => setStatementPartyId(e.target.value)}>
+                <option value="">اختر موردًا / Supplier</option>{parties.map(party => <option key={party.id} value={party.id}>{party.nameAr}</option>)}
+              </select>
+              <Input aria-label="كشف الحساب من تاريخ" type="date" value={statementFrom} onChange={e => setStatementFrom(e.target.value)} />
+              <Input aria-label="كشف الحساب إلى تاريخ" type="date" value={statementTo} onChange={e => setStatementTo(e.target.value)} />
+              <Button type="button" onClick={() => void loadStatement()}>عرض الكشف / Show</Button>
+            </div>
+            {statement?.restricted && <p role="alert" className="text-sm text-red-700">لا توجد صلاحية مالية لهذا الحساب. / No finance permission for this account.</p>}
+            {statement && !statement.restricted && statement.totals.length === 0 &&
+              <p className="text-sm text-muted-foreground">لا حركة لهذا المورد. / No activity for this supplier.</p>}
+            {statement?.totals.map(total => <div key={total.currency} className="mb-2 grid gap-1 rounded-lg border p-3 text-sm">
+              <strong>{total.currency}</strong>
+              <span>أوامر {total.ordersTotal} · فواتير معتمدة {total.invoicesTotal} · مدفوعات {total.paymentsTotal} · الرصيد {total.balance}</span>
+            </div>)}
+            {statement && !statement.restricted && <div className="grid gap-1 text-sm">
+              {statement.orders.map(o => <span key={o.id}>أمر شراء {o.documentNumber ?? o.id.slice(0, 8)} · {o.date} · {o.amount} {o.currency} <Badge>{o.status}</Badge></span>)}
+              {statement.invoices.map(inv => <span key={inv.id}>فاتورة {inv.supplierInvoiceNumber} · {inv.date} · {inv.amount} {inv.currency} <Badge>{inv.status}</Badge></span>)}
+              {statement.payments.map(pay => <span key={pay.id}>دفع {pay.documentNumber ?? pay.id.slice(0, 8)} · {pay.date} · {pay.amount} {pay.currency} <Badge>{pay.status}</Badge></span>)}
+            </div>}
+          </CardContent></Card>
+<Card><CardHeader><CardTitle>الأطراف</CardTitle></CardHeader><CardContent>
             <form className="grid gap-3" onSubmit={submitParty}>
               <Input aria-label="الكود" required placeholder="الكود" value={partyForm.code} onChange={e=>setPartyForm({...partyForm,code:e.target.value})} />
               <Input aria-label="الاسم بالعربية" required placeholder="الاسم بالعربية" value={partyForm.nameAr} onChange={e=>setPartyForm({...partyForm,nameAr:e.target.value})} />

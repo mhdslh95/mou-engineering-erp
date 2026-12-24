@@ -64,6 +64,7 @@ describe('App', () => {
     expect(screen.getByText(/المدفوعات · Payments/)).toBeInTheDocument();
     expect(screen.getByText(/فواتير الموردين · Supplier invoices/)).toBeInTheDocument();
     expect(await screen.findByText(/سياسة المستندات · Document policy/)).toBeInTheDocument();
+    expect(screen.getByText(/كشف حساب المورد · Supplier statement/)).toBeInTheDocument();
     expect(await screen.findByText(/الملخص المالي/)).toBeInTheDocument();
     expect(screen.getByText('معاينة / Preview')).toBeInTheDocument();
     expect(document.querySelector('main')).not.toBeNull();
