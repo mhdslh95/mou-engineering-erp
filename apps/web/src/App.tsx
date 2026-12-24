@@ -2,7 +2,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Building2, CloudOff, FolderKanban, MapPin, Moon, Plus, RefreshCw, Search, Sun, Wifi, type LucideIcon } from 'lucide-react';
 import { permissionCatalog } from './lib/permissions';
 import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditEvent, SearchResult, Employee, Role, RoleAssignment, UserProfile, CostCenter, NumberingRule, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
-import { api, authApi, configuredLegalEntityId, isHttpError, type ApprovalInboxItem, type DocumentLink, type DocumentShare, type PurchaseRequest, type ProjectDashboard, type ProjectParticipant, type ProjectPhase } from './lib/api';
+import { api, authApi, configuredLegalEntityId, isHttpError, type ApprovalInboxItem, type DocumentLink, type DocumentShare, type PurchaseRequest, type ProjectDashboard, type ProjectParticipant, type ProjectPhase , exportAuditCsv } from './lib/api';
 import { getSession, onSessionChange, type Session } from './lib/auth';
 import { enqueue, loadQueue, removeOperations } from './lib/offline-queue';
 import { Button } from './components/ui/button';
@@ -753,11 +753,24 @@ export default function App() {
       setError(isHttpError(err) && err.status === 403 ? 'لا توجد صلاحية سجل النشاط (audit.read). / No audit.read permission.'
         : isHttpError(err) ? `تعذر تحميل سجل النشاط (${err.status}): ${err.message}` : 'تعذر تحميل سجل النشاط.'); }
   }
-  function exportActivityCsv() {
-    const params = new URLSearchParams({ legalEntityId: selectedEntityId });
-    for (const [key, value] of Object.entries(activityFilters)) if (value) params.set(key, value);
-    window.open(`/api/v1/audit-events/export.csv?${params.toString()}`, '_blank');
-    setNotice('بدأ تنزيل CSV بنفس الفلترة؛ لو النتيجة كبيرة قد تكون مقتطعة (X-Truncated). / CSV download started; large results may be truncated.');
+  async function exportActivityCsv() {
+    try {
+      const { blob, truncated, total, filename } = await exportAuditCsv(selectedEntityId, {
+        entityType: activityFilters.entityType || undefined, action: activityFilters.action || undefined,
+        actorId: activityFilters.actorId || undefined, from: activityFilters.from || undefined,
+        to: activityFilters.to || undefined });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url; link.download = filename ?? 'audit-events.csv';
+      document.body.appendChild(link); link.click(); link.remove();
+      URL.revokeObjectURL(url);
+      setNotice(truncated
+        ? `نزل ملف CSV لكن النتيجة مقتطعة${total !== null ? ` من إجمالي ${total}` : ''}. / CSV downloaded but truncated${total !== null ? ` of ${total} total` : ''}.`
+        : 'نزل ملف CSV بنفس الفلترة. / CSV downloaded with the same filters.');
+    } catch (err) {
+      setError(isHttpError(err) && err.status === 403 ? 'لا توجد صلاحية سجل النشاط (audit.read). / No audit.read permission.'
+        : isHttpError(err) ? `تعذر تصدير CSV (${err.status}): ${err.message} / CSV export failed.` : 'تعذر تصدير CSV. / CSV export failed.');
+    }
   }
   async function openNotification(note: AppNotification) {
     try {
@@ -1456,7 +1469,7 @@ export default function App() {
               <Input aria-label="النشاط من تاريخ" type="date" value={activityFilters.from} onChange={e => setActivityFilters({ ...activityFilters, from: e.target.value })} />
               <Input aria-label="النشاط إلى تاريخ" type="date" value={activityFilters.to} onChange={e => setActivityFilters({ ...activityFilters, to: e.target.value })} />
               <Button type="button" onClick={() => void loadActivity(0)}>تطبيق الفلتر / Filter</Button>
-              <Button type="button" variant="outline" onClick={exportActivityCsv}>تصدير CSV / Export CSV</Button>
+              <Button type="button" variant="outline" onClick={() => void exportActivityCsv()}>تصدير CSV / Export CSV</Button>
             </div>
             {(activityRows ?? auditEvents).length === 0
               ? <p className="text-sm text-muted-foreground">لا أحداث مطابقة. / No matching events.</p>

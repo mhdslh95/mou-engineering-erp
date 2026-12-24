@@ -138,6 +138,27 @@ export const authApi = {
   },
 };
 
+
+export async function exportAuditCsv(legalEntityId: string, filters: { entityType?: string; action?: string; actorId?: string; from?: string; to?: string }): Promise<{ blob: Blob; truncated: boolean; total: number | null; filename: string | null }> {
+  const params = new URLSearchParams({ legalEntityId });
+  for (const [key, value] of Object.entries(filters)) if (value) params.set(key, value);
+  const attempt = async () => {
+    const accessToken = getAccessToken();
+    return fetch(`${baseUrl}/audit-events/export.csv?${params.toString()}`, {
+      credentials: 'include',
+      headers: { ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}) },
+    });
+  };
+  let response = await attempt();
+  if (response.status === 401 && await refreshSession()) response = await attempt();
+  if (!response.ok) throw new HttpError(response.status, errorMessage(response.status, await response.text()));
+  const disposition = response.headers.get('Content-Disposition') ?? '';
+  const filename = /filename="?([^";]+)"?/.exec(disposition)?.[1] ?? null;
+  const totalHeader = response.headers.get('X-Total-Count');
+  return { blob: await response.blob(), truncated: response.headers.get('X-Truncated') === 'true',
+    total: totalHeader === null ? null : Number(totalHeader), filename };
+}
+
 export const api = {
   legalEntities: () => request<LegalEntity[]>('/legal-entities'),
   createLegalEntity: (body: unknown) => request<LegalEntity>('/legal-entities', { method: 'POST', body: JSON.stringify(body) }),
