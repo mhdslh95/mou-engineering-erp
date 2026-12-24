@@ -1409,7 +1409,7 @@ export default function App() {
               <span>{pr.amount} {pr.currency} · الطالب {pr.requestedBy} <Badge>{pr.status}</Badge></span>
               <div className="flex gap-2">
                 {(pr.status === 'draft' || pr.status === 'returned') && <Button type="button" onClick={() => void actOnPurchaseRequest(pr, 'submit')}>تقديم للموافقة</Button>}
-                {(pr.status === 'draft' || pr.status === 'returned') && <Button type="button" variant="outline" onClick={() => void actOnPurchaseRequest(pr, 'cancel')}>إلغاء</Button>}
+                {(pr.status === 'draft' || pr.status === 'returned' || (pr.status === 'approved' && !purchaseOrders.some(o => o.purchaseRequestId === pr.id && (o.status === 'draft' || o.status === 'issued')))) && <Button type="button" variant="outline" onClick={() => { if (pr.status !== 'approved' || window.confirm('إلغاء طلب معتمد؟ / Cancel approved request?')) void actOnPurchaseRequest(pr, 'cancel'); }}>إلغاء / Cancel</Button>}
               </div>
             </div>)}</div>
           </CardContent></Card>
