@@ -147,7 +147,8 @@ describe('purchases report', () => {
     render(<App />);
     expect(await screen.findByText(/تقرير المشتريات/)).toBeInTheDocument();
     expect(screen.getByText('تصدير CSV أوامر')).toBeInTheDocument();
-    fireEvent.click(screen.getByText('طباعة التقرير / Print report'));
+    expect(await screen.findByText(/أوامر الشراء: 1/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByText('طباعة التقرير / Print report'));
     expect(document.querySelector('.print-sheet')).not.toBeNull();
   });
 });
