@@ -111,7 +111,14 @@ export class AuthService {
     if (user?.locked_until && new Date(String(user.locked_until)) > new Date()) throw new UnauthorizedException('Account temporarily locked; try later');
     if (!user || !(await argon2.verify(String(user.password_hash), input.password))) return fail();
     const admin = await this.isAdmin(user);
-    if (admin && !user.totp_enabled) {
+    // Temporary environment switch: only the exact value 'off' waives the
+    // admin TOTP enrolment requirement; unset or anything else means 'on'.
+    // Users with TOTP already enabled always still need their code.
+    const totpWaived = admin && !user.totp_enabled && process.env.TOTP_ADMIN_ENFORCEMENT === 'off';
+    if (totpWaived) {
+      await this.audit(String(user.legal_entity_id), String(user.actor_id), 'user.login_totp_waived', String(user.id), { deviceId: input.deviceId });
+    }
+    if (admin && !user.totp_enabled && !totpWaived) {
       const enrollment = await this.beginTotpEnrollment(String(user.id));
       const session = await this.issueSession(user, input.deviceId, input.deviceName, 'totp_enrolment');
       return { ...session, totpEnrollmentRequired: true, totpSecret: enrollment.secret, otpauthUrl: enrollment.otpauthUrl };
