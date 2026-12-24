@@ -128,7 +128,7 @@ export const authApi = {
   async changePassword(currentPassword: string, newPassword: string): Promise<unknown> {
     return request('/auth/change-password', { method: 'POST', body: JSON.stringify({ currentPassword, newPassword }) });
   },
-  async sessions(): Promise<{ id: string; deviceId: string; deviceName: string | null; createdAt: string; scope: string; current?: boolean }[]> {
+  async sessions(): Promise<{ id: string; deviceId: string; deviceName: string | null; createdAt: string; scope: string; current?: boolean; revokedAt: string | null; lastSeenAt: string | null }[]> {
     return request('/auth/sessions');
   },
   async revokeOtherSessions(): Promise<{ revoked: number }> {
