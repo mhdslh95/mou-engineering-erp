@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { randomUUID } from 'crypto';
 import { DatabaseService, Queryable } from '../database/database.service';
 import type { Actor } from '../common/actor';
@@ -24,6 +24,7 @@ export interface WorkflowInstance {
 
 @Injectable()
 export class ApprovalWorkflowService {
+  private readonly logger = new Logger(ApprovalWorkflowService.name);
   constructor(private readonly db: DatabaseService) {}
 
   private mapStep(r: Row): WorkflowStep {
@@ -264,5 +265,58 @@ export class ApprovalWorkflowService {
       await this.audit(actor, instance.legalEntityId, `workflow.${input.action}`, 'workflow_instance', instanceId, instance, after, c);
       return after;
     });
+  }
+
+  /**
+   * Escalation sweep: notify the step's escalation actor once per request
+   * per step when the current step has waited longer than
+   * escalation_after_hours. Step age runs from the last workflow action on
+   * the current sequence, or the instance updated_at when there is none.
+   * Deduplication and concurrency safety come from the unique constraint on
+   * workflow_escalations(instance_id, sequence): only the sweep that inserts
+   * the row notifies and audits. No authority rule or decision changes.
+   */
+  async escalateOverdue(now = new Date()): Promise<number> {
+    const { rows } = await this.db.query<Row>(
+      `SELECT i.*, s.escalation_after_hours, s.escalation_actor_id,
+              COALESCE((SELECT MAX(a.created_at) FROM workflow_actions a
+                        WHERE a.instance_id=i.id AND a.sequence=i.current_sequence),
+                       i.updated_at) AS step_since
+       FROM workflow_instances i
+       JOIN workflow_steps s ON s.workflow_id=i.workflow_id AND s.sequence=i.current_sequence
+       WHERE i.status='running' AND s.escalation_after_hours IS NOT NULL
+       ORDER BY i.created_at ASC LIMIT 500`);
+    let escalated = 0;
+    for (const row of rows) {
+      const instance = this.mapInstance(row);
+      const afterHours = Number(row.escalation_after_hours);
+      const stepSince = row.step_since instanceof Date ? row.step_since : new Date(String(row.step_since));
+      const overdueMs = now.getTime() - stepSince.getTime() - afterHours * 3600000;
+      if (overdueMs <= 0) continue;
+      const escalationActorId = row.escalation_actor_id ? String(row.escalation_actor_id) : '';
+      if (!escalationActorId) {
+        this.logger.warn(`workflow instance ${instance.id} step ${instance.currentSequence} is overdue but has no escalation_actor_id; left untouched`);
+        continue;
+      }
+      const overdueHours = Math.floor(overdueMs / 3600000);
+      const inserted = await this.db.transaction(async (c) => {
+        const { rows: claim } = await c.query<Row>(
+          `INSERT INTO workflow_escalations(id,instance_id,sequence,escalation_actor_id)
+           VALUES($1,$2::uuid,$3::int,$4) ON CONFLICT (instance_id, sequence) DO NOTHING RETURNING id`,
+          [randomUUID(), instance.id, instance.currentSequence, escalationActorId]);
+        if (!claim[0]) return false;
+        await c.query(
+          'INSERT INTO notifications(id,legal_entity_id,recipient_id,task_id,type,title,body) VALUES($1,$2::uuid,$3,NULL,$4,$5,$6)',
+          [randomUUID(), instance.legalEntityId, escalationActorId, 'workflow.escalated',
+           'تصعيد: طلب موافقة متأخر',
+           `${instance.documentType} · ${instance.amount != null ? `${instance.amount} ${instance.currency ?? ''}` : 'من غير مبلغ'} · الطالب ${instance.startedBy} · متأخر ${overdueHours} ساعة عن حد التصعيد`]);
+        await this.audit({ id: 'system', role: 'system' }, instance.legalEntityId,
+          'workflow.escalated', 'workflow_instance', instance.id, null,
+          { sequence: instance.currentSequence, escalationActorId, overdueHours }, c);
+        return true;
+      });
+      if (inserted) escalated += 1;
+    }
+    return escalated;
   }
 }
