@@ -662,7 +662,7 @@ export default function App() {
             {([
               ['مشاريع نشطة / Active projects', projects.filter(p => p.status === 'active').length, 'section-projects'],
               ['موافقات مستنية قرارك / Pending approvals', inbox.length, 'section-approvals'],
-              ['مهامي المفتوحة / My open tasks', myTasks.filter(task => task.status === 'todo' || task.status === 'in_progress').length, 'section-approvals'],
+              ['مهامي المفتوحة / My open tasks', myTasks.filter(task => task.status === 'todo' || task.status === 'in_progress').length, 'section-tasks'],
               ['إشعارات غير مقروءة / Unread notifications', notifications.length, 'section-notifications'],
               ['طلبات شراء مسودة أو مستنية / Draft or pending purchase requests', purchaseRequests.filter(r => r.status === 'draft' || r.status === 'submitted').length, 'section-purchase-requests'],
               ['المستندات / Documents', documents.length, 'section-documents'],
