@@ -164,6 +164,11 @@ export default function App() {
   const [paymentOrderFilter, setPaymentOrderFilter] = useState('');
   const [paymentForm, setPaymentForm] = useState({ purchaseOrderId: '', amount: '', currency: 'EGP', paidOn: '', method: 'تحويل', reference: '' });
   const [voidReason, setVoidReason] = useState('');
+  const [supplierInvoices, setSupplierInvoices] = useState<{ id: string; documentNumber: string | null; purchaseOrderId: string; supplierInvoiceNumber: string; invoiceDate: string; dueDate: string | null; amount: number; currency: string; status: string }[]>([]);
+  const [invoiceOrderFilter, setInvoiceOrderFilter] = useState('');
+  const [invoiceStatusFilter, setInvoiceStatusFilter] = useState('');
+  const [invoiceForm, setInvoiceForm] = useState({ purchaseOrderId: '', supplierInvoiceNumber: '', invoiceDate: '', dueDate: '', amount: '', currency: 'EGP', notes: '' });
+  const [invoiceVoidReason, setInvoiceVoidReason] = useState('');
   const [importKind, setImportKind] = useState('parties');
   const [importCsv, setImportCsv] = useState('');
   const [importResult, setImportResult] = useState<{ total: number; valid: number; invalid: number; rows: { line: number; ok: boolean; error: string | null }[] } | null>(null);
@@ -246,6 +251,7 @@ export default function App() {
     try { setPurchaseRequests(await api.purchaseRequests(selectedEntityId)); } catch { setPurchaseRequests([]); }
     try { setPurchaseOrders(await api.purchaseOrders(selectedEntityId)); } catch { setPurchaseOrders([]); }
     try { setPayments(await api.payments(selectedEntityId)); } catch { setPayments([]); }
+    try { setSupplierInvoices(await api.supplierInvoices(selectedEntityId)); } catch { setSupplierInvoices([]); }
   }, [selectedEntityId]);
   useEffect(() => { if (session?.scope === 'full') void loadInbox(); }, [loadInbox, session?.scope]);
   const loadBoard = useCallback(async () => {
@@ -661,6 +667,23 @@ export default function App() {
     if (!voidReason.trim()) { setError('سبب الإلغاء إلزامي. / Void reason is required.'); return; }
     try { await api.voidPayment(id, selectedEntityId, voidReason); setVoidReason(''); await loadInbox(); }
     catch (err) { setError(isHttpError(err) ? `رفض السيرفر الإلغاء (${err.status}): ${err.message} / Server rejected the void.` : 'تعذر إلغاء الدفع. / Could not void payment.'); }
+  }
+
+  async function submitSupplierInvoice(event: FormEvent) {
+    event.preventDefault(); if (!selectedEntityId) return;
+    try { await api.createSupplierInvoice({ legalEntityId: selectedEntityId, purchaseOrderId: invoiceForm.purchaseOrderId,
+      supplierInvoiceNumber: invoiceForm.supplierInvoiceNumber, invoiceDate: invoiceForm.invoiceDate,
+      dueDate: invoiceForm.dueDate || null, amount: Number(invoiceForm.amount), currency: invoiceForm.currency,
+      notes: invoiceForm.notes || null });
+      setNotice('اتسجلت الفاتورة. / Invoice recorded.'); await loadInbox(); }
+    catch (err) { setError(isHttpError(err) ? `رفض السيرفر الفاتورة (${err.status}): ${err.message} / Server rejected the invoice.` : 'تعذر تسجيل الفاتورة. / Could not record invoice.'); }
+  }
+  async function actOnInvoice(id: string, action: 'approve' | 'void') {
+    if (action === 'void' && !invoiceVoidReason.trim()) { setError('سبب الإلغاء إلزامي. / Void reason is required.'); return; }
+    try { if (action === 'approve') await api.approveSupplierInvoice(id, selectedEntityId);
+      else { await api.voidSupplierInvoice(id, selectedEntityId, invoiceVoidReason); setInvoiceVoidReason(''); }
+      await loadInbox(); }
+    catch (err) { setError(isHttpError(err) ? `رفض السيرفر (${err.status}): ${err.message} / Server rejected.` : 'تعذر تنفيذ الإجراء. / Action failed.'); }
   }
   async function openNotification(note: AppNotification) {
     try {
@@ -1091,7 +1114,40 @@ export default function App() {
                 {importResult.rows.filter(r => !r.ok).map(r => <p key={r.line} role="alert" className="text-red-700">سطر {r.line}: {r.error}</p>)}</div>}
             </div>
           </CardContent></Card>
-                              <Card id="section-payments"><CardHeader><CardTitle>المدفوعات · Payments</CardTitle></CardHeader><CardContent>
+                                        <Card id="section-supplier-invoices"><CardHeader><CardTitle>فواتير الموردين · Supplier invoices</CardTitle></CardHeader><CardContent>
+            <div className="mb-3 flex flex-wrap gap-2">
+              <select aria-label="فلتر فواتير أمر الشراء" className="h-10 rounded-md border bg-background px-3 text-sm" value={invoiceOrderFilter} onChange={e => setInvoiceOrderFilter(e.target.value)}>
+                <option value="">كل أوامر الشراء</option>{purchaseOrders.map(o => <option key={o.id} value={o.id}>{o.documentNumber ?? o.id.slice(0, 8)}</option>)}
+              </select>
+              <select aria-label="فلتر حالة الفاتورة" className="h-10 rounded-md border bg-background px-3 text-sm" value={invoiceStatusFilter} onChange={e => setInvoiceStatusFilter(e.target.value)}>
+                <option value="">كل الحالات</option>{['draft', 'approved', 'void'].map(s => <option key={s} value={s}>{s}</option>)}
+              </select>
+            </div>
+            {supplierInvoices.filter(inv => (!invoiceOrderFilter || inv.purchaseOrderId === invoiceOrderFilter) && (!invoiceStatusFilter || inv.status === invoiceStatusFilter)).length === 0
+              ? <p className="text-sm text-muted-foreground">لا توجد فواتير موردين. / No supplier invoices.</p>
+              : <div className="grid gap-2">{supplierInvoices.filter(inv => (!invoiceOrderFilter || inv.purchaseOrderId === invoiceOrderFilter) && (!invoiceStatusFilter || inv.status === invoiceStatusFilter)).map(inv =>
+                  <div key={inv.id} className="rounded-lg border p-3 text-sm">
+                    <span>{inv.supplierInvoiceNumber} · {inv.purchaseOrderId.slice(0, 8)} · {inv.amount} {inv.currency} · {inv.invoiceDate}{inv.dueDate ? ` ← ${inv.dueDate}` : ''} <Badge>{inv.status}</Badge></span>
+                    {inv.status !== 'void' && <div className="mt-2 flex flex-wrap gap-1">
+                      {inv.status === 'draft' && <Button type="button" variant="outline" onClick={() => void actOnInvoice(inv.id, 'approve')}>موافقة / Approve</Button>}
+                      <Input aria-label="سبب إلغاء الفاتورة" placeholder="سبب الإلغاء / Void reason" value={invoiceVoidReason} onChange={e => setInvoiceVoidReason(e.target.value)} />
+                      <Button type="button" variant="outline" onClick={() => void actOnInvoice(inv.id, 'void')}>إلغاء / Void</Button>
+                    </div>}
+                  </div>)}</div>}
+            <form className="mt-4 grid gap-2" onSubmit={submitSupplierInvoice}>
+              <select aria-label="أمر شراء الفاتورة" required className="h-10 rounded-md border bg-background px-3 text-sm" value={invoiceForm.purchaseOrderId} onChange={e => setInvoiceForm({ ...invoiceForm, purchaseOrderId: e.target.value })}>
+                <option value="">اختر أمرًا صادرًا / Issued order</option>
+                {purchaseOrders.filter(o => o.status === 'issued').map(o => { const invoiced = supplierInvoices.filter(inv => inv.purchaseOrderId === o.id && inv.status !== 'void').reduce((sum, inv) => sum + inv.amount, 0);
+                  return <option key={o.id} value={o.id}>{o.documentNumber ?? o.id.slice(0, 8)} · غير المفوتر {o.total - invoiced} {o.currency}</option>; })}
+              </select>
+              <Input aria-label="رقم فاتورة المورد" required placeholder="رقم فاتورة المورد / Supplier invoice number" value={invoiceForm.supplierInvoiceNumber} onChange={e => setInvoiceForm({ ...invoiceForm, supplierInvoiceNumber: e.target.value })} />
+              <Input aria-label="تاريخ الفاتورة" required type="date" value={invoiceForm.invoiceDate} onChange={e => setInvoiceForm({ ...invoiceForm, invoiceDate: e.target.value })} />
+              <Input aria-label="تاريخ استحقاق الفاتورة" type="date" value={invoiceForm.dueDate} onChange={e => setInvoiceForm({ ...invoiceForm, dueDate: e.target.value })} />
+              <Input aria-label="مبلغ الفاتورة" required type="number" min="0.01" step="0.01" placeholder="المبلغ / Amount" value={invoiceForm.amount} onChange={e => setInvoiceForm({ ...invoiceForm, amount: e.target.value })} />
+              <Button type="submit">تسجيل فاتورة / Record invoice</Button>
+            </form>
+          </CardContent></Card>
+<Card id="section-payments"><CardHeader><CardTitle>المدفوعات · Payments</CardTitle></CardHeader><CardContent>
             <select aria-label="فلتر مدفوعات أمر الشراء" className="mb-3 h-10 rounded-md border bg-background px-3 text-sm" value={paymentOrderFilter} onChange={e => setPaymentOrderFilter(e.target.value)}>
               <option value="">كل أوامر الشراء</option>{purchaseOrders.map(o => <option key={o.id} value={o.id}>{o.documentNumber ?? o.id.slice(0, 8)}</option>)}
             </select>

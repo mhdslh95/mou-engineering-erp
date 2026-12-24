@@ -15,6 +15,7 @@ vi.mock('./lib/api', () => ({ isHttpError: () => false, configuredLegalEntityId:
   projectParticipants: vi.fn().mockResolvedValue([{ id: 'pp1', partyId: 'party1', partyNameAr: 'مقاول عام', role: 'contractor', startsOn: null, endsOn: null, status: 'active', version: 1 }]),
   createProjectParticipant: vi.fn().mockResolvedValue({}),
   updateProjectParticipant: vi.fn().mockResolvedValue({}),
+  supplierInvoices: vi.fn().mockResolvedValue([]),
   payments: vi.fn().mockResolvedValue([]),
   purchaseOrders: vi.fn().mockResolvedValue([]),
   purchaseRequests: vi.fn().mockResolvedValue([{ id: 'pr1', legalEntityId: 'e1', documentNumber: null, requestedBy: 'manager-1', description: 'أسمنت', amount: 1000, currency: 'EGP', requiredDate: null, status: 'draft', workflowInstanceId: null, createdAt: new Date().toISOString() }]),
@@ -60,6 +61,7 @@ describe('App', () => {
     expect(screen.getByLabelText('فلتر حالة المهمة')).toBeInTheDocument();
     expect(screen.getByText(/أوامر الشراء · Purchase orders/)).toBeInTheDocument();
     expect(screen.getByText(/المدفوعات · Payments/)).toBeInTheDocument();
+    expect(screen.getByText(/فواتير الموردين · Supplier invoices/)).toBeInTheDocument();
     expect(await screen.findByText(/الملخص المالي/)).toBeInTheDocument();
     expect(screen.getByText('معاينة / Preview')).toBeInTheDocument();
     expect(document.querySelector('main')).not.toBeNull();
