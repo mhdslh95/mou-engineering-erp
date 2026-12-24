@@ -131,6 +131,9 @@ export const authApi = {
   async sessions(): Promise<{ id: string; deviceId: string; deviceName: string | null; createdAt: string; scope: string; current?: boolean }[]> {
     return request('/auth/sessions');
   },
+  async revokeOtherSessions(): Promise<{ revoked: number }> {
+    return request('/auth/sessions/revoke-others', { method: 'POST', body: JSON.stringify({}) });
+  },
   async revokeSession(id: string): Promise<unknown> {
     return request(`/auth/sessions/${id}`, { method: 'DELETE' });
   },

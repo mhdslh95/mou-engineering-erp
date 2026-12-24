@@ -43,7 +43,8 @@ type SessionResult = { refreshToken: string } & Record<string, unknown>;
   }
   @Post('forgot-password') forgot(@Body() dto: ForgotPasswordDto) { return this.service.forgotPassword(dto.legalEntityId, dto.email); }
   @Post('reset-password') reset(@Body() dto: ResetPasswordDto) { return this.service.resetPassword(dto.resetToken, dto.newPassword); }
-  @Get('sessions') async sessions(@Req() req: Request) { return this.service.listSessions((await this.principal(req, true)).userId); }
+  @Get('sessions') async sessions(@Req() req: Request) { const p = await this.principal(req, true); return this.service.listSessions(p.userId, p.sessionId); }
+  @Post('sessions/revoke-others') async revokeOthers(@Req() req: Request) { const p = await this.principal(req, true); return this.service.revokeOtherSessions(p.userId, p.sessionId, p.legalEntityId, p.actorId); }
   @Delete('sessions/:id') async revokeSession(@Req() req: Request, @Param('id') id: string) { return this.service.revokeSession((await this.principal(req, true)).userId, id); }
   @Delete('devices/:deviceId') async revokeDevice(@Req() req: Request, @Param('deviceId') deviceId: string) { return this.service.revokeDevice((await this.principal(req)).userId, deviceId); }
   @Post('change-password') async changePassword(@Req() req: Request, @Body() dto: ChangePasswordDto) { return this.service.changePassword((await this.principal(req)).userId, dto.currentPassword, dto.newPassword); }

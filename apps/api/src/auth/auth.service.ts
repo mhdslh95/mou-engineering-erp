@@ -178,9 +178,18 @@ export class AuthService {
       [sha256(refreshToken)]);
     return { revoked: rows.length > 0 };
   }
-  async listSessions(userId: string) {
-    const { rows } = await this.db.query<Row>(`SELECT id,device_id,device_name,access_expires_at,refresh_expires_at,revoked_at,created_at,last_seen_at FROM auth_sessions WHERE user_id=$1 ORDER BY created_at DESC`, [userId]);
-    return rows.map(r => ({ id: String(r.id), deviceId: String(r.device_id), deviceName: r.device_name ? String(r.device_name) : null, accessExpiresAt: r.access_expires_at, refreshExpiresAt: r.refresh_expires_at, revokedAt: r.revoked_at, createdAt: r.created_at, lastSeenAt: r.last_seen_at }));
+  async listSessions(userId: string, currentSessionId?: string) {
+    // Revoked sessions are excluded server-side: the list is "active
+    // sessions", and filtering in every client would invite mistakes.
+    const { rows } = await this.db.query<Row>(`SELECT id,device_id,device_name,scope,access_expires_at,refresh_expires_at,revoked_at,created_at,last_seen_at FROM auth_sessions WHERE user_id=$1 AND revoked_at IS NULL ORDER BY created_at DESC`, [userId]);
+    return rows.map(r => ({ id: String(r.id), deviceId: String(r.device_id), deviceName: r.device_name ? String(r.device_name) : null, scope: String(r.scope ?? 'full'), current: currentSessionId !== undefined && String(r.id) === currentSessionId, accessExpiresAt: r.access_expires_at, refreshExpiresAt: r.refresh_expires_at, revokedAt: r.revoked_at, createdAt: r.created_at, lastSeenAt: r.last_seen_at }));
+  }
+  async revokeOtherSessions(userId: string, currentSessionId: string, legalEntityId: string, actorId: string) {
+    const { rows } = await this.db.query<Row>(
+      `UPDATE auth_sessions SET revoked_at=now() WHERE user_id=$1 AND id<>$2 AND revoked_at IS NULL RETURNING id`,
+      [userId, currentSessionId]);
+    await this.audit(legalEntityId, actorId, 'user.sessions_revoked_others', userId, { revoked: rows.length });
+    return { revoked: rows.length };
   }
   async revokeSession(userId: string, sessionId: string) {
     const { rows } = await this.db.query<Row>(`UPDATE auth_sessions SET revoked_at=now() WHERE id=$1 AND user_id=$2 AND revoked_at IS NULL RETURNING id`, [sessionId, userId]);

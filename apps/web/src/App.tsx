@@ -815,6 +815,14 @@ export default function App() {
       setNotice('اتلغت الجلسة. / Session revoked.'); }
     catch (err) { setError(isHttpError(err) ? `تعذر إلغاء الجلسة (${err.status}): ${err.message} / Could not revoke session.` : 'تعذر إلغاء الجلسة.'); }
   }
+
+  async function revokeOtherSessions() {
+    if (!window.confirm('إلغاء كل الجلسات التانية؟ / Revoke all other sessions?')) return;
+    try { const result = await authApi.revokeOtherSessions();
+      setNotice(`اتلغت ${result.revoked} جلسة. / Revoked ${result.revoked} sessions.`);
+      await loadMySessions(); }
+    catch (err) { setError(isHttpError(err) ? `تعذر إلغاء الجلسات (${err.status}): ${err.message} / Could not revoke sessions.` : 'تعذر إلغاء الجلسات.'); }
+  }
   async function openNotification(note: AppNotification) {
     try {
       await api.markNotificationRead(note.id, selectedEntityId);
@@ -1576,7 +1584,10 @@ export default function App() {
             </div>
             <div className="grid gap-2">
               <strong>الجلسات النشطة / Active sessions</strong>
-              <Button type="button" variant="outline" onClick={() => void loadMySessions()}>عرض الجلسات / Load sessions</Button>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" onClick={() => void loadMySessions()}>عرض الجلسات / Load sessions</Button>
+                <Button type="button" variant="outline" onClick={() => void revokeOtherSessions()}>إلغاء كل الجلسات التانية / Revoke all other sessions</Button>
+              </div>
               {mySessions !== null && mySessions.length === 0 && <p className="text-sm text-muted-foreground">لا جلسات ظاهرة. / No sessions shown.</p>}
               {mySessions?.map(s => <div key={s.id} className="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-sm">
                 <span>{s.deviceName ?? s.deviceId} · {s.createdAt?.slice(0, 10)} · {s.scope}{s.current ? ' · الحالية / Current' : ''}</span>

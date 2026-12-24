@@ -91,3 +91,10 @@ describe('totp re-enrolment', () => {
     expect(await screen.findByLabelText('كلمة السر الحالية لإعادة التفعيل')).toBeInTheDocument();
   });
 });
+
+describe('account sessions card', () => {
+  it('shows the revoke-all-other-sessions button', async () => {
+    render(<App />);
+    expect(await screen.findByText(/إلغاء كل الجلسات التانية/)).toBeInTheDocument();
+  });
+});
