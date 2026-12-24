@@ -157,6 +157,9 @@ export default function App() {
   const [newToken, setNewToken] = useState('');
   const [redeemToken, setRedeemToken] = useState('');
   const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>([]);
+  const [importKind, setImportKind] = useState('parties');
+  const [importCsv, setImportCsv] = useState('');
+  const [importResult, setImportResult] = useState<{ total: number; valid: number; invalid: number; rows: { line: number; ok: boolean; error: string | null }[] } | null>(null);
   const [dashboard, setDashboard] = useState<ProjectDashboard | null>(null);
   const [phases, setPhases] = useState<ProjectPhase[]>([]);
   const [participants, setParticipants] = useState<ProjectParticipant[]>([]);
@@ -213,6 +216,8 @@ export default function App() {
     }
   }, [search, selected?.id, selectedBranchId, selectedEntityId]);
 
+  async function previewImport() { try { setImportResult(await api.importPreview(importKind, { legalEntityId: selectedEntityId, csv: importCsv })); } catch (e) { setError(e instanceof Error ? e.message : 'تعذّرت المعاينة / Preview failed'); } }
+  async function commitImport() { try { const r = await api.importCommit(importKind, { legalEntityId: selectedEntityId, csv: importCsv }); setNotice(`اتحفظ ${r.created} صف واترفض ${r.rejected}. / Saved ${r.created}, rejected ${r.rejected}.`); setImportResult(null); await refresh(); } catch (e) { setError(e instanceof Error ? e.message : 'تعذّر التنفيذ / Import failed'); } }
   useEffect(() => onSessionChange(setSessionState), []);
   useEffect(() => { void authApi.restore().finally(() => setRestoring(false)); }, []);
   useEffect(() => { if (session?.scope === 'full') void refresh(); }, [refresh, session?.scope]);
@@ -963,6 +968,19 @@ export default function App() {
           </CardContent></Card>
         </section>
         <section className="grid gap-5 lg:grid-cols-2">
+          <Card><CardHeader><CardTitle>استيراد CSV · CSV import</CardTitle></CardHeader><CardContent>
+            <div className="grid gap-2">
+              <select aria-label="نوع الاستيراد" className="h-10 rounded-md border bg-background px-3 text-sm" value={importKind} onChange={e => { setImportKind(e.target.value); setImportResult(null); }}>
+                <option value="parties">أطراف / Parties</option><option value="catalog-items">أصناف / Catalog items</option><option value="employees">موظفون / Employees</option>
+              </select>
+              <textarea aria-label="محتوى CSV" className="min-h-32 rounded-md border bg-background p-3 text-sm" dir="ltr" value={importCsv} onChange={e => setImportCsv(e.target.value)} placeholder="code,nameAr,nameEn" />
+              <Input aria-label="اختيار ملف CSV" type="file" accept=".csv,text/csv" onChange={e => { const f = e.target.files?.[0]; if (f) void f.text().then(setImportCsv); }} />
+              <div className="flex gap-2"><Button type="button" onClick={() => void previewImport()}>معاينة / Preview</Button>
+              <Button type="button" disabled={!importResult || importResult.valid === 0} onClick={() => void commitImport()}>تنفيذ الاستيراد / Commit</Button></div>
+              {importResult && <div className="grid gap-1 text-sm"><p>الصفوف {importResult.total} · صالح {importResult.valid} · مرفوض {importResult.invalid}</p>
+                {importResult.rows.filter(r => !r.ok).map(r => <p key={r.line} role="alert" className="text-red-700">سطر {r.line}: {r.error}</p>)}</div>}
+            </div>
+          </CardContent></Card>
           <Card><CardHeader><CardTitle>طلبات الشراء · Purchase requests</CardTitle></CardHeader><CardContent>
             {purchaseRequests.length === 0 && <p className="text-sm text-muted-foreground">لا توجد طلبات شراء. / No purchase requests.</p>}
             <div className="grid gap-2">{purchaseRequests.map(pr => <div key={pr.id} className="grid gap-2 rounded-lg border p-3 text-sm">

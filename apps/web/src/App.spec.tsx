@@ -48,6 +48,8 @@ describe('App', () => {
     expect(screen.getByLabelText('تبديل المظهر')).toBeInTheDocument();
     expect(screen.getByLabelText('الوصف / Description')).toBeInTheDocument();
     expect(screen.getByLabelText('حالة المرحلة')).toBeInTheDocument();
+    expect(screen.getByLabelText('نوع الاستيراد')).toBeInTheDocument();
+    expect(screen.getByText('معاينة / Preview')).toBeInTheDocument();
     expect(document.querySelector('main')).not.toBeNull();
     expect(document.querySelector('h1')).not.toBeNull();
     expect(screen.getByLabelText(/^اعتماد مالي/)).toBeInTheDocument();
