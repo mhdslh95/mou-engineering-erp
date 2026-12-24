@@ -2,7 +2,7 @@ import { FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
 import { Archive, Building2, CloudOff, FolderKanban, MapPin, Moon, Plus, RefreshCw, Search, Sun, Wifi, type LucideIcon } from 'lucide-react';
 import { permissionCatalog } from './lib/permissions';
 import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Currency, ExchangeRate, UnitOfMeasure, CatalogItem, DocumentRecord, DocumentVersion, WorkflowTask, AppNotification, AuditEvent, SearchResult, Employee, Role, RoleAssignment, UserProfile, CostCenter, NumberingRule, Project, ProjectStatus, Site, SiteStatus, SyncConflict } from '@mou/contracts';
-import { api, authApi, configuredLegalEntityId, isHttpError, type ApprovalInboxItem, type DocumentLink, type DocumentShare } from './lib/api';
+import { api, authApi, configuredLegalEntityId, isHttpError, type ApprovalInboxItem, type DocumentLink, type DocumentShare, type PurchaseRequest } from './lib/api';
 import { getSession, onSessionChange, type Session } from './lib/auth';
 import { enqueue, loadQueue, removeOperations } from './lib/offline-queue';
 import { Button } from './components/ui/button';
@@ -156,6 +156,8 @@ export default function App() {
   const [linkForm, setLinkForm] = useState({ days: '7', maxUses: '' });
   const [newToken, setNewToken] = useState('');
   const [redeemToken, setRedeemToken] = useState('');
+  const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>([]);
+  const [prForm, setPrForm] = useState({ description: '', amount: '', currency: 'EGP', costCenterId: '', projectId: '', supplierPartyId: '', requiredDate: '' });
   const [documentVersions, setDocumentVersions] = useState<DocumentVersion[]>([]);
   const [selected, setSelected] = useState<Project | null>(null);
   const [search, setSearch] = useState('');
@@ -214,6 +216,7 @@ export default function App() {
     try { setInbox(await api.approvalsInbox(selectedEntityId)); setInboxError(''); }
     catch (err) { setInbox([]); setInboxError(isHttpError(err) && err.status === 403 ? 'لا توجد صلاحية موافقات مالية لهذا الحساب. / No finance approval permission.' : 'تعذر تحميل صندوق الموافقات. / Could not load the approvals inbox.'); }
     try { setMyTasks(await api.myTasks(selectedEntityId)); } catch { setMyTasks([]); }
+    try { setPurchaseRequests(await api.purchaseRequests(selectedEntityId)); } catch { setPurchaseRequests([]); }
   }, [selectedEntityId]);
   useEffect(() => { if (session?.scope === 'full') void loadInbox(); }, [loadInbox, session?.scope]);
   useEffect(() => { document.documentElement.classList.toggle('dark', dark); }, [dark]);
@@ -438,6 +441,30 @@ export default function App() {
     try { setDocumentVersions(await api.documentVersions(doc.id, doc.legalEntityId)); }
     catch (err) { setError(isHttpError(err) ? `تعذر تحميل إصدارات المستند (${err.status}): ${err.message}` : 'تعذر تحميل إصدارات المستند.'); }
     await loadSharing(doc);
+  }
+  async function submitPurchaseRequest(event: FormEvent) {
+    event.preventDefault(); if (!selectedEntityId) return;
+    try {
+      await api.createPurchaseRequest({
+        legalEntityId: selectedEntityId, description: prForm.description,
+        amount: Number(prForm.amount), currency: prForm.currency,
+        ...(prForm.costCenterId ? { costCenterId: prForm.costCenterId } : {}),
+        ...(prForm.projectId ? { projectId: prForm.projectId } : {}),
+        ...(prForm.supplierPartyId ? { supplierPartyId: prForm.supplierPartyId } : {}),
+        ...(prForm.requiredDate ? { requiredDate: prForm.requiredDate } : {}),
+      });
+      setPrForm({ ...prForm, description: '', amount: '' });
+      setNotice('تم إنشاء مسودة طلب الشراء. / Draft purchase request created.');
+      setPurchaseRequests(await api.purchaseRequests(selectedEntityId));
+    } catch (err) { setError(isHttpError(err) ? `رفض الخادم الطلب (${err.status}): ${err.message}` : 'تعذر إنشاء طلب الشراء.'); }
+  }
+  async function actOnPurchaseRequest(pr: PurchaseRequest, action: 'submit' | 'cancel') {
+    try {
+      if (action === 'submit') await api.submitPurchaseRequest(pr.id, pr.legalEntityId);
+      else await api.cancelPurchaseRequest(pr.id, pr.legalEntityId);
+      setNotice(action === 'submit' ? 'تم تقديم الطلب للموافقة. / Submitted for approval.' : 'تم إلغاء الطلب. / Cancelled.');
+      setPurchaseRequests(await api.purchaseRequests(pr.legalEntityId));
+    } catch (err) { setError(isHttpError(err) ? `فشل الإجراء (${err.status}): ${err.message}` : 'فشل الإجراء.'); }
   }
   async function submitShare(event: FormEvent) {
     event.preventDefault(); if (!selectedDocument) return;
@@ -832,6 +859,31 @@ export default function App() {
             <form className="mt-4 grid gap-3" onSubmit={submitRedeem}>
               <Input required placeholder="الصق توكن لينك لاسترداده" value={redeemToken} onChange={e => setRedeemToken(e.target.value)} />
               <Button type="submit" variant="outline">استرداد لينك</Button>
+            </form>
+          </CardContent></Card>
+        </section>
+        <section className="grid gap-5 lg:grid-cols-2">
+          <Card><CardHeader><CardTitle>طلبات الشراء · Purchase requests</CardTitle></CardHeader><CardContent>
+            {purchaseRequests.length === 0 && <p className="text-sm text-muted-foreground">لا توجد طلبات شراء. / No purchase requests.</p>}
+            <div className="grid gap-2">{purchaseRequests.map(pr => <div key={pr.id} className="grid gap-2 rounded-lg border p-3 text-sm">
+              <span>{pr.documentNumber ?? 'مسودة'} · {pr.description}</span>
+              <span>{pr.amount} {pr.currency} · الطالب {pr.requestedBy} <Badge>{pr.status}</Badge></span>
+              <div className="flex gap-2">
+                {(pr.status === 'draft' || pr.status === 'returned') && <Button type="button" onClick={() => void actOnPurchaseRequest(pr, 'submit')}>تقديم للموافقة</Button>}
+                {(pr.status === 'draft' || pr.status === 'returned') && <Button type="button" variant="outline" onClick={() => void actOnPurchaseRequest(pr, 'cancel')}>إلغاء</Button>}
+              </div>
+            </div>)}</div>
+          </CardContent></Card>
+          <Card><CardHeader><CardTitle>طلب شراء جديد · New purchase request</CardTitle></CardHeader><CardContent>
+            <form className="grid gap-3" onSubmit={submitPurchaseRequest}>
+              <Input required placeholder="الوصف / Description" value={prForm.description} onChange={e => setPrForm({ ...prForm, description: e.target.value })} />
+              <Input required type="number" min="0.01" step="0.01" placeholder="المبلغ / Amount" value={prForm.amount} onChange={e => setPrForm({ ...prForm, amount: e.target.value })} />
+              <Input required maxLength={3} placeholder="العملة / Currency" value={prForm.currency} onChange={e => setPrForm({ ...prForm, currency: e.target.value.toUpperCase() })} />
+              <Input placeholder="مركز التكلفة (UUID، اختياري)" value={prForm.costCenterId} onChange={e => setPrForm({ ...prForm, costCenterId: e.target.value })} />
+              <Input placeholder="المشروع (UUID، اختياري)" value={prForm.projectId} onChange={e => setPrForm({ ...prForm, projectId: e.target.value })} />
+              <Input placeholder="المورد (UUID، اختياري)" value={prForm.supplierPartyId} onChange={e => setPrForm({ ...prForm, supplierPartyId: e.target.value })} />
+              <Input type="date" value={prForm.requiredDate} onChange={e => setPrForm({ ...prForm, requiredDate: e.target.value })} />
+              <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء مسودة</Button>
             </form>
           </CardContent></Card>
         </section>

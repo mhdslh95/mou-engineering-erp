@@ -260,6 +260,14 @@ export class ApprovalWorkflowService {
       await c.query(
         'INSERT INTO workflow_actions(id,instance_id,sequence,action,actor_id,acting_for,reason) VALUES($1,$2::uuid,$3::int,$4,$5,$6,$7)',
         [randomUUID(), instanceId, instance.currentSequence, input.action, actor.id, actingFor, input.reason ?? null]);
+      if (instance.documentType === 'purchase_request' && status !== 'running') {
+        // Link the decision outcome back to the purchase request; the engine
+        // above remains the only place approval rules live.
+        await c.query(
+          `UPDATE purchase_requests SET status=$2::text, version=version+1, updated_at=now()
+           WHERE workflow_instance_id=$1::uuid`,
+          [instanceId, status]);
+      }
       const after = await this.getInstance(instanceId, instance.legalEntityId, c);
       if (!after) throw new NotFoundException('Workflow instance could not be loaded');
       await this.audit(actor, instance.legalEntityId, `workflow.${input.action}`, 'workflow_instance', instanceId, instance, after, c);

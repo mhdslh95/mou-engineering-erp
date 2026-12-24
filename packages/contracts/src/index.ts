@@ -100,7 +100,7 @@ export interface Employee{id:string;legalEntityId:string;branchId:string|null;de
 export interface CreateEmployeeInput{id?:string;legalEntityId:string;branchId?:string|null;departmentId?:string|null;code:string;nameAr:string;nameEn:string;jobTitle?:string|null;email?:string|null;phone?:string|null;status?:OrganizationStatus;}
 export interface UpdateEmployeeInput extends Partial<Omit<CreateEmployeeInput,'id'|'legalEntityId'>>{legalEntityId:string;expectedVersion:number;}
 
-export const PERMISSION_KEYS = ['projects.read','projects.write','documents.read','documents.write','tasks.read','tasks.write','master_data.read','master_data.write','employees.read','employees.write','audit.read','roles.manage','finance.request','finance.approve'] as const;
+export const PERMISSION_KEYS = ['projects.read','projects.write','documents.read','documents.write','tasks.read','tasks.write','master_data.read','master_data.write','employees.read','employees.write','audit.read','roles.manage','finance.request','finance.approve','purchase.request'] as const;
 export type PermissionKey = typeof PERMISSION_KEYS[number];
 export interface Role{id:string;legalEntityId:string;code:string;nameAr:string;nameEn:string;description:string|null;permissions:PermissionKey[];status:OrganizationStatus;version:number;createdAt:string;updatedAt:string;}
 export interface CreateRoleInput{id?:string;legalEntityId:string;code:string;nameAr:string;nameEn:string;description?:string|null;permissions?:PermissionKey[];status?:OrganizationStatus;}
