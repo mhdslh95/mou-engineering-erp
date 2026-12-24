@@ -17,6 +17,7 @@ export const permissionLabels: Record<PermissionKey, string> = {
   'roles.manage': 'إدارة الأدوار والصلاحيات',
   'finance.request': 'طلب اعتماد مالي',
   'finance.approve': 'اعتماد مالي',
+  'purchase.request': 'طلب شراء',
 };
 
 export const permissionCatalog = PERMISSION_KEYS.map(key => ({ key, label: permissionLabels[key] }));

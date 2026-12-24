@@ -2,6 +2,7 @@ import type { Branch, Department, LegalEntity, Party, PartyContact, Country, Cur
 
 import { csrfToken, deviceId, getAccessToken, getSession, setSession, type Session } from './auth';
 
+export interface PurchaseRequest { id: string; legalEntityId: string; documentNumber: string | null; requestedBy: string; description: string; amount: number; currency: string; requiredDate: string | null; status: string; workflowInstanceId: string | null; createdAt: string; }
 export interface DocumentShare { id: string; granteeType: string; granteeId: string; permission: string; expiresAt: string | null; status: string; createdAt: string; }
 export interface DocumentLink { id: string; expiresAt: string; maxUses: number | null; uses: number; remainingUses: number | null; status: string; createdAt: string; token?: string; }
 export interface RedeemedLink { documentId: string; titleAr: string | null; documentType: string | null; uses: number; maxUses: number | null; expiresAt: string; }
@@ -164,6 +165,10 @@ export const api = {
   employees: (legalEntityId: string) => request<Employee[]>(`/employees?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createEmployee: (body: unknown) => request<Employee>('/employees', { method: 'POST', body: JSON.stringify(body) }),
   search: (legalEntityId: string, q: string) => request<SearchResult[]>(`/search?legalEntityId=${encodeURIComponent(legalEntityId)}&q=${encodeURIComponent(q)}`),
+  purchaseRequests: (legalEntityId: string) => request<PurchaseRequest[]>(`/purchase-requests?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  createPurchaseRequest: (body: unknown) => request<PurchaseRequest>('/purchase-requests', { method: 'POST', body: JSON.stringify(body) }),
+  submitPurchaseRequest: (id: string, legalEntityId: string) => request<PurchaseRequest>(`/purchase-requests/${id}/submit`, { method: 'POST', body: JSON.stringify({ legalEntityId }) }),
+  cancelPurchaseRequest: (id: string, legalEntityId: string) => request<PurchaseRequest>(`/purchase-requests/${id}/cancel`, { method: 'POST', body: JSON.stringify({ legalEntityId }) }),
   documentShares: (id: string, legalEntityId: string) => request<DocumentShare[]>(`/documents/${id}/shares?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createDocumentShare: (id: string, body: unknown) => request<DocumentShare>(`/documents/${id}/shares`, { method: 'POST', body: JSON.stringify(body) }),
   revokeDocumentShare: (id: string, legalEntityId: string) => request<DocumentShare>(`/document-shares/${id}/revoke`, { method: 'POST', body: JSON.stringify({ legalEntityId }) }),

@@ -7,6 +7,10 @@ vi.mock('./lib/auth', () => ({
 vi.mock('./lib/api', () => ({ isHttpError: () => false, configuredLegalEntityId: 'e1',
   authApi: { restore: vi.fn().mockResolvedValue(null), logout: vi.fn().mockResolvedValue(undefined), login: vi.fn(), enrollTotp: vi.fn(), verifyTotp: vi.fn() },
   api: {
+  purchaseRequests: vi.fn().mockResolvedValue([{ id: 'pr1', legalEntityId: 'e1', documentNumber: null, requestedBy: 'manager-1', description: 'أسمنت', amount: 1000, currency: 'EGP', requiredDate: null, status: 'draft', workflowInstanceId: null, createdAt: new Date().toISOString() }]),
+  createPurchaseRequest: vi.fn().mockResolvedValue({}),
+  submitPurchaseRequest: vi.fn().mockResolvedValue({}),
+  cancelPurchaseRequest: vi.fn().mockResolvedValue({}),
   documentShares: vi.fn().mockResolvedValue([]),
   documentLinks: vi.fn().mockResolvedValue([]),
   createDocumentShare: vi.fn().mockResolvedValue({}),
@@ -31,6 +35,7 @@ describe('App', () => {
     expect(screen.getByText(/لا توجد مهام مسندة إليك/)).toBeInTheDocument();
     expect(screen.getByText(/Temporary links/)).toBeInTheDocument();
     expect(screen.getByText(/اختر مستندًا أولًا/)).toBeInTheDocument();
+    expect(await screen.findByText(/أسمنت/)).toBeInTheDocument();
     expect(screen.getByLabelText(/^اعتماد مالي/)).toBeInTheDocument();
     expect(screen.getByLabelText(/^طلب اعتماد مالي/)).toBeInTheDocument();
   });
