@@ -157,6 +157,9 @@ export default function App() {
   const [newToken, setNewToken] = useState('');
   const [redeemToken, setRedeemToken] = useState('');
   const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>([]);
+  const [purchaseOrders, setPurchaseOrders] = useState<{ id: string; documentNumber: string | null; supplierPartyId: string; currency: string; total: number; status: string }[]>([]);
+  const [orderStatusFilter, setOrderStatusFilter] = useState('');
+  const [orderForm, setOrderForm] = useState({ purchaseRequestId: '', supplierPartyId: '', currency: 'EGP', total: '', notes: '' });
   const [importKind, setImportKind] = useState('parties');
   const [importCsv, setImportCsv] = useState('');
   const [importResult, setImportResult] = useState<{ total: number; valid: number; invalid: number; rows: { line: number; ok: boolean; error: string | null }[] } | null>(null);
@@ -236,6 +239,7 @@ export default function App() {
     catch (err) { setInbox([]); setInboxError(isHttpError(err) && err.status === 403 ? 'لا توجد صلاحية موافقات مالية لهذا الحساب. / No finance approval permission.' : 'تعذر تحميل صندوق الموافقات. / Could not load the approvals inbox.'); }
     try { setMyTasks(await api.myTasks(selectedEntityId)); } catch { setMyTasks([]); }
     try { setPurchaseRequests(await api.purchaseRequests(selectedEntityId)); } catch { setPurchaseRequests([]); }
+    try { setPurchaseOrders(await api.purchaseOrders(selectedEntityId)); } catch { setPurchaseOrders([]); }
   }, [selectedEntityId]);
   useEffect(() => { if (session?.scope === 'full') void loadInbox(); }, [loadInbox, session?.scope]);
   const loadBoard = useCallback(async () => {
@@ -625,6 +629,18 @@ export default function App() {
     try { for (const note of allNotifications.filter(n => !n.readAt)) await api.markNotificationRead(note.id, selectedEntityId); await loadNotifications(notifUnreadOnly); await refresh(); }
     catch (err) { setError(isHttpError(err) ? `تعذر تعليم الكل كمقروء (${err.status}): ${err.message}` : 'تعذر تعليم الكل كمقروء.'); }
   }
+
+  async function submitPurchaseOrder(event: FormEvent) {
+    event.preventDefault(); if (!selectedEntityId) return;
+    try { await api.createPurchaseOrder({ legalEntityId: selectedEntityId, purchaseRequestId: orderForm.purchaseRequestId,
+      supplierPartyId: orderForm.supplierPartyId, currency: orderForm.currency, total: Number(orderForm.total), notes: orderForm.notes || null });
+      setNotice('تم إنشاء أمر الشراء. / Purchase order created.'); await loadInbox(); }
+    catch (err) { setError(isHttpError(err) ? `رفض السيرفر أمر الشراء (${err.status}): ${err.message} / Server rejected the purchase order.` : 'تعذر إنشاء أمر الشراء. / Could not create purchase order.'); }
+  }
+  async function actOnOrder(id: string, action: 'issue' | 'cancel') {
+    try { if (action === 'issue') await api.issuePurchaseOrder(id, selectedEntityId); else await api.cancelPurchaseOrder(id, selectedEntityId); await loadInbox(); }
+    catch (err) { setError(isHttpError(err) ? `رفض السيرفر (${err.status}): ${err.message} / Server rejected.` : 'تعذر تنفيذ الإجراء. / Action failed.'); }
+  }
   async function openNotification(note: AppNotification) {
     try {
       await api.markNotificationRead(note.id, selectedEntityId);
@@ -666,6 +682,7 @@ export default function App() {
               ['إشعارات غير مقروءة / Unread notifications', notifications.length, 'section-notifications'],
               ['طلبات شراء مسودة أو مستنية / Draft or pending purchase requests', purchaseRequests.filter(r => r.status === 'draft' || r.status === 'submitted').length, 'section-purchase-requests'],
               ['المستندات / Documents', documents.length, 'section-documents'],
+              ['أوامر شراء صادرة / Issued purchase orders', purchaseOrders.filter(o => o.status === 'issued').length, 'section-purchase-orders'],
             ] as [string, number, string][]).map(([label, value, target]) => (
               <button key={label} type="button" onClick={() => document.getElementById(target)?.scrollIntoView({ behavior: 'smooth' })}
                 className="rounded-lg border bg-card p-5 text-right shadow-sm hover:bg-muted">
@@ -1039,7 +1056,32 @@ export default function App() {
                 {importResult.rows.filter(r => !r.ok).map(r => <p key={r.line} role="alert" className="text-red-700">سطر {r.line}: {r.error}</p>)}</div>}
             </div>
           </CardContent></Card>
-          <Card id="section-purchase-requests"><CardHeader><CardTitle>طلبات الشراء · Purchase requests</CardTitle></CardHeader><CardContent>
+                    <Card id="section-purchase-orders"><CardHeader><CardTitle>أوامر الشراء · Purchase orders</CardTitle></CardHeader><CardContent>
+            <select aria-label="فلتر حالة أمر الشراء" className="mb-3 h-10 rounded-md border bg-background px-3 text-sm" value={orderStatusFilter} onChange={e => setOrderStatusFilter(e.target.value)}>
+              <option value="">كل الحالات</option>{['draft', 'issued', 'cancelled'].map(s => <option key={s} value={s}>{s}</option>)}
+            </select>
+            {purchaseOrders.filter(o => !orderStatusFilter || o.status === orderStatusFilter).length === 0
+              ? <p className="text-sm text-muted-foreground">لا توجد أوامر شراء. / No purchase orders.</p>
+              : <div className="grid gap-2">{purchaseOrders.filter(o => !orderStatusFilter || o.status === orderStatusFilter).map(order =>
+                  <div key={order.id} className="rounded-lg border p-3 text-sm">
+                    <span>{order.documentNumber ?? order.id.slice(0, 8)} · {order.supplierPartyId} · {order.total} {order.currency} <Badge>{order.status}</Badge></span>
+                    <div className="mt-2 flex gap-1">
+                      {order.status === 'draft' && <Button type="button" variant="outline" onClick={() => void actOnOrder(order.id, 'issue')}>إصدار / Issue</Button>}
+                      {order.status !== 'cancelled' && <Button type="button" variant="outline" onClick={() => void actOnOrder(order.id, 'cancel')}>إلغاء / Cancel</Button>}
+                    </div>
+                  </div>)}</div>}
+            <form className="mt-4 grid gap-2" onSubmit={submitPurchaseOrder}>
+              <select aria-label="طلب الشراء المعتمد" required className="h-10 rounded-md border bg-background px-3 text-sm" value={orderForm.purchaseRequestId} onChange={e => setOrderForm({ ...orderForm, purchaseRequestId: e.target.value })}>
+                <option value="">اختر طلبًا معتمدًا / Approved request</option>
+                {purchaseRequests.filter(r => r.status === 'approved').map(r => <option key={r.id} value={r.id}>{r.documentNumber ?? r.id.slice(0, 8)} · {r.description}</option>)}
+              </select>
+              <Input aria-label="معرّف المورد" required placeholder="معرّف المورد / Supplier party ID" value={orderForm.supplierPartyId} onChange={e => setOrderForm({ ...orderForm, supplierPartyId: e.target.value })} />
+              <Input aria-label="إجمالي أمر الشراء" required type="number" min="0.01" step="0.01" placeholder="الإجمالي / Total" value={orderForm.total} onChange={e => setOrderForm({ ...orderForm, total: e.target.value })} />
+              <Input aria-label="ملاحظات أمر الشراء" placeholder="ملاحظات / Notes" value={orderForm.notes} onChange={e => setOrderForm({ ...orderForm, notes: e.target.value })} />
+              <Button type="submit">إنشاء أمر شراء / Create order</Button>
+            </form>
+          </CardContent></Card>
+<Card id="section-purchase-requests"><CardHeader><CardTitle>طلبات الشراء · Purchase requests</CardTitle></CardHeader><CardContent>
             {purchaseRequests.length === 0 && <p className="text-sm text-muted-foreground">لا توجد طلبات شراء. / No purchase requests.</p>}
             <div className="grid gap-2">{purchaseRequests.map(pr => <div key={pr.id} className="grid gap-2 rounded-lg border p-3 text-sm">
               <span>{pr.documentNumber ?? 'مسودة'} · {pr.description}</span>
