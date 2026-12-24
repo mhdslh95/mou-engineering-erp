@@ -141,3 +141,13 @@ describe('print sheet fetches order details', () => {
     expect(screen.getByText(/10 × 100/)).toBeInTheDocument();
   });
 });
+
+describe('purchases report', () => {
+  it('shows the report card with summary and export buttons', async () => {
+    render(<App />);
+    expect(await screen.findByText(/تقرير المشتريات/)).toBeInTheDocument();
+    expect(screen.getByText('تصدير CSV أوامر')).toBeInTheDocument();
+    fireEvent.click(screen.getByText('طباعة التقرير / Print report'));
+    expect(document.querySelector('.print-sheet')).not.toBeNull();
+  });
+});
