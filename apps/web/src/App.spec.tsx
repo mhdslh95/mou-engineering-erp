@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import App from './App';
 vi.mock('./lib/auth', () => ({
   getSession: () => ({ sessionId: 's1', scope: 'full', accessToken: 'a', refreshToken: 'r', user: { id: 'u1', legalEntityId: 'e1', actorId: 'manager-1', email: 'm@example.com', totpEnabled: true } }),
@@ -101,13 +101,12 @@ describe('account sessions card', () => {
 
 describe('print documents', () => {
   it('opens the print sheet with document number and closes it', async () => {
-    const user = (await import('@testing-library/user-event')).default.setup();
     render(<App />);
     const buttons = await screen.findAllByText('طباعة / Print');
-    await user.click(buttons[0]);
+    fireEvent.click(buttons[0]);
     expect(document.querySelector('.print-sheet')).not.toBeNull();
     expect(screen.getByText(/رقم المستند/)).toBeInTheDocument();
-    await user.click(screen.getByText('إغلاق / Close'));
+    fireEvent.click(screen.getByText('إغلاق / Close'));
     expect(document.querySelector('.print-sheet')).toBeNull();
   });
 });

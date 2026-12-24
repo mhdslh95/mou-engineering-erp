@@ -1304,7 +1304,7 @@ export default function App() {
               : <div className="grid gap-2">{supplierInvoices.filter(inv => (!invoiceOrderFilter || inv.purchaseOrderId === invoiceOrderFilter) && (!invoiceStatusFilter || inv.status === invoiceStatusFilter)).map(inv =>
                   <div key={inv.id} className="rounded-lg border p-3 text-sm">
                     <span>{inv.supplierInvoiceNumber} · {inv.purchaseOrderId.slice(0, 8)} · {inv.amount} {inv.currency} · {inv.invoiceDate}{inv.dueDate ? ` ← ${inv.dueDate}` : ''} <Badge>{inv.status}</Badge></span>
-                    <div className="mt-2"><Button type="button" variant="outline" onClick={() => setPrintDoc({ title: 'فاتورة مورد / Supplier invoice', number: inv.documentNumber ?? inv.supplierInvoiceNumber, date: inv.invoiceDate, supplier: parties.find(pt => pt.id === purchaseOrders.find(o => o.id === inv.purchaseOrderId)?.supplierPartyId)?.nameAr ?? purchaseOrders.find(o => o.id === inv.purchaseOrderId)?.supplierPartyId ?? '', supplierInvoiceNumber: inv.supplierInvoiceNumber, status: inv.status, description: inv.notes ?? '', amount: inv.amount, currency: inv.currency })}>طباعة / Print</Button></div>
+                    <div className="mt-2"><Button type="button" variant="outline" onClick={() => setPrintDoc({ title: 'فاتورة مورد / Supplier invoice', number: inv.documentNumber ?? inv.supplierInvoiceNumber, date: inv.invoiceDate, supplier: parties.find(pt => pt.id === purchaseOrders.find(o => o.id === inv.purchaseOrderId)?.supplierPartyId)?.nameAr ?? purchaseOrders.find(o => o.id === inv.purchaseOrderId)?.supplierPartyId ?? '', supplierInvoiceNumber: inv.supplierInvoiceNumber, status: inv.status, description: '', amount: inv.amount, currency: inv.currency })}>طباعة / Print</Button></div>
                     {inv.status !== 'void' && <div className="mt-2 flex flex-wrap gap-1">
                       {inv.status === 'draft' && <Button type="button" variant="outline" onClick={() => void actOnInvoice(inv.id, 'approve')}>موافقة / Approve</Button>}
                       <Input aria-label="سبب إلغاء الفاتورة" placeholder="سبب الإلغاء / Void reason" value={invoiceVoidReason} onChange={e => setInvoiceVoidReason(e.target.value)} />
@@ -1363,7 +1363,7 @@ export default function App() {
                     <div className="mt-2 flex gap-1">
                       {order.status === 'draft' && <Button type="button" variant="outline" onClick={() => void actOnOrder(order.id, 'issue')}>إصدار / Issue</Button>}
                       {order.status !== 'cancelled' && <Button type="button" variant="outline" onClick={() => void actOnOrder(order.id, 'cancel')}>إلغاء / Cancel</Button>}
-                      <Button type="button" variant="outline" onClick={() => setPrintDoc({ title: 'أمر شراء / Purchase order', number: order.documentNumber ?? order.id.slice(0, 8), date: order.createdAt.slice(0, 10), supplier: parties.find(pt => pt.id === order.supplierPartyId)?.nameAr ?? order.supplierPartyId, status: order.status, description: order.notes ?? '', amount: order.total, currency: order.currency })}>طباعة / Print</Button>
+                      <Button type="button" variant="outline" onClick={() => setPrintDoc({ title: 'أمر شراء / Purchase order', number: order.documentNumber ?? order.id.slice(0, 8), date: new Date().toISOString().slice(0, 10), supplier: parties.find(pt => pt.id === order.supplierPartyId)?.nameAr ?? order.supplierPartyId, status: order.status, description: '', amount: order.total, currency: order.currency })}>طباعة / Print</Button>
                     </div>
                   </div>)}</div>}
             <form className="mt-4 grid gap-2" onSubmit={submitPurchaseOrder}>
@@ -1686,7 +1686,7 @@ export default function App() {
       {printDoc && <div className="print-overlay fixed inset-0 z-50 overflow-auto bg-black/40 p-4">
         <div className="print-sheet mx-auto max-w-3xl rounded-lg bg-white p-8 text-black" dir="rtl">
           <div className="mb-6 border-b pb-4">
-            <h2 className="text-xl font-bold">{legalEntities.find(e => e.id === selectedEntityId)?.nameAr ?? 'الشركة'}</h2>
+            <h2 className="text-xl font-bold">{entities.find(e => e.id === selectedEntityId)?.nameAr ?? 'الشركة'}</h2>
             <p className="text-sm">{branches[0]?.nameAr ?? ''}</p>
           </div>
           <h3 className="mb-4 text-lg font-bold">{printDoc.title}</h3>
