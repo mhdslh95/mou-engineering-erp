@@ -117,7 +117,7 @@ describe('cookie session transport', () => {
 describe('exportAuditCsv', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
   it('downloads with headers and reports truncation', async () => {
-    const fetchMock = vi.fn(() => Promise.resolve(new Response('a,b\n1,2', {
+    const fetchMock = vi.fn((_input: RequestInfo | URL, _init?: RequestInit) => Promise.resolve(new Response('a,b\n1,2', {
       status: 200,
       headers: { 'X-Truncated': 'true', 'X-Total-Count': '5000', 'Content-Disposition': 'attachment; filename="audit.csv"' },
     })));
