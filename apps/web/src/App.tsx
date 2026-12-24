@@ -182,13 +182,6 @@ export default function App() {
   const [serverReport, setServerReport] = useState<Awaited<ReturnType<typeof api.purchasesReport>> | null>(null);
   const [reportFrom, setReportFrom] = useState(new Date().toISOString().slice(0, 8) + '01');
   const [reportTo, setReportTo] = useState(new Date().toISOString().slice(0, 10));
-  useEffect(() => {
-    if (!selectedEntityId || !reportFrom || !reportTo) return;
-    void (async () => {
-      try { setServerReport(await api.purchasesReport(selectedEntityId, reportFrom, reportTo)); }
-      catch { setServerReport(null); }
-    })();
-  }, [selectedEntityId, reportFrom, reportTo]);
 
   const [payments, setPayments] = useState<{ id: string; documentNumber: string | null; purchaseOrderId: string; amount: number; currency: string; paidOn: string; method: string; status: string }[]>([]);
   const [paymentOrderFilter, setPaymentOrderFilter] = useState('');
@@ -224,6 +217,14 @@ export default function App() {
   const [conflicts, setConflicts] = useState<SyncConflict[]>([]);
   const [dark, setDark] = useState(false);
   const [selectedEntityId, setSelectedEntityId] = useState('');
+  useEffect(() => {
+    if (!selectedEntityId || !reportFrom || !reportTo) return;
+    void (async () => {
+      try { setServerReport(await api.purchasesReport(selectedEntityId, reportFrom, reportTo)); }
+      catch { setServerReport(null); }
+    })();
+  }, [selectedEntityId, reportFrom, reportTo]);
+
   const [selectedBranchId, setSelectedBranchId] = useState('');
   const [projectForm, setProjectForm] = useState<{ code: string; nameAr: string; nameEn: string; currency: string; managerName: string; status: ProjectStatus }>({ code: '', nameAr: '', nameEn: '', currency: 'EGP', managerName: '', status: 'planned' });
   const [numberingForm, setNumberingForm] = useState({ documentType: 'document', prefix: 'DOC-', padding: 6 });
