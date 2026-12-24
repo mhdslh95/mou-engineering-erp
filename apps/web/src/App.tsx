@@ -152,6 +152,10 @@ export default function App() {
   const [roleAssignments, setRoleAssignments] = useState<RoleAssignment[]>([]);
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [activityFilters, setActivityFilters] = useState({ entityType: '', action: '', actorId: '', from: '', to: '' });
+  const [activityPage, setActivityPage] = useState(0);
+  const [activityRows, setActivityRows] = useState<AuditEvent[] | null>(null);
+  const [searchDone, setSearchDone] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchResult[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
@@ -466,8 +470,10 @@ export default function App() {
   }
   async function submitSearch(event: FormEvent) {
     event.preventDefault(); if (!selectedEntityId) return;
-    try { setSearchResults(await api.search(selectedEntityId, searchQuery)); }
-    catch (err) { setError(isHttpError(err) ? `تعذر البحث (${err.status}): ${err.message}` : 'تعذر البحث.'); }
+    try { setSearchResults(await api.search(selectedEntityId, searchQuery)); setSearchDone(true); }
+    catch (err) { setSearchDone(true); setSearchResults([]);
+      setError(isHttpError(err) && err.status === 403 ? 'لا توجد صلاحية البحث العام (master_data.read). / No master_data.read permission.'
+        : isHttpError(err) ? `تعذر البحث (${err.status}): ${err.message}` : 'تعذر البحث.'); }
   }
   async function submitTask(event: FormEvent) {
     event.preventDefault(); if (!selectedEntityId) return;
@@ -733,6 +739,25 @@ export default function App() {
   async function archiveAssignment(id: string) {
     try { await api.archiveRoleAssignment(id, selectedEntityId); await refresh(); }
     catch (err) { setError(isHttpError(err) ? `رفض السيرفر الأرشفة (${err.status}): ${err.message} / Server rejected archive.` : 'تعذرت الأرشفة. / Could not archive.'); }
+  }
+
+  async function loadActivity(page: number) {
+    if (!selectedEntityId) return;
+    try { const result = await api.auditEventsFiltered(selectedEntityId, {
+      entityType: activityFilters.entityType || undefined, action: activityFilters.action || undefined,
+      actorId: activityFilters.actorId || undefined, from: activityFilters.from || undefined,
+      to: activityFilters.to || undefined, limit: 20, offset: page * 20 });
+      setActivityRows((result as { items?: AuditEvent[] }).items ?? (result as unknown as AuditEvent[]));
+      setActivityPage(page); }
+    catch (err) { setActivityRows(null);
+      setError(isHttpError(err) && err.status === 403 ? 'لا توجد صلاحية سجل النشاط (audit.read). / No audit.read permission.'
+        : isHttpError(err) ? `تعذر تحميل سجل النشاط (${err.status}): ${err.message}` : 'تعذر تحميل سجل النشاط.'); }
+  }
+  function exportActivityCsv() {
+    const params = new URLSearchParams({ legalEntityId: selectedEntityId });
+    for (const [key, value] of Object.entries(activityFilters)) if (value) params.set(key, value);
+    window.open(`/api/v1/audit-events/export.csv?${params.toString()}`, '_blank');
+    setNotice('بدأ تنزيل CSV بنفس الفلترة؛ لو النتيجة كبيرة قد تكون مقتطعة (X-Truncated). / CSV download started; large results may be truncated.');
   }
   async function openNotification(note: AppNotification) {
     try {
@@ -1416,12 +1441,31 @@ export default function App() {
               <Input aria-label="ابحث بالكود أو الاسم" required minLength={2} placeholder="ابحث بالكود أو الاسم" value={searchQuery} onChange={e=>setSearchQuery(e.target.value)} />
               <Button type="submit" disabled={!selectedEntityId}>بحث</Button>
             </form>
-            <div className="mt-4 grid gap-2">{searchResults.map(result=><div key={`${result.type}-${result.id}`} className="rounded-lg border p-3 text-sm">
-              <Badge>{result.type}</Badge> {result.code ?? ''} {result.titleAr}</div>)}</div>
+            {searchDone && searchResults.length === 0 && <p className="mt-4 text-sm text-muted-foreground">لا نتائج. / No results.</p>}
+            <div className="mt-4 grid gap-2">{searchResults.map(result => {
+              const target = ({ project: 'section-projects', party: 'section-supplier-statement', document: 'section-documents', task: 'section-tasks' } as Record<string, string>)[result.type];
+              return <button key={`${result.type}-${result.id}`} type="button" className="rounded-lg border p-3 text-right text-sm"
+                onClick={() => { if (target) document.getElementById(target)?.scrollIntoView({ behavior: 'smooth' }); }}>
+                <Badge>{result.type}</Badge> {result.code ?? ''} {result.titleAr} {(result as { status?: string }).status ?? ''}</button>; })}</div>
           </CardContent></Card>
-          <Card><CardHeader><CardTitle>سجل التدقيق</CardTitle></CardHeader><CardContent>
-            <div className="grid max-h-80 gap-2 overflow-auto">{auditEvents.slice(0,30).map(event=><div key={event.id} className="rounded-lg border p-3 text-sm">
-              {event.action} · {event.entityType} · {event.actorId}</div>)}</div>
+          <Card id="section-activity"><CardHeader><CardTitle>سجل النشاط · Activity log</CardTitle></CardHeader><CardContent>
+            <div className="mb-3 flex flex-wrap gap-2">
+              <Input aria-label="فلتر نوع الكيان" placeholder="نوع الكيان / Entity type" value={activityFilters.entityType} onChange={e => setActivityFilters({ ...activityFilters, entityType: e.target.value })} />
+              <Input aria-label="فلتر الحدث" placeholder="الحدث / Action" value={activityFilters.action} onChange={e => setActivityFilters({ ...activityFilters, action: e.target.value })} />
+              <Input aria-label="فلتر المستخدم" placeholder="المستخدم / Actor" value={activityFilters.actorId} onChange={e => setActivityFilters({ ...activityFilters, actorId: e.target.value })} />
+              <Input aria-label="النشاط من تاريخ" type="date" value={activityFilters.from} onChange={e => setActivityFilters({ ...activityFilters, from: e.target.value })} />
+              <Input aria-label="النشاط إلى تاريخ" type="date" value={activityFilters.to} onChange={e => setActivityFilters({ ...activityFilters, to: e.target.value })} />
+              <Button type="button" onClick={() => void loadActivity(0)}>تطبيق الفلتر / Filter</Button>
+              <Button type="button" variant="outline" onClick={exportActivityCsv}>تصدير CSV / Export CSV</Button>
+            </div>
+            {(activityRows ?? auditEvents).length === 0
+              ? <p className="text-sm text-muted-foreground">لا أحداث مطابقة. / No matching events.</p>
+              : <div className="grid max-h-80 gap-2 overflow-auto">{(activityRows ?? auditEvents).slice(0, 20).map(event => <div key={event.id} className="rounded-lg border p-3 text-sm">
+                  {event.action} · {event.entityType} · {event.actorId}</div>)}</div>}
+            <div className="mt-3 flex gap-2">
+              <Button type="button" variant="outline" disabled={activityPage === 0} onClick={() => void loadActivity(activityPage - 1)}>السابق / Previous</Button>
+              <Button type="button" variant="outline" onClick={() => void loadActivity(activityPage + 1)}>التالي / Next</Button>
+            </div>
           </CardContent></Card>
         </section>
         <Card><CardHeader><CardTitle>الموظفون</CardTitle></CardHeader><CardContent>

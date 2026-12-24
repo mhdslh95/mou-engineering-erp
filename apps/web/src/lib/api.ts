@@ -158,6 +158,11 @@ export const api = {
       body: JSON.stringify({ legalEntityId, action, ...(reason ? { reason } : {}) }),
       headers: { 'x-confirm-action': 'approve', 'x-confirm-target': id, 'x-idempotency-key': newIdempotencyKey() },
     }),
+  auditEventsFiltered: (legalEntityId: string, filters: { entityType?: string; action?: string; actorId?: string; from?: string; to?: string; limit: number; offset: number }) => {
+    const params = new URLSearchParams({ legalEntityId, limit: String(filters.limit), offset: String(filters.offset) });
+    for (const [key, value] of Object.entries(filters)) if (value && key !== 'limit' && key !== 'offset') params.set(key, String(value));
+    return request<AuditPage>(`/audit-events?${params.toString()}`);
+  },
   auditEvents: (legalEntityId: string) => request<AuditPage>(`/audit-events?legalEntityId=${encodeURIComponent(legalEntityId)}&limit=30&offset=0`),
   numberingRules: (legalEntityId: string) => request<NumberingRule[]>(`/numbering-rules?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createNumberingRule: (body: unknown) => request<NumberingRule>('/numbering-rules', { method: 'POST', body: JSON.stringify(body) }),
