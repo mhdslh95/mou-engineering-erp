@@ -233,8 +233,14 @@ export class ApprovalWorkflowService {
           [instance.legalEntityId, actor.id, step.assigneeId]);
         if (!roleRows[0] && step.substituteActorId !== actor.id) throw new ForbiddenException('This step is assigned to another role');
       }
+      let selfApproved = false;
       if (actor.id === instance.startedBy && input.action === 'approve') {
-        throw new ConflictException('The requester cannot approve their own request');
+        const { rows: entityRows } = await c.query<Row>(
+          'SELECT allow_self_approval FROM legal_entities WHERE id=$1::uuid', [instance.legalEntityId]);
+        if (!entityRows[0] || entityRows[0].allow_self_approval !== true) {
+          throw new ConflictException('The requester cannot approve their own request');
+        }
+        selfApproved = true;
       }
       const hasBand = step.minAmount != null || step.maxAmount != null;
       if (hasBand && instance.amount == null) throw new BadRequestException('This step has an amount band, so the request needs an amount');
@@ -271,6 +277,11 @@ export class ApprovalWorkflowService {
       const after = await this.getInstance(instanceId, instance.legalEntityId, c);
       if (!after) throw new NotFoundException('Workflow instance could not be loaded');
       await this.audit(actor, instance.legalEntityId, `workflow.${input.action}`, 'workflow_instance', instanceId, instance, after, c);
+      if (selfApproved) {
+        await this.audit(actor, instance.legalEntityId, 'workflow.self_approved', 'workflow_instance', instanceId, instance,
+          { amount: instance.amount, currency: instance.currency, sequence: instance.currentSequence, selfApproved: true,
+            reason: 'allow_self_approval enabled for legal entity' }, c);
+      }
       return after;
     });
   }

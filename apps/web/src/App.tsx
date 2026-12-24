@@ -153,6 +153,7 @@ export default function App() {
   const [reenrollPassword, setReenrollPassword] = useState('');
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const [mySessions, setMySessions] = useState<{ id: string; deviceId: string; deviceName: string | null; createdAt: string; scope: string; current?: boolean }[] | null>(null);
+  const [selfApproval, setSelfApproval] = useState<boolean | null>(null);
   const [authUsers, setAuthUsers] = useState<{ id: string; email: string; actorId: string; totpEnabled: boolean; status: string; createdAt: string }[] | null>(null);
   const [userForm, setUserForm] = useState({ email: '', actorId: '', password: '' });
   const [assignForm, setAssignForm] = useState({ actorId: '', roleId: '' });
@@ -276,6 +277,7 @@ export default function App() {
     try { setPayments(await api.payments(selectedEntityId)); } catch { setPayments([]); }
     try { setSupplierInvoices(await api.supplierInvoices(selectedEntityId)); } catch { setSupplierInvoices([]); }
     try { setAuthUsers(await api.authUsers(selectedEntityId)); } catch { setAuthUsers(null); }
+    try { setSelfApproval((await api.selfApproval(selectedEntityId)).allowSelfApproval); } catch { setSelfApproval(null); }
     try { const policy = await api.documentPolicy(selectedEntityId); setDocPolicy(policy); setDocPolicyLoaded(true);
       if (policy) setPolicyForm({ maxSizeMb: String(policy.maxSizeBytes / 1048576), mimeTypes: policy.allowedMimeTypes.join(', '), retentionDays: policy.retentionDays === null ? '' : String(policy.retentionDays) }); }
     catch { setDocPolicy(null); setDocPolicyLoaded(true); }
@@ -1616,6 +1618,11 @@ export default function App() {
           </div>
         </CardContent></Card>
 <Card id="section-users-access"><CardHeader><CardTitle>المستخدمون والوصول · Users & access</CardTitle></CardHeader><CardContent>
+          {selfApproval !== null && <div className="mb-4 grid gap-2 rounded-lg border border-amber-300 p-3 text-sm">
+            <span>الاعتماد الذاتي / Self-approval: {selfApproval ? 'مفعّل / On' : 'مقفول / Off'}</span>
+            <span className="text-muted-foreground">ده بيسمح لنفس الشخص يعتمد طلبه، وهيتسجل في سجل النشاط كاعتماد ذاتي.</span>
+            <Button type="button" variant="outline" onClick={() => void (async () => { try { setSelfApproval((await api.setSelfApproval(selectedEntityId, !selfApproval)).allowSelfApproval); } catch (err) { setError(isHttpError(err) ? `تعذر تغيير الإعداد (${err.status}): ${err.message}` : 'تعذر تغيير الإعداد.'); } })()}>{selfApproval ? 'إطفاء / Turn off' : 'تشغيل / Turn on'}</Button>
+          </div>}
           {authUsers === null
             ? <p role="alert" className="text-sm text-red-700">القسم ده لمن عنده صلاحية إدارة الأدوار بس. / This section needs the roles.manage permission.</p>
             : <div className="grid gap-4">

@@ -36,7 +36,7 @@ vi.mock('./lib/api', () => ({ isHttpError: () => false, configuredLegalEntityId:
   markNotificationRead: vi.fn().mockResolvedValue({}),
   projects: vi.fn().mockResolvedValue([{ id: 'p1', code: 'PRJ-1', nameAr: 'مشروع اختبار', nameEn: 'Test', legalEntityId: 'e1', branchId: null, status: 'active', currency: 'EGP', startDate: null, plannedEndDate: null, managerName: 'Manager', version: 1, createdAt: '', updatedAt: '' }]),
   legalEntities: vi.fn().mockResolvedValue([{ id: 'e1', code: 'DEMO', nameAr: 'شركة', nameEn: 'Demo', countryCode: 'EG', baseCurrency: 'EGP' }]), branches: vi.fn().mockResolvedValue([]),
-  conflicts: vi.fn().mockResolvedValue([]), departments: vi.fn().mockResolvedValue([]), parties: vi.fn().mockResolvedValue([{ id: 'party-1', code: 'SUP1', partyType: 'company', nameAr: 'مورد تجريبي', nameEn: 'Test Supplier', roles: ['supplier'], taxId: null, status: 'active', version: 1 }]), countries: vi.fn().mockResolvedValue([]), currencies: vi.fn().mockResolvedValue([]), units: vi.fn().mockResolvedValue([]), exchangeRates: vi.fn().mockResolvedValue([]), catalogItems: vi.fn().mockResolvedValue([]), documents: vi.fn().mockResolvedValue([]), tasks: vi.fn().mockResolvedValue([]), notifications: vi.fn().mockResolvedValue([]), auditEvents: vi.fn().mockResolvedValue({ items: [], total: 0, limit: 30, offset: 0 }), employees: vi.fn().mockResolvedValue([]), authUsers: vi.fn().mockResolvedValue([{ id: 'u1', email: 'a@b.c', actorId: 'admin-1', totpEnabled: false, status: 'active', createdAt: '2026-12-24T00:00:00Z' }]),
+  conflicts: vi.fn().mockResolvedValue([]), departments: vi.fn().mockResolvedValue([]), parties: vi.fn().mockResolvedValue([{ id: 'party-1', code: 'SUP1', partyType: 'company', nameAr: 'مورد تجريبي', nameEn: 'Test Supplier', roles: ['supplier'], taxId: null, status: 'active', version: 1 }]), countries: vi.fn().mockResolvedValue([]), currencies: vi.fn().mockResolvedValue([]), units: vi.fn().mockResolvedValue([]), exchangeRates: vi.fn().mockResolvedValue([]), catalogItems: vi.fn().mockResolvedValue([]), documents: vi.fn().mockResolvedValue([]), tasks: vi.fn().mockResolvedValue([]), notifications: vi.fn().mockResolvedValue([]), auditEvents: vi.fn().mockResolvedValue({ items: [], total: 0, limit: 30, offset: 0 }), employees: vi.fn().mockResolvedValue([]), selfApproval: vi.fn().mockResolvedValue({ id: 'e1', allowSelfApproval: false }), setSelfApproval: vi.fn().mockResolvedValue({ id: 'e1', allowSelfApproval: true }), authUsers: vi.fn().mockResolvedValue([{ id: 'u1', email: 'a@b.c', actorId: 'admin-1', totpEnabled: false, status: 'active', createdAt: '2026-12-24T00:00:00Z' }]),
   roles: vi.fn().mockResolvedValue([]), roleAssignments: vi.fn().mockResolvedValue([]), userProfiles: vi.fn().mockResolvedValue([]), costCenters: vi.fn().mockResolvedValue([]), numberingRules: vi.fn().mockResolvedValue([]), sites: vi.fn().mockResolvedValue([]),
 } }));
 describe('App', () => {
@@ -121,5 +121,13 @@ describe('purchase order lines editor', () => {
     fireEvent.change(screen.getByLabelText('كمية البند 1'), { target: { value: '10' } });
     fireEvent.change(screen.getByLabelText('سعر البند 1'), { target: { value: '100' } });
     expect(await screen.findByText(/إجمالي البنود: 1000/)).toBeInTheDocument();
+  });
+});
+
+describe('self-approval setting', () => {
+  it('shows the toggle with its warning', async () => {
+    render(<App />);
+    expect(await screen.findByText(/الاعتماد الذاتي \/ Self-approval/)).toBeInTheDocument();
+    expect(screen.getByText(/بيسمح لنفس الشخص يعتمد طلبه/)).toBeInTheDocument();
   });
 });

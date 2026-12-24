@@ -203,6 +203,8 @@ export const api = {
   createCostCenter: (body: unknown) => request<CostCenter>('/cost-centers', { method: 'POST', body: JSON.stringify(body) }),
   userProfiles: (legalEntityId: string) => request<UserProfile[]>(`/user-profiles?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createUserProfile: (body: unknown) => request<UserProfile>('/user-profiles', { method: 'POST', body: JSON.stringify(body) }),
+  selfApproval: (legalEntityId: string) => request<{ id: string; allowSelfApproval: boolean }>(`/legal-entities/${legalEntityId}/settings`),
+  setSelfApproval: (legalEntityId: string, allowSelfApproval: boolean) => request<{ id: string; allowSelfApproval: boolean }>(`/legal-entities/${legalEntityId}/settings`, { method: 'PATCH', body: JSON.stringify({ allowSelfApproval }) }),
   authUsers: (legalEntityId: string) => request<{ id: string; email: string; actorId: string; totpEnabled: boolean; status: string; createdAt: string }[]>(`/auth/users?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createAuthUser: (body: unknown) => request('/auth/users', { method: 'POST', body: JSON.stringify(body) }),
   createRoleAssignment: (body: unknown) => request('/role-assignments', { method: 'POST', body: JSON.stringify(body) }),

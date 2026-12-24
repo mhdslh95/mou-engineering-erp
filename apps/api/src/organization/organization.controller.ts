@@ -1,6 +1,8 @@
 import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { OrganizationService } from './organization.service';
+import { IsBoolean } from 'class-validator';
+class SelfApprovalDto { @IsBoolean() allowSelfApproval!: boolean; }
 import { ArchiveOrganizationDto, CreateBranchDto, CreateDepartmentDto, CreateLegalEntityDto, UpdateBranchDto, UpdateDepartmentDto, UpdateLegalEntityDto } from './organization.dto';
 import {CurrentActor, type Actor, RequirePermission } from '../common/actor';
 import { legalEntityId as entity } from '../common/legal-entity-id';
@@ -10,6 +12,8 @@ export class OrganizationController {
   @RequirePermission('master_data.read') @Get('legal-entities') legalEntities(){return this.service.listLegalEntities();}
   @RequirePermission('master_data.write') @Post('legal-entities') createLegalEntity(@Body() dto:CreateLegalEntityDto,@CurrentActor() actor:Actor){return this.service.createLegalEntity(dto,actor);}
   @RequirePermission('master_data.write') @Patch('legal-entities/:id') updateLegalEntity(@Param('id',ParseUUIDPipe) id:string,@Body() dto:UpdateLegalEntityDto,@CurrentActor() actor:Actor){return this.service.updateLegalEntity(id,dto,actor);}
+  @RequirePermission('roles.manage') @Get('legal-entities/:id/settings') selfApproval(@Param('id',ParseUUIDPipe) id:string){return this.service.getSelfApproval(id);}
+  @RequirePermission('roles.manage') @Patch('legal-entities/:id/settings') setSelfApproval(@Param('id',ParseUUIDPipe) id:string,@Body() dto:SelfApprovalDto,@CurrentActor() actor:Actor){return this.service.setSelfApproval(id,dto.allowSelfApproval,actor);}
   @RequirePermission('master_data.write') @Post('legal-entities/:id/archive') archiveLegalEntity(@Param('id',ParseUUIDPipe) id:string,@Body() dto:ArchiveOrganizationDto,@CurrentActor() actor:Actor){return this.service.archiveLegalEntity(id,dto.expectedVersion,actor);}
   @RequirePermission('master_data.read') @Get('branches') branches(@Query('legalEntityId') e?:string){return this.service.listBranches(entity(e));}
   @RequirePermission('master_data.write') @Post('branches') createBranch(@Body() dto:CreateBranchDto,@CurrentActor() actor:Actor){return this.service.createBranch(dto,actor);}
