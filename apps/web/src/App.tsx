@@ -36,7 +36,7 @@ function LoginScreen() {
         <CardHeader><CardTitle>تسجيل الدخول</CardTitle></CardHeader>
         <CardContent>
           <form className="grid gap-3" onSubmit={submit}>
-            {error && <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
+            {error && <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
             {!configuredLegalEntityId && (
               <label className="grid gap-1 text-sm">معرّف الكيان القانوني
                 <Input value={legalEntityId} onChange={e => setLegalEntityId(e.target.value)} required dir="ltr" />
@@ -100,7 +100,7 @@ function TotpEnrolmentScreen({ session }: { session: Session }) {
         <CardHeader><CardTitle>تسجيل التحقق بخطوتين (TOTP)</CardTitle></CardHeader>
         <CardContent>
           <form className="grid gap-3" onSubmit={submit}>
-            {error && <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
+            {error && <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800">{error}</div>}
             <p className="text-sm">حسابك إداري والتحقق بخطوتين إلزامي. ضيف السر ده في تطبيق المصادقة، أو افتح رابط الإعداد من نفس الجهاز:</p>
             {secret && <p dir="ltr" className="break-all rounded bg-muted p-3 font-mono text-sm">{secret}</p>}
             {otpauthUrl && <a className="text-sm underline" href={otpauthUrl}>فتح رابط إعداد TOTP</a>}
@@ -615,9 +615,9 @@ export default function App() {
         </div>
       </header>
 
-      <main className="mx-auto grid max-w-7xl gap-5 px-4 py-6">
-        {error && <div className="rounded-lg border border-red-300 bg-red-50 p-4 text-red-800 dark:bg-red-950 dark:text-red-100">{error}</div>}
-        {notice && <div className="rounded-lg border border-emerald-300 bg-emerald-50 p-4 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-100">{notice}</div>}
+      <main aria-label="المحتوى الرئيسي" className="mx-auto grid max-w-7xl gap-5 px-4 py-6">
+        {error && <div role="alert" className="rounded-lg border border-red-300 bg-red-50 p-4 text-red-800 dark:bg-red-950 dark:text-red-100">{error}</div>}
+        {notice && <div role="status" aria-live="polite" className="rounded-lg border border-emerald-300 bg-emerald-50 p-4 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-100">{notice}</div>}
 
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {([
@@ -642,7 +642,7 @@ export default function App() {
                 {entities.map(entity => <option key={entity.id} value={entity.id}>{entity.nameAr} · {entity.code}</option>)}
               </select>
               <div className="relative"><Search className="absolute right-3 top-3 h-4 w-4 text-muted-foreground" />
-                <Input className="pr-9" placeholder="ابحث بالكود أو الاسم" value={search} onChange={e => setSearch(e.target.value)} /></div>
+                <Input aria-label="ابحث بالكود أو الاسم" className="pr-9" placeholder="ابحث بالكود أو الاسم" value={search} onChange={e => setSearch(e.target.value)} /></div>
             </CardHeader>
             <CardContent className="grid gap-3">
               {projects.length === 0 && <p className="text-muted-foreground">لا توجد مشروعات معروضة بعد.</p>}
@@ -662,12 +662,12 @@ export default function App() {
           <div className="grid content-start gap-5">
             <Card><CardHeader><CardTitle>مشروع جديد</CardTitle></CardHeader><CardContent>
               <form className="grid gap-3" onSubmit={submitProject}>
-                <Input required placeholder="الكود مثال PRJ-002" value={projectForm.code} onChange={e => setProjectForm({ ...projectForm, code: e.target.value })} />
-                <Input required placeholder="الاسم بالعربية" value={projectForm.nameAr} onChange={e => setProjectForm({ ...projectForm, nameAr: e.target.value })} />
-                <Input required placeholder="Name in English" value={projectForm.nameEn} onChange={e => setProjectForm({ ...projectForm, nameEn: e.target.value })} />
+                <Input aria-label="الكود مثال PRJ-002" required placeholder="الكود مثال PRJ-002" value={projectForm.code} onChange={e => setProjectForm({ ...projectForm, code: e.target.value })} />
+                <Input aria-label="الاسم بالعربية" required placeholder="الاسم بالعربية" value={projectForm.nameAr} onChange={e => setProjectForm({ ...projectForm, nameAr: e.target.value })} />
+                <Input aria-label="Name in English" required placeholder="Name in English" value={projectForm.nameEn} onChange={e => setProjectForm({ ...projectForm, nameEn: e.target.value })} />
                 <div className="grid grid-cols-2 gap-3">
-                  <Input required maxLength={3} placeholder="EGP" value={projectForm.currency} onChange={e => setProjectForm({ ...projectForm, currency: e.target.value.toUpperCase() })} />
-                  <Input placeholder="مدير المشروع" value={projectForm.managerName} onChange={e => setProjectForm({ ...projectForm, managerName: e.target.value })} />
+                  <Input aria-label="EGP" required maxLength={3} placeholder="EGP" value={projectForm.currency} onChange={e => setProjectForm({ ...projectForm, currency: e.target.value.toUpperCase() })} />
+                  <Input aria-label="مدير المشروع" placeholder="مدير المشروع" value={projectForm.managerName} onChange={e => setProjectForm({ ...projectForm, managerName: e.target.value })} />
                 </div>
                 <select aria-label="فرع المشروع" className={selectClass} value={selectedBranchId} onChange={e => setSelectedBranchId(e.target.value)}>
                   <option value="">بدون فرع</option>
@@ -711,10 +711,10 @@ export default function App() {
 
           <Card><CardHeader><CardTitle>موقع جديد</CardTitle></CardHeader><CardContent>
             <form className="grid gap-3" onSubmit={submitSite}>
-              <Input required placeholder="الكود مثال SITE-02" value={siteForm.code} onChange={e => setSiteForm({ ...siteForm, code: e.target.value })} />
-              <Input required placeholder="الاسم بالعربية" value={siteForm.nameAr} onChange={e => setSiteForm({ ...siteForm, nameAr: e.target.value })} />
-              <Input required placeholder="Name in English" value={siteForm.nameEn} onChange={e => setSiteForm({ ...siteForm, nameEn: e.target.value })} />
-              <Input placeholder="العنوان" value={siteForm.address} onChange={e => setSiteForm({ ...siteForm, address: e.target.value })} />
+              <Input aria-label="الكود مثال SITE-02" required placeholder="الكود مثال SITE-02" value={siteForm.code} onChange={e => setSiteForm({ ...siteForm, code: e.target.value })} />
+              <Input aria-label="الاسم بالعربية" required placeholder="الاسم بالعربية" value={siteForm.nameAr} onChange={e => setSiteForm({ ...siteForm, nameAr: e.target.value })} />
+              <Input aria-label="Name in English" required placeholder="Name in English" value={siteForm.nameEn} onChange={e => setSiteForm({ ...siteForm, nameEn: e.target.value })} />
+              <Input aria-label="العنوان" placeholder="العنوان" value={siteForm.address} onChange={e => setSiteForm({ ...siteForm, address: e.target.value })} />
               <select aria-label="حالة الموقع" className={selectClass} value={siteForm.status}
                 onChange={e => setSiteForm({ ...siteForm, status: e.target.value as SiteStatus })}>
                 {statusOptions.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
@@ -726,30 +726,30 @@ export default function App() {
         <section className="grid gap-5 lg:grid-cols-3">
           <Card><CardHeader><CardTitle>كيان قانوني جديد</CardTitle></CardHeader><CardContent>
             <form className="grid gap-3" onSubmit={submitEntity}>
-              <Input required placeholder="الكود" value={entityForm.code} onChange={e=>setEntityForm({...entityForm,code:e.target.value})} />
-              <Input required placeholder="الاسم بالعربية" value={entityForm.nameAr} onChange={e=>setEntityForm({...entityForm,nameAr:e.target.value})} />
-              <Input required placeholder="Name in English" value={entityForm.nameEn} onChange={e=>setEntityForm({...entityForm,nameEn:e.target.value})} />
+              <Input aria-label="الكود" required placeholder="الكود" value={entityForm.code} onChange={e=>setEntityForm({...entityForm,code:e.target.value})} />
+              <Input aria-label="الاسم بالعربية" required placeholder="الاسم بالعربية" value={entityForm.nameAr} onChange={e=>setEntityForm({...entityForm,nameAr:e.target.value})} />
+              <Input aria-label="Name in English" required placeholder="Name in English" value={entityForm.nameEn} onChange={e=>setEntityForm({...entityForm,nameEn:e.target.value})} />
               <div className="grid grid-cols-2 gap-3">
-                <Input required maxLength={2} placeholder="EG" value={entityForm.countryCode} onChange={e=>setEntityForm({...entityForm,countryCode:e.target.value.toUpperCase()})} />
-                <Input required maxLength={3} placeholder="EGP" value={entityForm.baseCurrency} onChange={e=>setEntityForm({...entityForm,baseCurrency:e.target.value.toUpperCase()})} />
+                <Input aria-label="EG" required maxLength={2} placeholder="EG" value={entityForm.countryCode} onChange={e=>setEntityForm({...entityForm,countryCode:e.target.value.toUpperCase()})} />
+                <Input aria-label="EGP" required maxLength={3} placeholder="EGP" value={entityForm.baseCurrency} onChange={e=>setEntityForm({...entityForm,baseCurrency:e.target.value.toUpperCase()})} />
               </div>
               <Button type="submit"><Plus />إنشاء كيان</Button>
             </form>
           </CardContent></Card>
           <Card><CardHeader><CardTitle>فرع جديد</CardTitle></CardHeader><CardContent>
             <form className="grid gap-3" onSubmit={submitBranch}>
-              <Input required placeholder="الكود" value={branchForm.code} onChange={e=>setBranchForm({...branchForm,code:e.target.value})} />
-              <Input required placeholder="الاسم بالعربية" value={branchForm.nameAr} onChange={e=>setBranchForm({...branchForm,nameAr:e.target.value})} />
-              <Input required placeholder="Name in English" value={branchForm.nameEn} onChange={e=>setBranchForm({...branchForm,nameEn:e.target.value})} />
+              <Input aria-label="الكود" required placeholder="الكود" value={branchForm.code} onChange={e=>setBranchForm({...branchForm,code:e.target.value})} />
+              <Input aria-label="الاسم بالعربية" required placeholder="الاسم بالعربية" value={branchForm.nameAr} onChange={e=>setBranchForm({...branchForm,nameAr:e.target.value})} />
+              <Input aria-label="Name in English" required placeholder="Name in English" value={branchForm.nameEn} onChange={e=>setBranchForm({...branchForm,nameEn:e.target.value})} />
               <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء فرع</Button>
             </form>
             <div className="mt-4 grid gap-2">{branches.map(branch=><div key={branch.id} className="rounded-lg border p-3 text-sm">{branch.nameAr} · {branch.code} <Badge>{branch.status === 'active' ? 'نشط' : 'مؤرشف'}</Badge></div>)}</div>
           </CardContent></Card>
           <Card><CardHeader><CardTitle>إدارة جديدة</CardTitle></CardHeader><CardContent>
             <form className="grid gap-3" onSubmit={submitDepartment}>
-              <Input required placeholder="الكود" value={departmentForm.code} onChange={e=>setDepartmentForm({...departmentForm,code:e.target.value})} />
-              <Input required placeholder="الاسم بالعربية" value={departmentForm.nameAr} onChange={e=>setDepartmentForm({...departmentForm,nameAr:e.target.value})} />
-              <Input required placeholder="Name in English" value={departmentForm.nameEn} onChange={e=>setDepartmentForm({...departmentForm,nameEn:e.target.value})} />
+              <Input aria-label="الكود" required placeholder="الكود" value={departmentForm.code} onChange={e=>setDepartmentForm({...departmentForm,code:e.target.value})} />
+              <Input aria-label="الاسم بالعربية" required placeholder="الاسم بالعربية" value={departmentForm.nameAr} onChange={e=>setDepartmentForm({...departmentForm,nameAr:e.target.value})} />
+              <Input aria-label="Name in English" required placeholder="Name in English" value={departmentForm.nameEn} onChange={e=>setDepartmentForm({...departmentForm,nameEn:e.target.value})} />
               <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء إدارة</Button>
             </form>
             <div className="mt-4 grid gap-2">{departments.map(department=><div key={department.id} className="flex items-center justify-between rounded-lg border p-3 text-sm">
@@ -759,14 +759,14 @@ export default function App() {
         <section className="grid gap-5 lg:grid-cols-2">
           <Card><CardHeader><CardTitle>الأطراف</CardTitle></CardHeader><CardContent>
             <form className="grid gap-3" onSubmit={submitParty}>
-              <Input required placeholder="الكود" value={partyForm.code} onChange={e=>setPartyForm({...partyForm,code:e.target.value})} />
-              <Input required placeholder="الاسم بالعربية" value={partyForm.nameAr} onChange={e=>setPartyForm({...partyForm,nameAr:e.target.value})} />
-              <Input required placeholder="Name in English" value={partyForm.nameEn} onChange={e=>setPartyForm({...partyForm,nameEn:e.target.value})} />
+              <Input aria-label="الكود" required placeholder="الكود" value={partyForm.code} onChange={e=>setPartyForm({...partyForm,code:e.target.value})} />
+              <Input aria-label="الاسم بالعربية" required placeholder="الاسم بالعربية" value={partyForm.nameAr} onChange={e=>setPartyForm({...partyForm,nameAr:e.target.value})} />
+              <Input aria-label="Name in English" required placeholder="Name in English" value={partyForm.nameEn} onChange={e=>setPartyForm({...partyForm,nameEn:e.target.value})} />
               <div className="grid grid-cols-2 gap-3">
-                <select className="h-10 rounded-md border bg-background px-3" value={partyForm.partyType} onChange={e=>setPartyForm({...partyForm,partyType:e.target.value})}>
+                <select aria-label="نوع الطرف" className="h-10 rounded-md border bg-background px-3" value={partyForm.partyType} onChange={e=>setPartyForm({...partyForm,partyType:e.target.value})}>
                   <option value="company">شركة</option><option value="person">شخص</option>
                 </select>
-                <select className="h-10 rounded-md border bg-background px-3" value={partyForm.role} onChange={e=>setPartyForm({...partyForm,role:e.target.value})}>
+                <select aria-label="دور الطرف" className="h-10 rounded-md border bg-background px-3" value={partyForm.role} onChange={e=>setPartyForm({...partyForm,role:e.target.value})}>
                   <option value="client">عميل</option><option value="consultant">استشاري</option><option value="contractor">مقاول</option>
                   <option value="subcontractor">مقاول باطن</option><option value="supplier">مورد</option><option value="partner">شريك</option>
                   <option value="government">جهة حكومية</option><option value="other">أخرى</option>
@@ -779,10 +779,10 @@ export default function App() {
           </CardContent></Card>
           <Card><CardHeader><CardTitle>جهات اتصال {selectedParty ? selectedParty.nameAr : ''}</CardTitle></CardHeader><CardContent>
             <form className="grid gap-3" onSubmit={submitContact}>
-              <Input required placeholder="الاسم" value={contactForm.name} onChange={e=>setContactForm({...contactForm,name:e.target.value})} />
-              <Input placeholder="المسمى الوظيفي" value={contactForm.jobTitle} onChange={e=>setContactForm({...contactForm,jobTitle:e.target.value})} />
-              <Input type="email" placeholder="البريد الإلكتروني" value={contactForm.email} onChange={e=>setContactForm({...contactForm,email:e.target.value})} />
-              <Input placeholder="الهاتف" value={contactForm.phone} onChange={e=>setContactForm({...contactForm,phone:e.target.value})} />
+              <Input aria-label="الاسم" required placeholder="الاسم" value={contactForm.name} onChange={e=>setContactForm({...contactForm,name:e.target.value})} />
+              <Input aria-label="المسمى الوظيفي" placeholder="المسمى الوظيفي" value={contactForm.jobTitle} onChange={e=>setContactForm({...contactForm,jobTitle:e.target.value})} />
+              <Input aria-label="البريد الإلكتروني" type="email" placeholder="البريد الإلكتروني" value={contactForm.email} onChange={e=>setContactForm({...contactForm,email:e.target.value})} />
+              <Input aria-label="الهاتف" placeholder="الهاتف" value={contactForm.phone} onChange={e=>setContactForm({...contactForm,phone:e.target.value})} />
               <Button type="submit" disabled={!selectedParty}><Plus />إضافة جهة اتصال</Button>
             </form>
             <div className="mt-4 grid gap-2">{partyContacts.map(contact=><div key={contact.id} className="rounded-lg border p-3 text-sm">
@@ -794,26 +794,26 @@ export default function App() {
           <Card><CardHeader><CardTitle>بيانات مرجعية</CardTitle></CardHeader><CardContent>
             <form className="grid gap-3" onSubmit={submitReference}>
               <div className="grid grid-cols-3 gap-3">
-                <Input maxLength={2} placeholder="EG" value={referenceForm.countryCode} onChange={e=>setReferenceForm({...referenceForm,countryCode:e.target.value.toUpperCase()})} />
-                <Input placeholder="الدولة بالعربية" value={referenceForm.countryAr} onChange={e=>setReferenceForm({...referenceForm,countryAr:e.target.value})} />
-                <Input placeholder="Country" value={referenceForm.countryEn} onChange={e=>setReferenceForm({...referenceForm,countryEn:e.target.value})} />
+                <Input aria-label="EG" maxLength={2} placeholder="EG" value={referenceForm.countryCode} onChange={e=>setReferenceForm({...referenceForm,countryCode:e.target.value.toUpperCase()})} />
+                <Input aria-label="الدولة بالعربية" placeholder="الدولة بالعربية" value={referenceForm.countryAr} onChange={e=>setReferenceForm({...referenceForm,countryAr:e.target.value})} />
+                <Input aria-label="Country" placeholder="Country" value={referenceForm.countryEn} onChange={e=>setReferenceForm({...referenceForm,countryEn:e.target.value})} />
               </div>
               <div className="grid grid-cols-3 gap-3">
-                <Input maxLength={3} placeholder="EGP" value={referenceForm.currencyCode} onChange={e=>setReferenceForm({...referenceForm,currencyCode:e.target.value.toUpperCase()})} />
-                <Input placeholder="العملة بالعربية" value={referenceForm.currencyAr} onChange={e=>setReferenceForm({...referenceForm,currencyAr:e.target.value})} />
-                <Input placeholder="Currency" value={referenceForm.currencyEn} onChange={e=>setReferenceForm({...referenceForm,currencyEn:e.target.value})} />
+                <Input aria-label="EGP" maxLength={3} placeholder="EGP" value={referenceForm.currencyCode} onChange={e=>setReferenceForm({...referenceForm,currencyCode:e.target.value.toUpperCase()})} />
+                <Input aria-label="العملة بالعربية" placeholder="العملة بالعربية" value={referenceForm.currencyAr} onChange={e=>setReferenceForm({...referenceForm,currencyAr:e.target.value})} />
+                <Input aria-label="Currency" placeholder="Currency" value={referenceForm.currencyEn} onChange={e=>setReferenceForm({...referenceForm,currencyEn:e.target.value})} />
               </div>
               <div className="grid grid-cols-2 gap-3">
-                <Input placeholder="كود الوحدة" value={referenceForm.unitCode} onChange={e=>setReferenceForm({...referenceForm,unitCode:e.target.value})} />
-                <Input placeholder="الرمز" value={referenceForm.unitSymbol} onChange={e=>setReferenceForm({...referenceForm,unitSymbol:e.target.value})} />
-                <Input placeholder="الوحدة بالعربية" value={referenceForm.unitAr} onChange={e=>setReferenceForm({...referenceForm,unitAr:e.target.value})} />
-                <Input placeholder="Unit" value={referenceForm.unitEn} onChange={e=>setReferenceForm({...referenceForm,unitEn:e.target.value})} />
+                <Input aria-label="كود الوحدة" placeholder="كود الوحدة" value={referenceForm.unitCode} onChange={e=>setReferenceForm({...referenceForm,unitCode:e.target.value})} />
+                <Input aria-label="الرمز" placeholder="الرمز" value={referenceForm.unitSymbol} onChange={e=>setReferenceForm({...referenceForm,unitSymbol:e.target.value})} />
+                <Input aria-label="الوحدة بالعربية" placeholder="الوحدة بالعربية" value={referenceForm.unitAr} onChange={e=>setReferenceForm({...referenceForm,unitAr:e.target.value})} />
+                <Input aria-label="Unit" placeholder="Unit" value={referenceForm.unitEn} onChange={e=>setReferenceForm({...referenceForm,unitEn:e.target.value})} />
               </div>
               <div className="grid grid-cols-4 gap-3">
-                <Input maxLength={3} value={referenceForm.fromCurrency} onChange={e=>setReferenceForm({...referenceForm,fromCurrency:e.target.value.toUpperCase()})} />
-                <Input maxLength={3} value={referenceForm.toCurrency} onChange={e=>setReferenceForm({...referenceForm,toCurrency:e.target.value.toUpperCase()})} />
-                <Input type="number" step="0.0001" placeholder="السعر" value={referenceForm.rate} onChange={e=>setReferenceForm({...referenceForm,rate:e.target.value})} />
-                <Input type="date" value={referenceForm.effectiveDate} onChange={e=>setReferenceForm({...referenceForm,effectiveDate:e.target.value})} />
+                <Input aria-label="من عملة" maxLength={3} value={referenceForm.fromCurrency} onChange={e=>setReferenceForm({...referenceForm,fromCurrency:e.target.value.toUpperCase()})} />
+                <Input aria-label="إلى عملة" maxLength={3} value={referenceForm.toCurrency} onChange={e=>setReferenceForm({...referenceForm,toCurrency:e.target.value.toUpperCase()})} />
+                <Input aria-label="السعر" type="number" step="0.0001" placeholder="السعر" value={referenceForm.rate} onChange={e=>setReferenceForm({...referenceForm,rate:e.target.value})} />
+                <Input type="date" aria-label="تاريخ" value={referenceForm.effectiveDate} onChange={e=>setReferenceForm({...referenceForm,effectiveDate:e.target.value})} />
               </div>
               <Button type="submit"><Plus />حفظ مرجعي</Button>
             </form>
@@ -830,14 +830,14 @@ export default function App() {
         <section className="grid gap-5 lg:grid-cols-2">
           <Card><CardHeader><CardTitle>كتالوج المواد والمعدات والمهن</CardTitle></CardHeader><CardContent>
             <form className="grid gap-3" onSubmit={submitCatalog}>
-              <select className="h-10 rounded-md border bg-background px-3" value={catalogForm.itemType} onChange={e=>setCatalogForm({...catalogForm,itemType:e.target.value})}>
+              <select aria-label="نوع البند" className="h-10 rounded-md border bg-background px-3" value={catalogForm.itemType} onChange={e=>setCatalogForm({...catalogForm,itemType:e.target.value})}>
                 <option value="material">مادة</option><option value="equipment_type">نوع معدة</option><option value="trade">مهنة</option>
               </select>
-              <Input required placeholder="الكود" value={catalogForm.code} onChange={e=>setCatalogForm({...catalogForm,code:e.target.value})} />
-              <Input required placeholder="الاسم بالعربية" value={catalogForm.nameAr} onChange={e=>setCatalogForm({...catalogForm,nameAr:e.target.value})} />
-              <Input required placeholder="Name in English" value={catalogForm.nameEn} onChange={e=>setCatalogForm({...catalogForm,nameEn:e.target.value})} />
-              <Input required placeholder="التصنيف" value={catalogForm.category} onChange={e=>setCatalogForm({...catalogForm,category:e.target.value})} />
-              <select className="h-10 rounded-md border bg-background px-3" value={catalogForm.unitId} onChange={e=>setCatalogForm({...catalogForm,unitId:e.target.value})}>
+              <Input aria-label="الكود" required placeholder="الكود" value={catalogForm.code} onChange={e=>setCatalogForm({...catalogForm,code:e.target.value})} />
+              <Input aria-label="الاسم بالعربية" required placeholder="الاسم بالعربية" value={catalogForm.nameAr} onChange={e=>setCatalogForm({...catalogForm,nameAr:e.target.value})} />
+              <Input aria-label="Name in English" required placeholder="Name in English" value={catalogForm.nameEn} onChange={e=>setCatalogForm({...catalogForm,nameEn:e.target.value})} />
+              <Input aria-label="التصنيف" required placeholder="التصنيف" value={catalogForm.category} onChange={e=>setCatalogForm({...catalogForm,category:e.target.value})} />
+              <select aria-label="وحدة القياس" className="h-10 rounded-md border bg-background px-3" value={catalogForm.unitId} onChange={e=>setCatalogForm({...catalogForm,unitId:e.target.value})}>
                 <option value="">بدون وحدة</option>{units.map(unit=><option key={unit.id} value={unit.id}>{unit.nameAr} ({unit.symbol})</option>)}
               </select>
               <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء بند</Button>
@@ -851,10 +851,10 @@ export default function App() {
         <section className="grid gap-5 lg:grid-cols-2">
           <Card><CardHeader><CardTitle>المستندات</CardTitle></CardHeader><CardContent>
             <form className="grid gap-3" onSubmit={submitDocument}>
-              <Input required placeholder="نوع المستند" value={documentForm.documentType} onChange={e=>setDocumentForm({...documentForm,documentType:e.target.value})} />
-              <Input required placeholder="العنوان بالعربية" value={documentForm.titleAr} onChange={e=>setDocumentForm({...documentForm,titleAr:e.target.value})} />
-              <Input required placeholder="Title in English" value={documentForm.titleEn} onChange={e=>setDocumentForm({...documentForm,titleEn:e.target.value})} />
-              <Input placeholder="كود مرجعي" value={documentForm.referenceCode} onChange={e=>setDocumentForm({...documentForm,referenceCode:e.target.value})} />
+              <Input aria-label="نوع المستند" required placeholder="نوع المستند" value={documentForm.documentType} onChange={e=>setDocumentForm({...documentForm,documentType:e.target.value})} />
+              <Input aria-label="العنوان بالعربية" required placeholder="العنوان بالعربية" value={documentForm.titleAr} onChange={e=>setDocumentForm({...documentForm,titleAr:e.target.value})} />
+              <Input aria-label="Title in English" required placeholder="Title in English" value={documentForm.titleEn} onChange={e=>setDocumentForm({...documentForm,titleEn:e.target.value})} />
+              <Input aria-label="كود مرجعي" placeholder="كود مرجعي" value={documentForm.referenceCode} onChange={e=>setDocumentForm({...documentForm,referenceCode:e.target.value})} />
               <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء مستند</Button>
             </form>
             <div className="mt-4 grid gap-2">{documents.map(doc=><button key={doc.id} type="button" onClick={()=>void chooseDocument(doc)} className="rounded-lg border p-3 text-right text-sm hover:bg-accent">
@@ -862,14 +862,14 @@ export default function App() {
           </CardContent></Card>
           <Card><CardHeader><CardTitle>إصدارات {selectedDocument ? selectedDocument.titleAr : 'المستند'}</CardTitle></CardHeader><CardContent>
             <form className="grid gap-3" onSubmit={submitDocumentVersion}>
-              <Input required placeholder="اسم الملف" value={versionForm.fileName} onChange={e=>setVersionForm({...versionForm,fileName:e.target.value})} />
-              <Input required placeholder="MIME type" value={versionForm.mimeType} onChange={e=>setVersionForm({...versionForm,mimeType:e.target.value})} />
-              <Input required type="number" min="0" placeholder="الحجم بالبايت" value={versionForm.sizeBytes} onChange={e=>setVersionForm({...versionForm,sizeBytes:e.target.value})} />
-              <Input required placeholder="SHA-256" value={versionForm.sha256} onChange={e=>setVersionForm({...versionForm,sha256:e.target.value})} />
+              <Input aria-label="اسم الملف" required placeholder="اسم الملف" value={versionForm.fileName} onChange={e=>setVersionForm({...versionForm,fileName:e.target.value})} />
+              <Input aria-label="MIME type" required placeholder="MIME type" value={versionForm.mimeType} onChange={e=>setVersionForm({...versionForm,mimeType:e.target.value})} />
+              <Input aria-label="الحجم بالبايت" required type="number" min="0" placeholder="الحجم بالبايت" value={versionForm.sizeBytes} onChange={e=>setVersionForm({...versionForm,sizeBytes:e.target.value})} />
+              <Input aria-label="SHA-256" required placeholder="SHA-256" value={versionForm.sha256} onChange={e=>setVersionForm({...versionForm,sha256:e.target.value})} />
               <Button type="submit" disabled={!selectedDocument}><Plus />إضافة إصدار</Button>
             </form>
             <label className="mt-4 grid gap-1 text-sm">رفع ملف فعلي كإصدار جديد
-              <Input type="file" disabled={!selectedDocument} onChange={async e=>{const file=e.target.files?.[0]; if(!file||!selectedDocument)return; try{await api.uploadDocumentVersion(selectedDocument.id,selectedDocument.legalEntityId,file); setDocumentVersions(await api.documentVersions(selectedDocument.id,selectedDocument.legalEntityId)); setNotice('تم رفع الملف وحفظه.');}catch(err){setError(isHttpError(err)?`فشل الرفع (${err.status}): ${err.message}`:'فشل الرفع.');} e.target.value='';}} />
+              <Input type="file" aria-label="اختيار ملف" disabled={!selectedDocument} onChange={async e=>{const file=e.target.files?.[0]; if(!file||!selectedDocument)return; try{await api.uploadDocumentVersion(selectedDocument.id,selectedDocument.legalEntityId,file); setDocumentVersions(await api.documentVersions(selectedDocument.id,selectedDocument.legalEntityId)); setNotice('تم رفع الملف وحفظه.');}catch(err){setError(isHttpError(err)?`فشل الرفع (${err.status}): ${err.message}`:'فشل الرفع.');} e.target.value='';}} />
             </label>
             <div className="mt-4 grid gap-2">{documentVersions.map(version=><div key={version.id} className="flex items-center justify-between rounded-lg border p-3 text-sm">
               <span>v{version.versionNumber} · {version.fileName} · {version.sizeBytes} bytes</span>
@@ -886,14 +886,14 @@ export default function App() {
               {share.status === 'active' && <Button type="button" variant="outline" onClick={() => void revokeShare(share)}>إلغاء</Button>}
             </div>)}</div>
             <form className="mt-4 grid gap-3" onSubmit={submitShare}>
-              <select className="h-10 rounded-md border bg-background px-3 text-sm" value={shareForm.granteeType} onChange={e => setShareForm({ ...shareForm, granteeType: e.target.value })}>
+              <select aria-label="نوع المشارك" className="h-10 rounded-md border bg-background px-3 text-sm" value={shareForm.granteeType} onChange={e => setShareForm({ ...shareForm, granteeType: e.target.value })}>
                 <option value="actor">مستخدم / actor</option><option value="party">طرف / party</option>
               </select>
-              <Input required placeholder="معرف المشارك (UUID)" value={shareForm.granteeId} onChange={e => setShareForm({ ...shareForm, granteeId: e.target.value })} />
-              <select className="h-10 rounded-md border bg-background px-3 text-sm" value={shareForm.permission} onChange={e => setShareForm({ ...shareForm, permission: e.target.value })}>
+              <Input aria-label="معرف المشارك (UUID)" required placeholder="معرف المشارك (UUID)" value={shareForm.granteeId} onChange={e => setShareForm({ ...shareForm, granteeId: e.target.value })} />
+              <select aria-label="مستوى الوصول" className="h-10 rounded-md border bg-background px-3 text-sm" value={shareForm.permission} onChange={e => setShareForm({ ...shareForm, permission: e.target.value })}>
                 <option value="view">عرض / view</option><option value="download">تنزيل / download</option><option value="edit">تحرير / edit</option>
               </select>
-              <Input type="date" value={shareForm.expiresAt} onChange={e => setShareForm({ ...shareForm, expiresAt: e.target.value })} />
+              <Input type="date" aria-label="تاريخ" value={shareForm.expiresAt} onChange={e => setShareForm({ ...shareForm, expiresAt: e.target.value })} />
               <Button type="submit" disabled={!selectedDocument}><Plus />إنشاء مشاركة</Button>
             </form>
           </CardContent></Card>
@@ -904,8 +904,8 @@ export default function App() {
               {link.status === 'active' && <Button type="button" variant="outline" onClick={() => void revokeLink(link)}>إلغاء</Button>}
             </div>)}</div>
             <form className="mt-4 grid gap-3" onSubmit={submitLink}>
-              <Input required type="number" min="1" max="30" placeholder="مدة الصلاحية بالأيام" value={linkForm.days} onChange={e => setLinkForm({ ...linkForm, days: e.target.value })} />
-              <Input type="number" min="1" placeholder="حد الاستخدامات (اختياري)" value={linkForm.maxUses} onChange={e => setLinkForm({ ...linkForm, maxUses: e.target.value })} />
+              <Input aria-label="مدة الصلاحية بالأيام" required type="number" min="1" max="30" placeholder="مدة الصلاحية بالأيام" value={linkForm.days} onChange={e => setLinkForm({ ...linkForm, days: e.target.value })} />
+              <Input aria-label="حد الاستخدامات (اختياري)" type="number" min="1" placeholder="حد الاستخدامات (اختياري)" value={linkForm.maxUses} onChange={e => setLinkForm({ ...linkForm, maxUses: e.target.value })} />
               <Button type="submit" disabled={!selectedDocument}><Plus />إنشاء لينك</Button>
             </form>
             {newToken && <div className="mt-4 grid gap-2 rounded-lg border p-3 text-sm">
@@ -913,7 +913,7 @@ export default function App() {
               <Button type="button" variant="outline" onClick={() => { void navigator.clipboard?.writeText(newToken); setNewToken(''); }}>نسخ وإخفاء</Button>
             </div>}
             <form className="mt-4 grid gap-3" onSubmit={submitRedeem}>
-              <Input required placeholder="الصق توكن لينك لاسترداده" value={redeemToken} onChange={e => setRedeemToken(e.target.value)} />
+              <Input aria-label="الصق توكن لينك لاسترداده" required placeholder="الصق توكن لينك لاسترداده" value={redeemToken} onChange={e => setRedeemToken(e.target.value)} />
               <Button type="submit" variant="outline">استرداد لينك</Button>
             </form>
           </CardContent></Card>
@@ -931,17 +931,17 @@ export default function App() {
               {phases.map(phase => <div key={phase.id} className="grid gap-2 rounded-lg border p-3 text-sm">
                 <span>{phase.sequence}. {phase.nameAr} ({phase.code}) <Badge>{phase.status}</Badge></span>
                 <span>مخطط {phase.plannedStart ?? '—'} ← {phase.plannedEnd ?? '—'} · فعلي {phase.actualStart ?? '—'} ← {phase.actualEnd ?? '—'}</span>
-                <select className="h-10 rounded-md border bg-background px-3 text-sm" value={phase.status} onChange={e => void changePhaseStatus(phase, e.target.value)}>
+                <select aria-label="حالة المرحلة" className="h-10 rounded-md border bg-background px-3 text-sm" value={phase.status} onChange={e => void changePhaseStatus(phase, e.target.value)}>
                   <option value="planned">planned</option><option value="active">active</option><option value="blocked">blocked</option><option value="completed">completed</option><option value="cancelled">cancelled</option>
                 </select>
               </div>)}
             </div>
             <form className="mt-4 grid gap-3" onSubmit={submitPhase}>
-              <Input required placeholder="كود المرحلة" value={phaseForm.code} onChange={e => setPhaseForm({ ...phaseForm, code: e.target.value })} />
-              <Input required placeholder="اسم المرحلة بالعربية" value={phaseForm.nameAr} onChange={e => setPhaseForm({ ...phaseForm, nameAr: e.target.value })} />
-              <Input required placeholder="Phase name in English" value={phaseForm.nameEn} onChange={e => setPhaseForm({ ...phaseForm, nameEn: e.target.value })} />
-              <Input type="date" value={phaseForm.plannedStart} onChange={e => setPhaseForm({ ...phaseForm, plannedStart: e.target.value })} />
-              <Input type="date" value={phaseForm.plannedEnd} onChange={e => setPhaseForm({ ...phaseForm, plannedEnd: e.target.value })} />
+              <Input aria-label="كود المرحلة" required placeholder="كود المرحلة" value={phaseForm.code} onChange={e => setPhaseForm({ ...phaseForm, code: e.target.value })} />
+              <Input aria-label="اسم المرحلة بالعربية" required placeholder="اسم المرحلة بالعربية" value={phaseForm.nameAr} onChange={e => setPhaseForm({ ...phaseForm, nameAr: e.target.value })} />
+              <Input aria-label="Phase name in English" required placeholder="Phase name in English" value={phaseForm.nameEn} onChange={e => setPhaseForm({ ...phaseForm, nameEn: e.target.value })} />
+              <Input type="date" aria-label="تاريخ" value={phaseForm.plannedStart} onChange={e => setPhaseForm({ ...phaseForm, plannedStart: e.target.value })} />
+              <Input type="date" aria-label="تاريخ" value={phaseForm.plannedEnd} onChange={e => setPhaseForm({ ...phaseForm, plannedEnd: e.target.value })} />
               <Button type="submit" disabled={!selected}><Plus />إنشاء مرحلة</Button>
             </form>
           </CardContent></Card>
@@ -952,12 +952,12 @@ export default function App() {
               {participant.status === 'active' && <Button type="button" variant="outline" onClick={() => void endParticipant(participant)}>إنهاء</Button>}
             </div>)}</div>
             <form className="mt-4 grid gap-3" onSubmit={submitParticipant}>
-              <Input required placeholder="معرف الطرف (UUID)" value={participantForm.partyId} onChange={e => setParticipantForm({ ...participantForm, partyId: e.target.value })} />
-              <select className="h-10 rounded-md border bg-background px-3 text-sm" value={participantForm.role} onChange={e => setParticipantForm({ ...participantForm, role: e.target.value })}>
+              <Input aria-label="معرف الطرف (UUID)" required placeholder="معرف الطرف (UUID)" value={participantForm.partyId} onChange={e => setParticipantForm({ ...participantForm, partyId: e.target.value })} />
+              <select aria-label="دور المشارك" className="h-10 rounded-md border bg-background px-3 text-sm" value={participantForm.role} onChange={e => setParticipantForm({ ...participantForm, role: e.target.value })}>
                 <option value="client">client</option><option value="consultant">consultant</option><option value="contractor">contractor</option><option value="subcontractor">subcontractor</option><option value="supplier">supplier</option><option value="funder">funder</option><option value="partner">partner</option>
               </select>
-              <Input type="date" value={participantForm.startsOn} onChange={e => setParticipantForm({ ...participantForm, startsOn: e.target.value })} />
-              <Input type="date" value={participantForm.endsOn} onChange={e => setParticipantForm({ ...participantForm, endsOn: e.target.value })} />
+              <Input type="date" aria-label="تاريخ" value={participantForm.startsOn} onChange={e => setParticipantForm({ ...participantForm, startsOn: e.target.value })} />
+              <Input type="date" aria-label="تاريخ" value={participantForm.endsOn} onChange={e => setParticipantForm({ ...participantForm, endsOn: e.target.value })} />
               <Button type="submit" disabled={!selected}><Plus />إضافة مشارك</Button>
             </form>
           </CardContent></Card>
@@ -976,13 +976,13 @@ export default function App() {
           </CardContent></Card>
           <Card><CardHeader><CardTitle>طلب شراء جديد · New purchase request</CardTitle></CardHeader><CardContent>
             <form className="grid gap-3" onSubmit={submitPurchaseRequest}>
-              <Input required placeholder="الوصف / Description" value={prForm.description} onChange={e => setPrForm({ ...prForm, description: e.target.value })} />
-              <Input required type="number" min="0.01" step="0.01" placeholder="المبلغ / Amount" value={prForm.amount} onChange={e => setPrForm({ ...prForm, amount: e.target.value })} />
-              <Input required maxLength={3} placeholder="العملة / Currency" value={prForm.currency} onChange={e => setPrForm({ ...prForm, currency: e.target.value.toUpperCase() })} />
-              <Input placeholder="مركز التكلفة (UUID، اختياري)" value={prForm.costCenterId} onChange={e => setPrForm({ ...prForm, costCenterId: e.target.value })} />
-              <Input placeholder="المشروع (UUID، اختياري)" value={prForm.projectId} onChange={e => setPrForm({ ...prForm, projectId: e.target.value })} />
-              <Input placeholder="المورد (UUID، اختياري)" value={prForm.supplierPartyId} onChange={e => setPrForm({ ...prForm, supplierPartyId: e.target.value })} />
-              <Input type="date" value={prForm.requiredDate} onChange={e => setPrForm({ ...prForm, requiredDate: e.target.value })} />
+              <Input aria-label="الوصف / Description" required placeholder="الوصف / Description" value={prForm.description} onChange={e => setPrForm({ ...prForm, description: e.target.value })} />
+              <Input aria-label="المبلغ / Amount" required type="number" min="0.01" step="0.01" placeholder="المبلغ / Amount" value={prForm.amount} onChange={e => setPrForm({ ...prForm, amount: e.target.value })} />
+              <Input aria-label="العملة / Currency" required maxLength={3} placeholder="العملة / Currency" value={prForm.currency} onChange={e => setPrForm({ ...prForm, currency: e.target.value.toUpperCase() })} />
+              <Input aria-label="مركز التكلفة (UUID، اختياري)" placeholder="مركز التكلفة (UUID، اختياري)" value={prForm.costCenterId} onChange={e => setPrForm({ ...prForm, costCenterId: e.target.value })} />
+              <Input aria-label="المشروع (UUID، اختياري)" placeholder="المشروع (UUID، اختياري)" value={prForm.projectId} onChange={e => setPrForm({ ...prForm, projectId: e.target.value })} />
+              <Input aria-label="المورد (UUID، اختياري)" placeholder="المورد (UUID، اختياري)" value={prForm.supplierPartyId} onChange={e => setPrForm({ ...prForm, supplierPartyId: e.target.value })} />
+              <Input type="date" aria-label="تاريخ" value={prForm.requiredDate} onChange={e => setPrForm({ ...prForm, requiredDate: e.target.value })} />
               <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء مسودة</Button>
             </form>
           </CardContent></Card>
@@ -996,7 +996,7 @@ export default function App() {
               return <div key={item.id} className="grid gap-2 rounded-lg border p-3 text-sm">
                 <span>{item.documentType} · {item.stepNameAr} · الطالب {item.startedBy}</span>
                 <span>{item.amount != null ? `${item.amount} ${item.currency ?? ''}` : 'من غير مبلغ'} · منذ {ageDays} يوم</span>
-                <Input placeholder="سبب الرفض (إلزامي عند الرفض) / Rejection reason" value={decisionReason[item.id] ?? ''} onChange={e => setDecisionReason({ ...decisionReason, [item.id]: e.target.value })} />
+                <Input aria-label="سبب الرفض (إلزامي عند الرفض) / Rejection reason" placeholder="سبب الرفض (إلزامي عند الرفض) / Rejection reason" value={decisionReason[item.id] ?? ''} onChange={e => setDecisionReason({ ...decisionReason, [item.id]: e.target.value })} />
                 <div className="flex gap-2">
                   <Button type="button" onClick={() => void decide(item, 'approve')}>{confirming?.id === item.id && confirming.action === 'approve' ? 'تأكيد الموافقة؟' : 'موافقة'}</Button>
                   <Button type="button" variant="outline" onClick={() => void decide(item, 'reject')}>{confirming?.id === item.id && confirming.action === 'reject' ? 'تأكيد الرفض؟' : 'رفض'}</Button>
@@ -1015,10 +1015,10 @@ export default function App() {
         <section className="grid gap-5 lg:grid-cols-2">
           <Card><CardHeader><CardTitle>مهام سير العمل</CardTitle></CardHeader><CardContent>
             <form className="grid gap-3" onSubmit={submitTask}>
-              <Input required placeholder="عنوان المهمة بالعربية" value={taskForm.titleAr} onChange={e=>setTaskForm({...taskForm,titleAr:e.target.value})} />
-              <Input required placeholder="Task title in English" value={taskForm.titleEn} onChange={e=>setTaskForm({...taskForm,titleEn:e.target.value})} />
-              <Input required placeholder="المسؤول" value={taskForm.assigneeId} onChange={e=>setTaskForm({...taskForm,assigneeId:e.target.value})} />
-              <select className="h-10 rounded-md border bg-background px-3 text-sm" value={taskForm.priority} onChange={e=>setTaskForm({...taskForm,priority:e.target.value})}>
+              <Input aria-label="عنوان المهمة بالعربية" required placeholder="عنوان المهمة بالعربية" value={taskForm.titleAr} onChange={e=>setTaskForm({...taskForm,titleAr:e.target.value})} />
+              <Input aria-label="Task title in English" required placeholder="Task title in English" value={taskForm.titleEn} onChange={e=>setTaskForm({...taskForm,titleEn:e.target.value})} />
+              <Input aria-label="المسؤول" required placeholder="المسؤول" value={taskForm.assigneeId} onChange={e=>setTaskForm({...taskForm,assigneeId:e.target.value})} />
+              <select aria-label="أولوية المهمة" className="h-10 rounded-md border bg-background px-3 text-sm" value={taskForm.priority} onChange={e=>setTaskForm({...taskForm,priority:e.target.value})}>
                 <option value="low">منخفضة</option><option value="normal">عادية</option><option value="high">عالية</option><option value="critical">حرجة</option>
               </select>
               <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء مهمة</Button>
@@ -1035,7 +1035,7 @@ export default function App() {
         <section className="grid gap-5 lg:grid-cols-2">
           <Card><CardHeader><CardTitle>البحث الشامل</CardTitle></CardHeader><CardContent>
             <form className="flex gap-2" onSubmit={submitSearch}>
-              <Input required minLength={2} placeholder="ابحث بالكود أو الاسم" value={searchQuery} onChange={e=>setSearchQuery(e.target.value)} />
+              <Input aria-label="ابحث بالكود أو الاسم" required minLength={2} placeholder="ابحث بالكود أو الاسم" value={searchQuery} onChange={e=>setSearchQuery(e.target.value)} />
               <Button type="submit" disabled={!selectedEntityId}>بحث</Button>
             </form>
             <div className="mt-4 grid gap-2">{searchResults.map(result=><div key={`${result.type}-${result.id}`} className="rounded-lg border p-3 text-sm">
@@ -1048,11 +1048,11 @@ export default function App() {
         </section>
         <Card><CardHeader><CardTitle>الموظفون</CardTitle></CardHeader><CardContent>
           <form className="grid gap-3 md:grid-cols-2" onSubmit={submitEmployee}>
-            <Input required placeholder="الكود" value={employeeForm.code} onChange={e=>setEmployeeForm({...employeeForm,code:e.target.value})} />
-            <Input required placeholder="الاسم بالعربية" value={employeeForm.nameAr} onChange={e=>setEmployeeForm({...employeeForm,nameAr:e.target.value})} />
-            <Input required placeholder="Name in English" value={employeeForm.nameEn} onChange={e=>setEmployeeForm({...employeeForm,nameEn:e.target.value})} />
-            <Input placeholder="المسمى الوظيفي" value={employeeForm.jobTitle} onChange={e=>setEmployeeForm({...employeeForm,jobTitle:e.target.value})} />
-            <Input type="email" placeholder="البريد الإلكتروني" value={employeeForm.email} onChange={e=>setEmployeeForm({...employeeForm,email:e.target.value})} />
+            <Input aria-label="الكود" required placeholder="الكود" value={employeeForm.code} onChange={e=>setEmployeeForm({...employeeForm,code:e.target.value})} />
+            <Input aria-label="الاسم بالعربية" required placeholder="الاسم بالعربية" value={employeeForm.nameAr} onChange={e=>setEmployeeForm({...employeeForm,nameAr:e.target.value})} />
+            <Input aria-label="Name in English" required placeholder="Name in English" value={employeeForm.nameEn} onChange={e=>setEmployeeForm({...employeeForm,nameEn:e.target.value})} />
+            <Input aria-label="المسمى الوظيفي" placeholder="المسمى الوظيفي" value={employeeForm.jobTitle} onChange={e=>setEmployeeForm({...employeeForm,jobTitle:e.target.value})} />
+            <Input aria-label="البريد الإلكتروني" type="email" placeholder="البريد الإلكتروني" value={employeeForm.email} onChange={e=>setEmployeeForm({...employeeForm,email:e.target.value})} />
             <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء موظف</Button>
           </form>
           <div className="mt-4 grid gap-2">{employees.map(employee=><div key={employee.id} className="rounded-lg border p-3 text-sm">
@@ -1060,9 +1060,9 @@ export default function App() {
         </CardContent></Card>
         <Card><CardHeader><CardTitle>الأدوار والصلاحيات</CardTitle></CardHeader><CardContent>
           <form className="grid gap-3 md:grid-cols-2" onSubmit={submitRole}>
-            <Input required placeholder="الكود" value={roleForm.code} onChange={e=>setRoleForm({...roleForm,code:e.target.value})} />
-            <Input required placeholder="اسم الدور بالعربية" value={roleForm.nameAr} onChange={e=>setRoleForm({...roleForm,nameAr:e.target.value})} />
-            <Input required placeholder="Role name in English" value={roleForm.nameEn} onChange={e=>setRoleForm({...roleForm,nameEn:e.target.value})} />
+            <Input aria-label="الكود" required placeholder="الكود" value={roleForm.code} onChange={e=>setRoleForm({...roleForm,code:e.target.value})} />
+            <Input aria-label="اسم الدور بالعربية" required placeholder="اسم الدور بالعربية" value={roleForm.nameAr} onChange={e=>setRoleForm({...roleForm,nameAr:e.target.value})} />
+            <Input aria-label="Role name in English" required placeholder="Role name in English" value={roleForm.nameEn} onChange={e=>setRoleForm({...roleForm,nameEn:e.target.value})} />
             <fieldset className="md:col-span-2 grid gap-1 sm:grid-cols-2">
               <legend className="mb-1 text-sm text-muted-foreground">الصلاحيات</legend>
               {permissionCatalog.map(permission=><label key={permission.key} className="flex items-center gap-2 text-sm">
@@ -1079,10 +1079,10 @@ export default function App() {
         </CardContent></Card>
         <Card><CardHeader><CardTitle>ملفات المستخدمين</CardTitle></CardHeader><CardContent>
           <form className="grid gap-3 md:grid-cols-2" onSubmit={submitProfile}>
-            <Input required placeholder="Actor ID" value={profileForm.actorId} onChange={e=>setProfileForm({...profileForm,actorId:e.target.value})} />
-            <Input required placeholder="الاسم بالعربية" value={profileForm.displayNameAr} onChange={e=>setProfileForm({...profileForm,displayNameAr:e.target.value})} />
-            <Input required placeholder="Name in English" value={profileForm.displayNameEn} onChange={e=>setProfileForm({...profileForm,displayNameEn:e.target.value})} />
-            <Input type="email" placeholder="البريد الإلكتروني" value={profileForm.email} onChange={e=>setProfileForm({...profileForm,email:e.target.value})} />
+            <Input aria-label="Actor ID" required placeholder="Actor ID" value={profileForm.actorId} onChange={e=>setProfileForm({...profileForm,actorId:e.target.value})} />
+            <Input aria-label="الاسم بالعربية" required placeholder="الاسم بالعربية" value={profileForm.displayNameAr} onChange={e=>setProfileForm({...profileForm,displayNameAr:e.target.value})} />
+            <Input aria-label="Name in English" required placeholder="Name in English" value={profileForm.displayNameEn} onChange={e=>setProfileForm({...profileForm,displayNameEn:e.target.value})} />
+            <Input aria-label="البريد الإلكتروني" type="email" placeholder="البريد الإلكتروني" value={profileForm.email} onChange={e=>setProfileForm({...profileForm,email:e.target.value})} />
             <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء ملف مستخدم</Button>
           </form>
           <div className="mt-4 grid gap-2">{userProfiles.map(profile=><div key={profile.id} className="rounded-lg border p-3 text-sm">
@@ -1090,9 +1090,9 @@ export default function App() {
         </CardContent></Card>
         <Card><CardHeader><CardTitle>مراكز التكلفة</CardTitle></CardHeader><CardContent>
           <form className="grid gap-3 md:grid-cols-2" onSubmit={submitCostCenter}>
-            <Input required placeholder="الكود" value={costCenterForm.code} onChange={e=>setCostCenterForm({...costCenterForm,code:e.target.value})} />
-            <Input required placeholder="الاسم بالعربية" value={costCenterForm.nameAr} onChange={e=>setCostCenterForm({...costCenterForm,nameAr:e.target.value})} />
-            <Input required placeholder="Name in English" value={costCenterForm.nameEn} onChange={e=>setCostCenterForm({...costCenterForm,nameEn:e.target.value})} />
+            <Input aria-label="الكود" required placeholder="الكود" value={costCenterForm.code} onChange={e=>setCostCenterForm({...costCenterForm,code:e.target.value})} />
+            <Input aria-label="الاسم بالعربية" required placeholder="الاسم بالعربية" value={costCenterForm.nameAr} onChange={e=>setCostCenterForm({...costCenterForm,nameAr:e.target.value})} />
+            <Input aria-label="Name in English" required placeholder="Name in English" value={costCenterForm.nameEn} onChange={e=>setCostCenterForm({...costCenterForm,nameEn:e.target.value})} />
             <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء مركز تكلفة</Button>
           </form>
           <div className="mt-4 grid gap-2">{costCenters.map(center=><div key={center.id} className="rounded-lg border p-3 text-sm">
@@ -1100,8 +1100,8 @@ export default function App() {
         </CardContent></Card>
         <Card><CardHeader><CardTitle>قواعد الترقيم</CardTitle></CardHeader><CardContent>
           <form className="grid gap-3 md:grid-cols-2" onSubmit={submitNumbering}>
-            <Input required placeholder="نوع المستند" value={numberingForm.documentType} onChange={e=>setNumberingForm({...numberingForm,documentType:e.target.value})} />
-            <Input required placeholder="البادئة" value={numberingForm.prefix} onChange={e=>setNumberingForm({...numberingForm,prefix:e.target.value})} />
+            <Input aria-label="نوع المستند" required placeholder="نوع المستند" value={numberingForm.documentType} onChange={e=>setNumberingForm({...numberingForm,documentType:e.target.value})} />
+            <Input aria-label="البادئة" required placeholder="البادئة" value={numberingForm.prefix} onChange={e=>setNumberingForm({...numberingForm,prefix:e.target.value})} />
             <Button type="submit" disabled={!selectedEntityId}><Plus />إنشاء قاعدة ترقيم</Button>
           </form>
           <div className="mt-4 grid gap-2">{numberingRules.map(rule=><div key={rule.id} className="rounded-lg border p-3 text-sm">

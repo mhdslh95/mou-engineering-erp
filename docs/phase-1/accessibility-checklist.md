@@ -38,3 +38,22 @@ The web app is reviewed against this list before a screen is called done. It is 
 ## Evidence
 
 Record the screen, the reviewer, and the date next to each screen that passes, and file the failures as issues rather than fixing them silently in a later slice.
+
+## Screen status (24 December 2026 pass)
+
+| Screen | Labels | Alerts/live | Headings/landmarks | Focus visible | State not colour-only | Notes |
+|---|---|---|---|---|---|---|
+| Login + TOTP | Implemented (wrapped labels) | Implemented (`role="alert"`) | Implemented (`main`, `h1`) | Implemented | Implemented | English codes `dir="ltr"` |
+| Documents, shares, links | Implemented (`aria-label` per field) | Implemented | Implemented (`h3` card titles in `main`) | Implemented | Implemented (status text in badges) | Token shown once with copy button |
+| Approvals and tasks | Implemented | Implemented (`role="alert"`/`status`) | Implemented | Implemented | Implemented | Rejection reason field labelled |
+| Purchase requests | Implemented | Implemented | Implemented | Implemented | Implemented | |
+| Project board, phases, participants | Implemented | Implemented, incl. 409 transition message | Implemented | Implemented | Implemented | |
+| Rest of the single-page app | Implemented (`aria-label` from field purpose) | Implemented | Partial (no `nav`; sections are cards) | Implemented (`:focus-visible` outline) | Implemented | |
+
+Partial / not done, honestly: no dialogs exist, so focus trapping is not
+applicable; contrast ratios and 200% zoom were not measured with tooling in
+this pass (no accessibility test dependency by decision); submit buttons do
+not yet expose `aria-busy` because the app has no per-request loading state —
+disabled buttons already carry their reason in nearby text/empty states.
+Field-specific `aria-describedby` is not wired because errors are form-level,
+announced via `role="alert"`.

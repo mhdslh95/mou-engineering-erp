@@ -45,6 +45,11 @@ describe('App', () => {
     expect(await screen.findByText(/أسمنت/)).toBeInTheDocument();
     expect(await screen.findByText(/الأساسات/)).toBeInTheDocument();
     expect(screen.getByText(/مقاول عام/)).toBeInTheDocument();
+    expect(screen.getByLabelText('تبديل المظهر')).toBeInTheDocument();
+    expect(screen.getByLabelText('الوصف / Description')).toBeInTheDocument();
+    expect(screen.getByLabelText('حالة المرحلة')).toBeInTheDocument();
+    expect(document.querySelector('main')).not.toBeNull();
+    expect(document.querySelector('h1')).not.toBeNull();
     expect(screen.getByLabelText(/^اعتماد مالي/)).toBeInTheDocument();
     expect(screen.getByLabelText(/^طلب اعتماد مالي/)).toBeInTheDocument();
   });
