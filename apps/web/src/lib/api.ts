@@ -232,6 +232,7 @@ export const api = {
   payments: (legalEntityId: string) => request<{ id: string; documentNumber: string | null; purchaseOrderId: string; amount: number; currency: string; paidOn: string; method: string; status: string }[]>(`/payments?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createPayment: (body: unknown) => request('/payments', { method: 'POST', body: JSON.stringify(body) }),
   voidPayment: (id: string, legalEntityId: string, reason: string) => request(`/payments/${id}/void`, { method: 'POST', body: JSON.stringify({ legalEntityId, reason }) }),
+  purchaseOrder: (id: string, legalEntityId: string) => request<{ id: string; documentNumber: string | null; supplierPartyId: string; currency: string; total: number; status: string; createdAt?: string; lines?: { lineNo: number; description: string; quantity: number; unitPrice: number; lineTotal: number }[] }>(`/purchase-orders/${id}?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   purchaseOrders: (legalEntityId: string) => request<{ id: string; documentNumber: string | null; supplierPartyId: string; currency: string; total: number; status: string }[]>(`/purchase-orders?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createPurchaseOrder: (body: unknown) => request('/purchase-orders', { method: 'POST', body: JSON.stringify(body) }),
   issuePurchaseOrder: (id: string, legalEntityId: string) => request(`/purchase-orders/${id}/issue`, { method: 'POST', body: JSON.stringify({ legalEntityId }) }),

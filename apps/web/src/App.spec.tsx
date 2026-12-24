@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import App from './App';
 vi.mock('./lib/auth', () => ({
   getSession: () => ({ sessionId: 's1', scope: 'full', accessToken: 'a', refreshToken: 'r', user: { id: 'u1', legalEntityId: 'e1', actorId: 'manager-1', email: 'm@example.com', totpEnabled: true } }),
@@ -18,7 +18,7 @@ vi.mock('./lib/api', () => ({ isHttpError: () => false, configuredLegalEntityId:
   updateProjectParticipant: vi.fn().mockResolvedValue({}),
   supplierInvoices: vi.fn().mockResolvedValue([]),
   payments: vi.fn().mockResolvedValue([]),
-  purchaseOrders: vi.fn().mockResolvedValue([{ id: 'po-1', documentNumber: 'PO-001', supplierPartyId: 'party-1', currency: 'EGP', total: 1000, status: 'issued' }]),
+  purchaseOrder: vi.fn().mockResolvedValue({ id: 'po-1', documentNumber: 'PO-001', supplierPartyId: 'party-1', currency: 'EGP', total: 1000, status: 'issued', createdAt: '2026-12-24T10:00:00Z', lines: [{ lineNo: 1, description: 'أسمنت بورتلاندي', quantity: 10, unitPrice: 100, lineTotal: 1000 }] }), purchaseOrders: vi.fn().mockResolvedValue([{ id: 'po-1', documentNumber: 'PO-001', supplierPartyId: 'party-1', currency: 'EGP', total: 1000, status: 'issued' }]),
   purchaseRequests: vi.fn().mockResolvedValue([{ id: 'pr1', legalEntityId: 'e1', documentNumber: null, requestedBy: 'manager-1', description: 'أسمنت', amount: 1000, currency: 'EGP', requiredDate: null, status: 'draft', workflowInstanceId: null, createdAt: new Date().toISOString() }]),
   createPurchaseRequest: vi.fn().mockResolvedValue({}),
   submitPurchaseRequest: vi.fn().mockResolvedValue({}),
@@ -104,8 +104,8 @@ describe('print documents', () => {
     render(<App />);
     const buttons = await screen.findAllByText('طباعة / Print');
     fireEvent.click(buttons[0]);
+    await waitFor(() => expect(document.querySelector('.print-sheet')).not.toBeNull());
     const sheet = document.querySelector('.print-sheet');
-    expect(sheet).not.toBeNull();
     expect(sheet?.textContent).toContain('PO-001');
     expect(sheet?.textContent).toContain('مورد تجريبي');
     fireEvent.click(screen.getByText('إغلاق / Close'));
@@ -129,5 +129,15 @@ describe('self-approval setting', () => {
     render(<App />);
     expect(await screen.findByText(/الاعتماد الذاتي \/ Self-approval/)).toBeInTheDocument();
     expect(screen.getByText(/بيسمح لنفس الشخص يعتمد طلبه/)).toBeInTheDocument();
+  });
+});
+
+describe('print sheet fetches order details', () => {
+  it('shows line description, quantity and total after Print', async () => {
+    render(<App />);
+    const buttons = await screen.findAllByText('طباعة / Print');
+    fireEvent.click(buttons[0]);
+    expect(await screen.findByText(/أسمنت بورتلاندي/)).toBeInTheDocument();
+    expect(screen.getByText(/10 × 100/)).toBeInTheDocument();
   });
 });
