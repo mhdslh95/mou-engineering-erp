@@ -7,7 +7,7 @@ describe('withdraw submitted purchase request on real Postgres', () => {
   async function setup(status: string) {
     const pool = await createTestPool();
     const entity = randomUUID(); const workflow = randomUUID(); const instance = randomUUID(); const request = randomUUID();
-    await pool.query(`INSERT INTO legal_entities(id,code,name_ar,name_en,status,created_by,updated_by) VALUES($1,'E1','شركة','Co','active','t','t')`, [entity]);
+    await pool.query(`INSERT INTO legal_entities(id,code,name_ar,name_en,country_code,base_currency) VALUES($1,'E1','شركة','Co','EG','EGP')`, [entity]);
     await pool.query(`INSERT INTO workflow_definitions(id,legal_entity_id,code,name_ar,name_en,document_type,created_by,updated_by) VALUES($1,$2,'PR','طلب','PR','purchase_request','t','t')`, [workflow, entity]);
     await pool.query(`INSERT INTO workflow_instances(id,legal_entity_id,workflow_id,document_type,document_id,status,started_by) VALUES($1,$2,$3,'purchase_request',$4,'running','t')`, [instance, entity, workflow, request]);
     await pool.query(`INSERT INTO purchase_requests(id,legal_entity_id,requested_by,description,amount,currency,status,workflow_instance_id) VALUES($1,$2,'t','desc',100,'EGP',$3,$4)`, [request, entity, status, instance]);
