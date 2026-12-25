@@ -12,21 +12,22 @@ const instanceRow = {
 
 describe('approvals inbox', () => {
   it('queries only decidable requests: assigned, in band, not own', async () => {
-    const query = jest.fn(async (sql: string) => {
+    const captured: { sql: string; params?: unknown[] }[] = [];
+    const query = jest.fn(async (sql: string, params?: unknown[]) => {
       if (sql.includes('s.escalation_after_hours')) return { rows: [] };
+      captured.push({ sql, params });
       return { rows: [instanceRow] };
     });
     const service = new ApprovalWorkflowService({ query } as never);
     const items = await service.inbox(entity, { id: 'approver-1', role: 'viewer' });
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ startedBy: 'requester-1', amount: 500, stepNameAr: 'اعتماد' });
-    const inboxCall = query.mock.calls.find(call => !String(call[0]).includes('s.escalation_after_hours'))!;
-    const sql = String(inboxCall[0]);
+    const sql = captured[0].sql;
     expect(sql).toContain("i.status='running'");
     expect(sql).toContain('i.started_by<>$2');
     expect(sql).toContain('s.min_amount');
     expect(sql).toContain('role_assignments');
-    expect(inboxCall[1]).toEqual([entity, 'approver-1']);
+    expect(captured[0].params).toEqual([entity, 'approver-1']);
   });
 
   function decideService(assigneeId = 'approver-1') {
