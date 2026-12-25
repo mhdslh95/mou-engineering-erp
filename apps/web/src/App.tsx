@@ -1408,13 +1408,7 @@ export default function App() {
                     <span>{order.documentNumber ?? order.id.slice(0, 8)} · {order.supplierPartyId} · {order.total} {order.currency} <Badge>{order.status}</Badge></span>
                     <div className="mt-2 flex gap-1">
                       {order.status === 'draft' && <Button type="button" variant="outline" onClick={() => void actOnOrder(order.id, 'issue')}>إصدار / Issue</Button>}
-                      {order.status !== 'cancelled' && <Button type="button" variant="outline" onClick={() => void actOnOrder(order.id, 'cancel')>إلغاء / Cancel</Button>}
-                {pr.status === 'submitted' && <Button type="button" variant="outline" onClick={() => void (async () => {
-                  const reason = window.prompt('سبب سحب الطلب / Withdraw reason') ?? '';
-                  if (!reason) return;
-                  try { await api.withdrawPurchaseRequest(pr.id, selectedEntityId, reason); setNotice('تم سحب الطلب. / Withdrawn.'); }
-                  catch (err) { setError(isHttpError(err) ? `تعذر السحب (${err.status}): ${err.message}` : 'تعذر السحب.'); }
-                })()}>سحب الطلب / Withdraw</Button>}
+                      {order.status !== 'cancelled' && <Button type="button" variant="outline" onClick={() => void actOnOrder(order.id, 'cancel')}>إلغاء / Cancel</Button>}
                       {order.status === 'issued' && <Button type="button" variant="outline" onClick={() => void (async () => {
                         try {
                           const receipt = await api.createReceipt({ legalEntityId: selectedEntityId, purchaseOrderId: order.id, receivedOn: receiptDate, notes: receiptNotes || null });
@@ -1471,6 +1465,12 @@ export default function App() {
               <div className="flex gap-2">
                 {(pr.status === 'draft' || pr.status === 'returned') && <Button type="button" onClick={() => void actOnPurchaseRequest(pr, 'submit')}>تقديم للموافقة</Button>}
                 {(pr.status === 'draft' || pr.status === 'returned' || (pr.status === 'approved' && !purchaseOrders.some(o => o.purchaseRequestId === pr.id && (o.status === 'draft' || o.status === 'issued')))) && <Button type="button" variant="outline" onClick={() => { if (pr.status !== 'approved' || window.confirm('إلغاء طلب معتمد؟ / Cancel approved request?')) void actOnPurchaseRequest(pr, 'cancel'); }}>إلغاء / Cancel</Button>}
+                {pr.status === 'submitted' && <Button type="button" variant="outline" onClick={() => void (async () => {
+                  const reason = window.prompt('سبب سحب الطلب / Withdraw reason') ?? '';
+                  if (!reason) return;
+                  try { await api.withdrawPurchaseRequest(pr.id, selectedEntityId, reason); setNotice('تم سحب الطلب. / Withdrawn.'); await refresh(); }
+                  catch (err) { setError(isHttpError(err) ? `تعذر السحب (${err.status}): ${err.message}` : 'تعذر السحب.'); }
+                })()}>سحب الطلب / Withdraw</Button>}
               </div>
             </div>)}</div>
           </CardContent></Card>
