@@ -9,3 +9,5 @@ year starts at 0001. Generation runs inside the document transaction,
 so a rollback does not consume a number (no gaps).
 `ensureDefaults` seeds the three rules per entity idempotently;
 migration 0034 seeds existing entities and 0033 adds `last_period`.
+
+`ensureDefaults` runs before rule lookup inside the document transaction in all three services, so a new legal entity gets its rules at its first document. Gaps are impossible because generation happens inside the same transaction as the document write; a rollback does not consume a number.
