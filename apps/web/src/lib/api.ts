@@ -247,6 +247,8 @@ export const api = {
   createPurchaseOrder: (body: unknown) => request('/purchase-orders', { method: 'POST', body: JSON.stringify(body) }),
   issuePurchaseOrder: (id: string, legalEntityId: string) => request(`/purchase-orders/${id}/issue`, { method: 'POST', body: JSON.stringify({ legalEntityId }) }),
   cancelPurchaseOrder: (id: string, legalEntityId: string) => request(`/purchase-orders/${id}/cancel`, { method: 'POST', body: JSON.stringify({ legalEntityId }) }),
+  withdrawPurchaseRequest: (id: string, legalEntityId: string, reason: string) =>
+    request<{ id: string; status: string }>(`/purchase-requests/${id}/withdraw`, { method: 'POST', body: JSON.stringify({ legalEntityId, reason }) }),
   purchaseRequests: (legalEntityId: string) => request<PurchaseRequest[]>(`/purchase-requests?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createPurchaseRequest: (body: unknown) => request<PurchaseRequest>('/purchase-requests', { method: 'POST', body: JSON.stringify(body) }),
   submitPurchaseRequest: (id: string, legalEntityId: string) => request<PurchaseRequest>(`/purchase-requests/${id}/submit`, { method: 'POST', body: JSON.stringify({ legalEntityId }) }),

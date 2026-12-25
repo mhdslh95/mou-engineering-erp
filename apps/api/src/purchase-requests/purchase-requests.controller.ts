@@ -2,6 +2,8 @@ import { Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Post, Q
 import { ApiQuery, ApiTags } from '@nestjs/swagger';
 import { PurchaseRequestsService } from './purchase-requests.service';
 import { CreatePurchaseRequestDto, PurchaseRequestActionDto } from './purchase-requests.dto';
+import { IsString, IsUUID, Length } from 'class-validator';
+class WithdrawDto { @IsUUID() legalEntityId!: string; @IsString() @Length(3, 500) reason!: string; }
 import { legalEntityId } from '../common/legal-entity-id';
 import { CurrentActor, RequirePermission, type Actor } from '../common/actor';
 
@@ -31,5 +33,9 @@ export class PurchaseRequestsController {
   @RequirePermission('purchase.request') @Post(':id/cancel')
   cancel(@Param('id', ParseUUIDPipe) id: string, @Body() dto: PurchaseRequestActionDto, @CurrentActor() actor: Actor) {
     return this.service.cancel(id, dto.legalEntityId, actor);
+  }
+  @RequirePermission('purchase.request') @Post(':id/withdraw')
+  withdraw(@Param('id', ParseUUIDPipe) id: string, @Body() dto: WithdrawDto, @CurrentActor() actor: Actor) {
+    return this.service.withdraw(id, dto.legalEntityId, dto.reason, actor);
   }
 }
