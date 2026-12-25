@@ -22,7 +22,7 @@ function fakeDb(requestStatus: string, existingOrder = false) {
   return { query, transaction: async (work: (c: unknown) => Promise<unknown>) => work({ query }) };
 }
 const authority = (allowed: boolean) => ({ evaluate: async () => ({ allowed, level: 'level_1' }) });
-const numbering = { generate: async () => null };
+const numbering = { generate: async () => null, ensureDefaults: jest.fn().mockResolvedValue(undefined) };
 
 describe('purchase orders', () => {
   it('creates from an approved request', async () => {

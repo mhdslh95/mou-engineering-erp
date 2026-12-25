@@ -129,7 +129,8 @@ export class PurchaseRequestsService {
     return this.db.transaction(async (c) => {
       let documentNumber = request.documentNumber;
       if (!documentNumber) {
-        const { rows: rules } = await c.query<Row>(
+        await this.numbering.ensureDefaults(entity, c);
+      const { rows: rules } = await c.query<Row>(
           `SELECT id FROM numbering_rules
            WHERE legal_entity_id=$1::uuid AND document_type='purchase_request' AND status='active'
              AND (project_id IS NULL OR project_id=$2::uuid)

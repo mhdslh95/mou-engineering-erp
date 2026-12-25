@@ -19,17 +19,17 @@ const actor = { id: 'a1', role: 'manager' } as never;
 describe('purchase order receipts', () => {
   it('receives an issued order copying lines and audits', async () => {
     const db = fakeDb();
-    const svc = new PurchaseOrderReceiptsService(db as never, {} as never);
+    const svc = new PurchaseOrderReceiptsService(db as never, { ensureDefaults: jest.fn().mockResolvedValue(undefined), generate: async () => null } as never);
     const receipt = await svc.create({ legalEntityId: 'e1', purchaseOrderId: 'po1', receivedOn: '2026-12-25' }, actor);
     expect(receipt?.lines[0].quantity).toBe(10);
     expect(db.audits).toContain('purchase_order.received');
   });
   it('refuses a non-issued order', async () => {
-    const svc = new PurchaseOrderReceiptsService(fakeDb('draft') as never, {} as never);
+    const svc = new PurchaseOrderReceiptsService(fakeDb('draft') as never, { ensureDefaults: jest.fn().mockResolvedValue(undefined), generate: async () => null } as never);
     await expect(svc.create({ legalEntityId: 'e1', purchaseOrderId: 'po1', receivedOn: '2026-12-25' }, actor)).rejects.toThrow(/issued/);
   });
   it('refuses a second active receipt', async () => {
-    const svc = new PurchaseOrderReceiptsService(fakeDb('issued', true) as never, {} as never);
+    const svc = new PurchaseOrderReceiptsService(fakeDb('issued', true) as never, { ensureDefaults: jest.fn().mockResolvedValue(undefined), generate: async () => null } as never);
     await expect(svc.create({ legalEntityId: 'e1', purchaseOrderId: 'po1', receivedOn: '2026-12-25' }, actor)).rejects.toThrow(/already has an active receipt/);
   });
 });

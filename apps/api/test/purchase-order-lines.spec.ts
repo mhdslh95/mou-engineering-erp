@@ -18,19 +18,19 @@ function fakeDb(orderStatus = 'draft') {
 const authority = { evaluate: async () => ({ allowed: true, level: 'level_1' }) };
 describe('purchase order lines', () => {
   it('creates with lines and computes total from lines', async () => {
-    const svc = new PurchaseOrdersService(fakeDb() as never, authority as never, {} as never);
+    const svc = new PurchaseOrdersService(fakeDb() as never, authority as never, { ensureDefaults: jest.fn().mockResolvedValue(undefined), generate: async () => null } as never);
     const created = await svc.create({ legalEntityId: 'e1', purchaseRequestId: 'pr1', supplierPartyId: 's1', currency: 'EGP', total: 9999,
       lines: [{ description: 'أسمنت', quantity: 10, unitPrice: 100 }, { description: 'رمل', quantity: 2, unitPrice: 50 }] }, actor);
     expect(created.total).toBe(1100);
     expect(created.lines.map(l => l.lineNo)).toEqual([1, 2]);
   });
   it('rejects zero quantity', async () => {
-    const svc = new PurchaseOrdersService(fakeDb() as never, authority as never, {} as never);
+    const svc = new PurchaseOrdersService(fakeDb() as never, authority as never, { ensureDefaults: jest.fn().mockResolvedValue(undefined), generate: async () => null } as never);
     await expect(svc.create({ legalEntityId: 'e1', purchaseRequestId: 'pr1', supplierPartyId: 's1', currency: 'EGP', total: 0,
       lines: [{ description: 'x', quantity: 0, unitPrice: 1 }] }, actor)).rejects.toThrow(/quantity/);
   });
   it('refuses replacing lines on a non-draft order', async () => {
-    const svc = new PurchaseOrdersService(fakeDb('issued') as never, authority as never, {} as never);
+    const svc = new PurchaseOrdersService(fakeDb('issued') as never, authority as never, { ensureDefaults: jest.fn().mockResolvedValue(undefined), generate: async () => null } as never);
     await expect(svc.replaceLines('po1', 'e1', [{ description: 'x', quantity: 1, unitPrice: 1 }], actor)).rejects.toThrow(/draft/);
   });
 });

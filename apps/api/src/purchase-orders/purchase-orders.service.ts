@@ -99,6 +99,7 @@ export interface CreatePurchaseOrderInput { legalEntityId: string; purchaseReque
     }
     return this.db.transaction(async (c) => {
       let documentNumber: string | null = null;
+      await this.numbering.ensureDefaults(input.legalEntityId, c);
       const { rows: rules } = await c.query<Row>(
         `SELECT id FROM numbering_rules WHERE legal_entity_id=$1::uuid AND document_type='purchase_order' AND status='active'
          ORDER BY created_at ASC LIMIT 1`, [input.legalEntityId]);

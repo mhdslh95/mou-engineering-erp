@@ -117,7 +117,7 @@ export interface CostCenter{id:string;legalEntityId:string;projectId:string|null
 export interface CreateCostCenterInput{id?:string;legalEntityId:string;projectId?:string|null;departmentId?:string|null;code:string;nameAr:string;nameEn:string;status?:OrganizationStatus;}
 export interface UpdateCostCenterInput extends Partial<Omit<CreateCostCenterInput,'id'|'legalEntityId'>>{legalEntityId:string;expectedVersion:number;}
 
-export type NumberingDocumentType='project'|'document'|'task'|'purchase_request'|'invoice'|'journal_entry'|'generic';
+export type NumberingDocumentType='project'|'document'|'task'|'purchase_request' | 'purchase_order' | 'purchase_order_receipt'|'invoice'|'journal_entry'|'generic';
 export interface NumberingRule{id:string;legalEntityId:string;projectId:string|null;documentType:NumberingDocumentType;prefix:string;padding:number;nextValue:number;resetPeriod:'never'|'yearly'|'monthly';status:OrganizationStatus;version:number;createdAt:string;updatedAt:string;}
 export interface CreateNumberingRuleInput{id?:string;legalEntityId:string;projectId?:string|null;documentType:NumberingDocumentType;prefix:string;padding?:number;nextValue?:number;resetPeriod?:'never'|'yearly'|'monthly';status?:OrganizationStatus;}
 export interface UpdateNumberingRuleInput extends Partial<Omit<CreateNumberingRuleInput,'id'|'legalEntityId'|'nextValue'>>{legalEntityId:string;expectedVersion:number;}

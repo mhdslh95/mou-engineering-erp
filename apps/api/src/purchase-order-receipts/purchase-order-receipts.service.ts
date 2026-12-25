@@ -50,6 +50,7 @@ type Row = Record<string, unknown>;
         `SELECT id FROM purchase_order_receipts WHERE purchase_order_id=$1::uuid AND status='received' LIMIT 1`, [input.purchaseOrderId]);
       if (active[0]) throw new ConflictException('This purchase order already has an active receipt');
       let documentNumber: string | null = null;
+      await this.numbering.ensureDefaults(input.legalEntityId, c);
       const { rows: rules } = await c.query<Row>(
         `SELECT id FROM numbering_rules WHERE legal_entity_id=$1::uuid AND document_type='purchase_order_receipt' AND status='active'
          ORDER BY created_at ASC LIMIT 1`, [input.legalEntityId]);
