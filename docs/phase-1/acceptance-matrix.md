@@ -20,3 +20,16 @@ Every row names the artefact that proves the outcome, so a reviewer can check th
 - **Security:** the guard derives permissions from active role assignments and delegations only, production-like environments reject the development actor header, unexpected errors are masked, and sensitive operations need an explicit confirmation key that cannot be replayed.
 - **Data integrity:** unique indexes cover active assignments, shares, limits, and confirmations; version columns guard concurrent edits; date-order and amount-band checks live in the database as well as the service.
 - **Known gaps** are listed at the end of `docs/phase-1/phase-1-report.md` rather than implied by silence.
+
+## Procurement (post-Phase-1 slices)
+
+| Slice | Outcome | Evidence |
+| --- | --- | --- |
+| #65 | Cancel approved request when no active order | web/API tests in PR |
+| #72 | Withdraw submitted request with reason | API tests in PR |
+| #73 | Workflow instance `cancelled` status (migration 0035) | migration test |
+| #74 | Withdraw on real Postgres | `purchase-request-withdraw.db.spec.ts` |
+| #75 | Lazy escalation sweep before inbox reads | unit tests |
+| #76 | Three-way match, tolerance 0 | supplier-invoice unit tests |
+| #77 | Partial receipts + migration 0036 | `partial-receipts.db.spec.ts` |
+| #78 | Partial receipt UI + received value | `App.spec.tsx` partial receipt UI |
