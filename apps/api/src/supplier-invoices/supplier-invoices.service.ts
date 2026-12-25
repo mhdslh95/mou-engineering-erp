@@ -6,6 +6,7 @@ import { AuthorityService } from '../authority/authority.service';
 import { NumberingRepository } from '../numbering/numbering.repository';
 
 type Row = Record<string, unknown>;
+const INVOICE_MATCH_TOLERANCE = 0;
 const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
 export interface CreateSupplierInvoiceInput { legalEntityId: string; purchaseOrderId: string; supplierInvoiceNumber: string; invoiceDate: string; dueDate?: string | null; amount: number; currency: string; notes?: string | null; }
 
@@ -19,12 +20,34 @@ export interface CreateSupplierInvoiceInput { legalEntityId: string; purchaseOrd
       amount: Number(r.amount), currency: String(r.currency), notes: r.notes ? String(r.notes) : null,
       status: String(r.status), voidReason: r.void_reason ? String(r.void_reason) : null,
       createdBy: String(r.created_by), version: Number(r.version),
-      createdAt: iso(r.created_at), updatedAt: iso(r.updated_at) };
+      createdAt: iso(r.created_at), updatedAt: iso(r.updated_at), receivedValue: r.received_value == null ? null : Number(r.received_value) };
   }
   private async audit(actor: Actor, entity: string, action: string, id: string, after: unknown, c: Queryable) {
     await c.query(`INSERT INTO audit_events(id,legal_entity_id,actor_id,actor_role,action,entity_type,entity_id,before_snapshot,after_snapshot)
       VALUES($1,$2,$3,$4,$5,'supplier_invoice',$6,NULL,$7)`,
       [randomUUID(), entity, actor.id, actor.role, action, id, JSON.stringify(after)]);
+  }
+  private async receivedValue(c: Queryable, purchaseOrderId: string, entity: string) {
+    const { rows } = await c.query<Row>(
+      `SELECT COUNT(DISTINCT r.id) AS receipts,
+              COALESCE(SUM(rl.quantity * pol.unit_price),0) AS value
+       FROM purchase_order_receipts r
+       LEFT JOIN purchase_order_receipt_lines rl ON rl.receipt_id=r.id
+       LEFT JOIN purchase_order_lines pol ON pol.id=rl.purchase_order_line_id
+       WHERE r.purchase_order_id=$1::uuid AND r.legal_entity_id=$2::uuid AND r.status='received'`,
+      [purchaseOrderId, entity]);
+    const row = rows[0] ?? { receipts: 0, value: 0 };
+    return { receipts: Number(row.receipts), value: Number(row.value) };
+  }
+  private async assertThreeWayMatch(c: Queryable, purchaseOrderId: string, entity: string, amount: number, orderNumber: string) {
+    const received = await this.receivedValue(c, purchaseOrderId, entity);
+    if (received.receipts === 0) {
+      throw new ConflictException(`Purchase order ${orderNumber} has no goods receipt yet; receive the goods before invoicing`);
+    }
+    if (amount > received.value + INVOICE_MATCH_TOLERANCE) {
+      throw new ConflictException(`Invoice amount ${amount} exceeds the received value ${received.value} on purchase order ${orderNumber}`);
+    }
+    return received.value;
   }
   async list(entity: string, purchaseOrderId?: string, status?: string) {
     const { rows } = await this.db.query<Row>(
@@ -67,6 +90,7 @@ export interface CreateSupplierInvoiceInput { legalEntityId: string; purchaseOrd
       throw new ForbiddenException(`Amount ${input.amount} ${input.currency} exceeds your authority limit (${evaluation.level}); approval at a higher level is required`);
     }
     return this.db.transaction(async (c) => {
+      const receivedValue = await this.assertThreeWayMatch(c, input.purchaseOrderId, input.legalEntityId, input.amount, String(orders[0].document_number ?? input.purchaseOrderId));
       let documentNumber: string | null = null;
       const { rows: rules } = await c.query<Row>(
         `SELECT id FROM numbering_rules WHERE legal_entity_id=$1::uuid AND document_type='supplier_invoice' AND status='active'
@@ -84,8 +108,8 @@ export interface CreateSupplierInvoiceInput { legalEntityId: string; purchaseOrd
          input.notes ?? null, actor.id]);
       const created = this.map(rows[0]);
       await this.audit(actor, input.legalEntityId, 'supplier_invoice.created', id,
-        { ...created, authorityLevel: evaluation.level, remainingAfter: remaining - input.amount }, c);
-      return created;
+        { ...created, receivedValue, tolerance: INVOICE_MATCH_TOLERANCE, authorityLevel: evaluation.level, remainingAfter: remaining - input.amount }, c);
+      return { ...created, receivedValue };
     });
   }
   private async transition(id: string, entity: string, actor: Actor, from: string[], to: string, action: string, reason?: string) {
@@ -94,6 +118,9 @@ export interface CreateSupplierInvoiceInput { legalEntityId: string; purchaseOrd
       if (!before) throw new NotFoundException('Supplier invoice not found for legal entity');
       if (!from.includes(before.status)) {
         throw new ConflictException(`Cannot move a ${before.status} supplier invoice to ${to}; allowed from: ${from.join(', ')}`);
+      }
+      if (to === 'approved') {
+        await this.assertThreeWayMatch(c, before.purchaseOrderId, entity, before.amount, before.purchaseOrderId);
       }
       const { rows } = await c.query<Row>(
         `UPDATE supplier_invoices SET status=$3, void_reason=COALESCE($5,void_reason), version=version+1, updated_at=now()
