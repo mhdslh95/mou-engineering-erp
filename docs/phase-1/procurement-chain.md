@@ -43,3 +43,26 @@ owner decision open).
 ## Escalation
 `escalateOverdue` runs lazily before approval inbox/instance
 reads (#75); no cron yet (interval decision open).
+
+## Order cancel guard (#80)
+Cancelling is refused while an active receipt, recorded payments,
+or a non-void supplier invoice exists; the message names what to
+unwind first (invoice → payments → receipt → order).
+`apps/api/src/purchase-orders/purchase-orders.service.ts`,
+test `purchase-order-cancel-guard.spec.ts`.
+
+## Supplier statement received value (#81)
+Each order carries `receivedValue`, totals carry `receivedTotal`;
+balance stays invoices minus payments.
+`apps/api/src/parties/supplier-statement.service.ts`,
+test `supplier-statement-received.spec.ts`.
+
+## Order line quantities (#82)
+`GET /purchase-orders/:id` lines carry `receivedQuantity` and
+`remainingQuantity`; the UI shows ordered/received/remaining and
+defaults receipt quantity to remaining.
+Test `order-line-received.spec.ts` + `App.spec.tsx`.
+
+## Receipt form reset (#83)
+Fields close after success and after cancelling a receipt, and
+stay open with quantities on server refusal. `App.spec.tsx`.

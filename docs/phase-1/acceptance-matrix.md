@@ -33,3 +33,7 @@ Every row names the artefact that proves the outcome, so a reviewer can check th
 | #76 | Three-way match, tolerance 0 | supplier-invoice unit tests |
 | #77 | Partial receipts + migration 0036 | `partial-receipts.db.spec.ts` |
 | #78 | Partial receipt UI + received value | `App.spec.tsx` partial receipt UI |
+| #80 | Order cancel guard | `purchase-order-cancel-guard.spec.ts` |
+| #81 | Statement received value/total | `supplier-statement-received.spec.ts` |
+| #82 | Line received/remaining quantities | `order-line-received.spec.ts`, `App.spec.tsx` |
+| #83 | Receipt form reset | `App.spec.tsx` |
