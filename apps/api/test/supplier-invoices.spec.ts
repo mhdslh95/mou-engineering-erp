@@ -15,6 +15,7 @@ function fakeDb(orderStatus: string, invoiced = 0, duplicate = false, invoiceSta
     if (sql.includes('FROM purchase_orders')) return { rows: [{ id: orderId, status: orderStatus, total: 100 }] };
     if (sql.includes('supplier_invoice_number=$2')) return { rows: duplicate ? [{ id: invoice.id }] : [] };
     if (sql.includes('SUM(amount)')) return { rows: [{ total: invoiced }] };
+    if (sql.includes('purchase_order_receipts')) return { rows: [{ receipts: 1, value: 100000 }] };
     if (sql.includes('numbering_rules')) return { rows: [] };
     if (sql.includes('INSERT INTO supplier_invoices')) return { rows: [invoice] };
     if (sql.includes('UPDATE supplier_invoices')) return { rows: [{ ...invoice, status: 'approved' }] };

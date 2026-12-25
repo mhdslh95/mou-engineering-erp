@@ -36,7 +36,8 @@ export interface CreateSupplierInvoiceInput { legalEntityId: string; purchaseOrd
        LEFT JOIN purchase_order_lines pol ON pol.id=rl.purchase_order_line_id
        WHERE r.purchase_order_id=$1::uuid AND r.legal_entity_id=$2::uuid AND r.status='received'`,
       [purchaseOrderId, entity]);
-    return { receipts: Number(rows[0].receipts), value: Number(rows[0].value) };
+    const row = rows[0] ?? { receipts: 0, value: 0 };
+    return { receipts: Number(row.receipts), value: Number(row.value) };
   }
   private async assertThreeWayMatch(c: Queryable, purchaseOrderId: string, entity: string, amount: number, orderNumber: string) {
     const received = await this.receivedValue(c, purchaseOrderId, entity);
@@ -115,11 +116,11 @@ export interface CreateSupplierInvoiceInput { legalEntityId: string; purchaseOrd
     return this.db.transaction(async (c) => {
       const before = await this.get(id, entity, c);
       if (!before) throw new NotFoundException('Supplier invoice not found for legal entity');
-      if (to === 'approved') {
-        await this.assertThreeWayMatch(c, before.purchaseOrderId, entity, before.amount, before.purchaseOrderId);
-      }
       if (!from.includes(before.status)) {
         throw new ConflictException(`Cannot move a ${before.status} supplier invoice to ${to}; allowed from: ${from.join(', ')}`);
+      }
+      if (to === 'approved') {
+        await this.assertThreeWayMatch(c, before.purchaseOrderId, entity, before.amount, before.purchaseOrderId);
       }
       const { rows } = await c.query<Row>(
         `UPDATE supplier_invoices SET status=$3, void_reason=COALESCE($5,void_reason), version=version+1, updated_at=now()
