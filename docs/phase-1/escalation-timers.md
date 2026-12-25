@@ -23,3 +23,10 @@ awaiting Mo's review. Not merged, not deployed.
   warnings without stopping the app.
 - No authority rule, financial limit, or approval decision changed;
   notifications and tracking only. No new dependency, no new UI.
+
+## Trigger: lazy sweep before list reads (no cron, free-tier friendly)
+
+`escalateDueTasks(legalEntityId)` runs before approval-inbox and
+workflow-instance list reads, entity-scoped with a batch limit of
+100. A sweep failure is logged and never blocks the read. A future
+real cron can call the same function.
