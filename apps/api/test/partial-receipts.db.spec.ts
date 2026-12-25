@@ -9,7 +9,10 @@ describe('partial receipts on real Postgres', () => {
     try {
       const entity = randomUUID(); const order = randomUUID(); const line = randomUUID();
       await pool.query(`INSERT INTO legal_entities(id,code,name_ar,name_en,country_code,base_currency) VALUES($1,'E1','شركة','Co','EG','EGP')`, [entity]);
-      await pool.query(`INSERT INTO purchase_orders(id,legal_entity_id,supplier_party_id,status,total,currency,created_by) VALUES($1,$2,$3,'issued',1000,'EGP','t')`, [order, entity, randomUUID()]);
+      const request = randomUUID(); const supplier = randomUUID();
+      await pool.query(`INSERT INTO purchase_requests(id,legal_entity_id,requested_by,description,amount,currency,status) VALUES($1,$2,'t','desc',1000,'EGP','approved')`, [request, entity]);
+      await pool.query(`INSERT INTO parties(id,legal_entity_id,code,party_type,name_ar,name_en,status,created_by,updated_by) VALUES($1,$2,'SUP1','supplier','مورد','Supplier','active','t','t')`, [supplier, entity]);
+      await pool.query(`INSERT INTO purchase_orders(id,legal_entity_id,purchase_request_id,supplier_party_id,status,total,currency,created_by) VALUES($1,$2,$3,$4,'issued',1000,'EGP','t')`, [order, entity, request, supplier]);
       await pool.query(`INSERT INTO purchase_order_lines(id,purchase_order_id,line_no,description,quantity,unit_price) VALUES($1,$2,1,'x',10,100)`, [line, order]);
       const svc = new PurchaseOrderReceiptsService(wrapPool(pool) as never, { ensureDefaults: async () => undefined, generate: async () => null } as never);
       const actor = { id: 't', role: 'manager' } as never;
