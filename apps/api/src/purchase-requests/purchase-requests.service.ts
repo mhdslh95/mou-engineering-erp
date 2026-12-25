@@ -179,4 +179,24 @@ export class PurchaseRequestsService {
       return updated;
     });
   }
+  async withdraw(id: string, entity: string, reason: string, actor: Actor) {
+    return this.db.transaction(async (c) => {
+      const before = await this.get(id, entity, c);
+      if (!before) throw new NotFoundException('Purchase request not found for legal entity');
+      if (before.status !== 'submitted') {
+        throw new ConflictException(`Only a submitted purchase request can be withdrawn; this one is ${before.status}`);
+      }
+      if (before.workflowInstanceId) {
+        await c.query(`UPDATE workflow_instances SET status='cancelled', version=version+1, updated_at=now()
+          WHERE id=$1::uuid AND legal_entity_id=$2::uuid AND status='running'`, [before.workflowInstanceId, entity]);
+      }
+      const { rows } = await c.query<Row>(
+        `UPDATE purchase_requests SET status='cancelled', version=version+1, updated_at=now()
+         WHERE id=$1::uuid AND legal_entity_id=$2::uuid RETURNING *`, [id, entity]);
+      const updated = this.map(rows[0]);
+      await this.audit(actor, entity, 'purchase_request.withdrawn', id, before,
+        { ...updated, reason, withdrawnBy: actor.id, withdrawnAt: new Date().toISOString() }, c);
+      return updated;
+    });
+  }
 }
