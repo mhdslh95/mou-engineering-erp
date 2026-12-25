@@ -178,7 +178,7 @@ export default function App() {
   const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>([]);
   const [receipts, setReceipts] = useState<{ id: string; purchaseOrderId: string; documentNumber: string | null; receivedOn: string; status: string }[]>([]);
   const [receiptDate, setReceiptDate] = useState(new Date().toISOString().slice(0, 10));
-  const [receiptForm, setReceiptForm] = useState<{ orderId: string; lines: { id: string; description: string; ordered: number; quantity: string }[] } | null>(null);
+  const [receiptForm, setReceiptForm] = useState<{ orderId: string; lines: { id: string; description: string; ordered: number; received?: number; remaining?: number; quantity: string }[] } | null>(null);
   const [receiptNotes, setReceiptNotes] = useState('');
   const [purchaseOrders, setPurchaseOrders] = useState<{ id: string; documentNumber: string | null; purchaseRequestId: string; supplierPartyId: string; currency: string; total: number; status: string; createdAt?: string }[]>([]);
   const [orderStatusFilter, setOrderStatusFilter] = useState('');
@@ -1413,12 +1413,12 @@ export default function App() {
                       {order.status === 'issued' && <Button type="button" variant="outline" onClick={() => void (async () => {
                         try {
                           const detail = await api.purchaseOrder(order.id, selectedEntityId);
-                          setReceiptForm({ orderId: order.id, lines: (detail.lines ?? []).map(l => ({ id: l.id ?? '', description: l.description, ordered: l.quantity, quantity: String(l.quantity) })) });
+                          setReceiptForm({ orderId: order.id, lines: (detail.lines ?? []).map(l => ({ id: l.id ?? '', description: l.description, ordered: l.quantity, received: l.receivedQuantity ?? 0, remaining: l.remainingQuantity ?? l.quantity, quantity: String(l.remainingQuantity ?? l.quantity) })) });
                         } catch (err) { setError(isHttpError(err) ? `تعذر جلب بنود أمر الشراء (${err.status}): ${err.message}` : 'تعذر جلب بنود أمر الشراء.'); }
                       })()}>استلام / Receive</Button>}
                       {receiptForm?.orderId === order.id && <span className="flex flex-wrap items-center gap-2">
-                        {receiptForm.lines.map((l, i) => <label key={l.id || i} className="flex items-center gap-1">{l.description} · المطلوب / Ordered {l.ordered}
-                          <Input aria-label={`كمية استلام ${l.description}`} type="number" min="0" step="any" value={l.quantity} onChange={e => setReceiptForm({ ...receiptForm, lines: receiptForm.lines.map((x, j) => j === i ? { ...x, quantity: e.target.value } : x) })} /></label>)}
+                        {receiptForm.lines.map((l, i) => <label key={l.id || i} className="flex items-center gap-1">{l.description} · المطلوب / Ordered {l.ordered} · المستلم / Received {l.received ?? 0} · الباقي / Remaining {l.remaining ?? l.ordered}
+                          <Input aria-label={`كمية استلام ${l.description}`} type="number" min="0" step="any" disabled={(l.remaining ?? l.ordered) === 0} value={l.quantity} onChange={e => setReceiptForm({ ...receiptForm, lines: receiptForm.lines.map((x, j) => j === i ? { ...x, quantity: e.target.value } : x) })} /></label>)}
                         <Button type="button" onClick={() => void (async () => {
                           const lines = receiptForm.lines.map(l => ({ purchaseOrderLineId: l.id, quantity: Number(l.quantity) || 0 })).filter(l => l.quantity > 0);
                           if (lines.length === 0) { setError('أدخل كمية استلام أكبر من صفر. / Enter a receipt quantity above zero.'); return; }
