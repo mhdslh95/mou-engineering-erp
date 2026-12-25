@@ -3,7 +3,7 @@ import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, IsUUID, Length, Max, Min } from 'class-validator';
 import type { NumberingDocumentType, OrganizationStatus } from '@mou/contracts';
 const statuses:OrganizationStatus[]=['active','archived'];
-const types:NumberingDocumentType[]=['project','document','task','purchase_request','invoice','journal_entry','generic'];
+const types:NumberingDocumentType[]=['project','document','task','purchase_request','purchase_order','purchase_order_receipt','invoice','journal_entry','generic'];
 const resets=['never','yearly','monthly'] as const;
 export class CreateNumberingRuleDto{
  @ApiPropertyOptional() @IsOptional() @IsUUID() id?:string;

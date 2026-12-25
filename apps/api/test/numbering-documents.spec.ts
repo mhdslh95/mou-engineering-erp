@@ -18,3 +18,15 @@ describe('numbering defaults', () => {
 });
 
 
+
+describe('numbering document type constraint', () => {
+  it('migration 0034 widens the check constraint before seeding', async () => {
+    const { readFileSync } = await import('fs');
+    const { join } = await import('path');
+    const sql = readFileSync(join(__dirname, '../src/database/migrations/0034_numbering_defaults.sql'), 'utf8');
+    expect(sql).toContain('numbering_rules_document_type_check');
+    expect(sql).toContain("'purchase_order'");
+    expect(sql).toContain("'purchase_order_receipt'");
+    expect(sql.indexOf('ADD CONSTRAINT')).toBeLessThan(sql.indexOf('INSERT INTO numbering_rules'));
+  });
+});
