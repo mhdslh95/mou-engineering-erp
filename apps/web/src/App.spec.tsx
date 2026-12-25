@@ -198,3 +198,24 @@ describe('order line received display', () => {
     expect((screen.getByLabelText(/كمية استلام/) as HTMLInputElement).value).toBe('6');
   });
 });
+
+
+describe('receipt form reset', () => {
+  it('closes fields after successful receipt', async () => {
+    render(<App />);
+    fireEvent.click(await screen.findByText('استلام / Receive'));
+    expect(await screen.findByLabelText(/كمية استلام/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('تأكيد الاستلام / Confirm receipt'));
+    await waitFor(() => expect(screen.queryByLabelText(/كمية استلام/)).toBeNull());
+  });
+  it('keeps fields open on server refusal', async () => {
+    const { api } = await import('./lib/api');
+    (api.createReceipt as ReturnType<typeof vi.fn>).mockRejectedValueOnce(new Error('exceeds ordered quantity'));
+    render(<App />);
+    fireEvent.click(await screen.findByText('استلام / Receive'));
+    expect(await screen.findByLabelText(/كمية استلام/)).toBeInTheDocument();
+    fireEvent.click(screen.getByText('تأكيد الاستلام / Confirm receipt'));
+    expect(await screen.findByText(/تعذر الاستلام/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/كمية استلام/)).toBeInTheDocument();
+  });
+});

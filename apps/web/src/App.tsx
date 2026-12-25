@@ -1425,16 +1425,16 @@ export default function App() {
                           try {
                             const receipt = await api.createReceipt({ legalEntityId: selectedEntityId, purchaseOrderId: order.id, receivedOn: receiptDate, notes: receiptNotes || null, lines });
                             try { setReceipts(await api.receipts(selectedEntityId)); } catch { /* keep */ }
-                            setReceiptForm(null);
+                            setReceiptForm(null); setReceiptNotes('');
                             setNotice(`تم الاستلام / Received ${receipt.documentNumber ?? ''} ${receipt.receivedOn}`);
                           } catch (err) { setError(isHttpError(err) ? `تعذر الاستلام (${err.status}): ${err.message}` : 'تعذر الاستلام.'); }
-                        })()}>تأكيد الاستلام / Confirm receipt</Button>
+                        })()} aria-label="تأكيد الاستلام">تأكيد الاستلام / Confirm receipt</Button>
                       </span>}
                       {receipts.filter(r => r.purchaseOrderId === order.id && r.status === 'received').map(r => <span key={r.id} className="flex items-center gap-2 text-sm">مستلم · {r.documentNumber ?? 'بدون رقم'} · {r.receivedOn}
                         <Button type="button" variant="outline" onClick={() => void (async () => {
                           const reason = window.prompt('سبب إلغاء الاستلام / Reason') ?? '';
                           if (!reason) return;
-                          try { await api.cancelReceipt(r.id, selectedEntityId, reason); setReceipts(await api.receipts(selectedEntityId)); }
+                          try { await api.cancelReceipt(r.id, selectedEntityId, reason); setReceiptForm(null); setReceipts(await api.receipts(selectedEntityId)); }
                           catch (err) { setError(isHttpError(err) ? `تعذر إلغاء الاستلام (${err.status}): ${err.message}` : 'تعذر إلغاء الاستلام.'); }
                         })()}>إلغاء الاستلام / Cancel receipt</Button></span>)}
                       <Button type="button" variant="outline" onClick={() => void (async () => {
