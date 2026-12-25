@@ -60,7 +60,18 @@ export interface CreatePurchaseOrderInput { legalEntityId: string; purchaseReque
     if (!rows[0]) return null;
     const { rows: lines } = await (c ?? this.db).query<Row>(
       'SELECT * FROM purchase_order_lines WHERE purchase_order_id=$1::uuid ORDER BY line_no ASC', [id]);
-    return { ...this.map(rows[0]), lines: lines.map(r => this.mapLine(r)) };
+    const { rows: received } = await (c ?? this.db).query<Row>(
+      `SELECT rl.purchase_order_line_id, COALESCE(SUM(rl.quantity),0) AS received_quantity
+       FROM purchase_order_receipt_lines rl
+       JOIN purchase_order_receipts r ON r.id=rl.receipt_id
+       WHERE r.purchase_order_id=$1::uuid AND r.status='received'
+       GROUP BY rl.purchase_order_line_id`, [id]);
+    const receivedByLine = new Map(received.map(r => [String(r.purchase_order_line_id), Number(r.received_quantity)]));
+    return { ...this.map(rows[0]), lines: lines.map(r => {
+      const line = this.mapLine(r);
+      const receivedQuantity = receivedByLine.get(line.id) ?? 0;
+      return { ...line, receivedQuantity, remainingQuantity: Math.max(0, line.quantity - receivedQuantity) };
+    }) };
   }
   async replaceLines(id: string, entity: string, lines: PurchaseOrderLineInput[], actor: Actor) {
     const total = this.validateLines(lines);
