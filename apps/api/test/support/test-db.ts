@@ -1,4 +1,4 @@
-import { readFileSync } from 'fs';
+import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 import { randomUUID } from 'crypto';
 import { newDb } from 'pg-mem';
@@ -51,8 +51,10 @@ export async function createTestPool(): Promise<InstanceType<typeof PgPool>> {
     for (const migration of MIGRATIONS) {
       await pool.query(readFileSync(join(migrationsDir, migration), 'utf8'));
     }
-    for (const migration of ['0033_numbering_period.sql', '0034_numbering_defaults.sql']) {
-      await pool.query(readFileSync(join(__dirname, '../../src/database/migrations', migration), 'utf8'));
+    const srcDir = join(__dirname, '../../src/database/migrations');
+    for (const file of readdirSync(srcDir).filter(f => f.endsWith('.sql') && !f.endsWith('.down.sql')).sort()) {
+      if (MIGRATIONS.includes(file)) continue;
+      await pool.query(readFileSync(join(srcDir, file), 'utf8'));
     }
   } else {
     const mem = newDb();
@@ -65,8 +67,10 @@ export async function createTestPool(): Promise<InstanceType<typeof PgPool>> {
       // and the permission-key constraint are asserted separately.
       await pool.query(sql.split('CREATE OR REPLACE FUNCTION set_updated_at')[0].replace(/DO \$\$[\s\S]*?END \$\$;/g, '').replace(/DROP TRIGGER[\s\S]*?;/g, '').replace(/CREATE TRIGGER[\s\S]*?;/g, '').replace(/CREATE UNIQUE INDEX IF NOT EXISTS party_contacts_one_primary_idx[\s\S]*?;/g, '').replace(/ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text USING entity_id::text;/g, 'ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text;').replace(/ CHECK \(sha256 ~ '\^\[0-9a-f\]\{64\}\$'\)/g, '').replace(/ AND char_length\(currency\) = 3/g, '').replace(/ CHECK \(char_length\(btrim\(reason\)\) >= 10\)/g, '').replace(/ALTER TABLE role_permissions ADD CONSTRAINT role_permissions_permission_key_check CHECK \(permission_key IN \([\s\S]*?\)\);/g, '').replace(/ CHECK \(permission_key IN \([\s\S]*?\)\)/g, '').replace(/ FOR UPDATE/g, ''));
     }
-    for (const migration of ['0033_numbering_period.sql', '0034_numbering_defaults.sql']) {
-      await pool.query(readFileSync(join(__dirname, '../../src/database/migrations', migration), 'utf8'));
+    const srcDir = join(__dirname, '../../src/database/migrations');
+    for (const file of readdirSync(srcDir).filter(f => f.endsWith('.sql') && !f.endsWith('.down.sql')).sort()) {
+      if (MIGRATIONS.includes(file)) continue;
+      await pool.query(readFileSync(join(srcDir, file), 'utf8'));
     }
   }
   return pool;
