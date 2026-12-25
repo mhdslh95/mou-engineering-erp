@@ -129,7 +129,7 @@ export default function App() {
   const [statementPartyId, setStatementPartyId] = useState('');
   const [statementFrom, setStatementFrom] = useState('');
   const [statementTo, setStatementTo] = useState('');
-  const [statement, setStatement] = useState<{ restricted: boolean; orders: { id: string; documentNumber: string | null; amount: number; currency: string; status: string; date: string }[]; invoices: { id: string; supplierInvoiceNumber: string; amount: number; currency: string; status: string; date: string }[]; payments: { id: string; documentNumber: string | null; amount: number; currency: string; status: string; date: string }[]; totals: { currency: string; ordersTotal: number; invoicesTotal: number; paymentsTotal: number; balance: number }[] } | null>(null);
+  const [statement, setStatement] = useState<{ restricted: boolean; orders: { id: string; documentNumber: string | null; amount: number; currency: string; status: string; date: string; receivedValue?: number }[]; invoices: { id: string; supplierInvoiceNumber: string; amount: number; currency: string; status: string; date: string }[]; payments: { id: string; documentNumber: string | null; amount: number; currency: string; status: string; date: string }[]; totals: { currency: string; ordersTotal: number; invoicesTotal: number; paymentsTotal: number; receivedTotal?: number; balance: number }[] } | null>(null);
   const [selectedParty, setSelectedParty] = useState<Party | null>(null);
   const [partyContacts, setPartyContacts] = useState<PartyContact[]>([]);
   const [countries, setCountries] = useState<Country[]>([]);
@@ -1058,10 +1058,10 @@ export default function App() {
               <p className="text-sm text-muted-foreground">لا حركة لهذا المورد. / No activity for this supplier.</p>}
             {statement?.totals.map(total => <div key={total.currency} className="mb-2 grid gap-1 rounded-lg border p-3 text-sm">
               <strong>{total.currency}</strong>
-              <span>أوامر {total.ordersTotal} · فواتير معتمدة {total.invoicesTotal} · مدفوعات {total.paymentsTotal} · الرصيد {total.balance}</span>
+              <span>أوامر {total.ordersTotal} · فواتير معتمدة {total.invoicesTotal} · مدفوعات {total.paymentsTotal} · قيمة المستلم / Received value {total.receivedTotal ?? 0} · الرصيد {total.balance}</span>
             </div>)}
             {statement && !statement.restricted && <div className="grid gap-1 text-sm">
-              {statement.orders.map(o => <span key={o.id}>أمر شراء {o.documentNumber ?? o.id.slice(0, 8)} · {o.date} · {o.amount} {o.currency} <Badge>{o.status}</Badge></span>)}
+              {statement.orders.map(o => <span key={o.id}>أمر شراء {o.documentNumber ?? o.id.slice(0, 8)} · {o.date} · {o.amount} {o.currency} · قيمة المستلم / Received value {o.receivedValue ?? 0} <Badge>{o.status}</Badge></span>)}
               {statement.invoices.map(inv => <span key={inv.id}>فاتورة {inv.supplierInvoiceNumber} · {inv.date} · {inv.amount} {inv.currency} <Badge>{inv.status}</Badge></span>)}
               {statement.payments.map(pay => <span key={pay.id}>دفع {pay.documentNumber ?? pay.id.slice(0, 8)} · {pay.date} · {pay.amount} {pay.currency} <Badge>{pay.status}</Badge></span>)}
             </div>}
