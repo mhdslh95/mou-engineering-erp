@@ -178,6 +178,7 @@ export default function App() {
   const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>([]);
   const [receipts, setReceipts] = useState<{ id: string; purchaseOrderId: string; documentNumber: string | null; receivedOn: string; status: string }[]>([]);
   const [receiptDate, setReceiptDate] = useState(new Date().toISOString().slice(0, 10));
+  const [receiptForm, setReceiptForm] = useState<{ orderId: string; lines: { id: string; description: string; ordered: number; quantity: string }[] } | null>(null);
   const [receiptNotes, setReceiptNotes] = useState('');
   const [purchaseOrders, setPurchaseOrders] = useState<{ id: string; documentNumber: string | null; purchaseRequestId: string; supplierPartyId: string; currency: string; total: number; status: string; createdAt?: string }[]>([]);
   const [orderStatusFilter, setOrderStatusFilter] = useState('');
@@ -193,7 +194,7 @@ export default function App() {
   const [docPolicy, setDocPolicy] = useState<{ maxSizeBytes: number; allowedMimeTypes: string[]; retentionDays: number | null } | null>(null);
   const [docPolicyLoaded, setDocPolicyLoaded] = useState(false);
   const [policyForm, setPolicyForm] = useState({ maxSizeMb: '', mimeTypes: '', retentionDays: '' });
-  const [supplierInvoices, setSupplierInvoices] = useState<{ id: string; documentNumber: string | null; purchaseOrderId: string; supplierInvoiceNumber: string; invoiceDate: string; dueDate: string | null; amount: number; currency: string; status: string }[]>([]);
+  const [supplierInvoices, setSupplierInvoices] = useState<{ id: string; documentNumber: string | null; purchaseOrderId: string; supplierInvoiceNumber: string; invoiceDate: string; dueDate: string | null; amount: number; currency: string; status: string; receivedValue?: number | null }[]>([]);
   const [invoiceOrderFilter, setInvoiceOrderFilter] = useState('');
   const [printDoc, setPrintDoc] = useState<{ title: string; number: string; date: string; supplier: string; status: string; description: string; amount: number; currency: string; supplierInvoiceNumber?: string; numberLabel?: string; lines?: { lineNo: number; description: string; quantity: number; unitPrice: number; lineTotal: number }[] } | null>(null);
   const [orderLines, setOrderLines] = useState<{ description: string; quantity: string; unitPrice: string }[]>([]);
@@ -1348,7 +1349,7 @@ export default function App() {
               ? <p className="text-sm text-muted-foreground">لا توجد فواتير موردين. / No supplier invoices.</p>
               : <div className="grid gap-2">{supplierInvoices.filter(inv => (!invoiceOrderFilter || inv.purchaseOrderId === invoiceOrderFilter) && (!invoiceStatusFilter || inv.status === invoiceStatusFilter)).map(inv =>
                   <div key={inv.id} className="rounded-lg border p-3 text-sm">
-                    <span>{inv.supplierInvoiceNumber} · {inv.purchaseOrderId.slice(0, 8)} · {inv.amount} {inv.currency} · {inv.invoiceDate}{inv.dueDate ? ` ← ${inv.dueDate}` : ''} <Badge>{inv.status}</Badge></span>
+                    <span>{inv.supplierInvoiceNumber} · {inv.purchaseOrderId.slice(0, 8)} · {inv.amount} {inv.currency}{inv.receivedValue != null ? ` · قيمة المستلم / Received value ${inv.receivedValue}` : ''} · {inv.invoiceDate}{inv.dueDate ? ` ← ${inv.dueDate}` : ''} <Badge>{inv.status}</Badge></span>
                     <div className="mt-2"><Button type="button" variant="outline" onClick={() => setPrintDoc({ title: 'فاتورة مورد / Supplier invoice', number: inv.documentNumber ?? inv.supplierInvoiceNumber, date: inv.invoiceDate, supplier: parties.find(pt => pt.id === purchaseOrders.find(o => o.id === inv.purchaseOrderId)?.supplierPartyId)?.nameAr ?? purchaseOrders.find(o => o.id === inv.purchaseOrderId)?.supplierPartyId ?? '', supplierInvoiceNumber: inv.supplierInvoiceNumber, status: inv.status, description: '', amount: inv.amount, currency: inv.currency })}>طباعة / Print</Button></div>
                     {inv.status !== 'void' && <div className="mt-2 flex flex-wrap gap-1">
                       {inv.status === 'draft' && <Button type="button" variant="outline" onClick={() => void actOnInvoice(inv.id, 'approve')}>موافقة / Approve</Button>}
@@ -1411,12 +1412,24 @@ export default function App() {
                       {order.status !== 'cancelled' && <Button type="button" variant="outline" onClick={() => void actOnOrder(order.id, 'cancel')}>إلغاء / Cancel</Button>}
                       {order.status === 'issued' && <Button type="button" variant="outline" onClick={() => void (async () => {
                         try {
-                          const receipt = await api.createReceipt({ legalEntityId: selectedEntityId, purchaseOrderId: order.id, receivedOn: receiptDate, notes: receiptNotes || null });
-                          try { setReceipts(await api.receipts(selectedEntityId)); } catch { /* keep */ }
-                          setNotice(`تم الاستلام / Received ${receipt.documentNumber ?? ''} ${receipt.receivedOn}`);
-                          setPrintDoc({ title: 'إيصال استلام / Goods receipt', number: receipt.documentNumber ?? receipt.id.slice(0, 8), date: receipt.receivedOn, supplier: parties.find(pt => pt.id === order.supplierPartyId)?.nameAr ?? order.supplierPartyId, status: receipt.status, description: '', amount: order.total, currency: order.currency, lines: receipt.lines });
-                        } catch (err) { setError(isHttpError(err) ? `تعذر الاستلام (${err.status}): ${err.message}` : 'تعذر الاستلام.'); }
+                          const detail = await api.purchaseOrder(order.id, selectedEntityId);
+                          setReceiptForm({ orderId: order.id, lines: (detail.lines ?? []).map(l => ({ id: l.id ?? '', description: l.description, ordered: l.quantity, quantity: String(l.quantity) })) });
+                        } catch (err) { setError(isHttpError(err) ? `تعذر جلب بنود أمر الشراء (${err.status}): ${err.message}` : 'تعذر جلب بنود أمر الشراء.'); }
                       })()}>استلام / Receive</Button>}
+                      {receiptForm?.orderId === order.id && <span className="flex flex-wrap items-center gap-2">
+                        {receiptForm.lines.map((l, i) => <label key={l.id || i} className="flex items-center gap-1">{l.description} · المطلوب / Ordered {l.ordered}
+                          <Input aria-label={`كمية استلام ${l.description}`} type="number" min="0" step="any" value={l.quantity} onChange={e => setReceiptForm({ ...receiptForm, lines: receiptForm.lines.map((x, j) => j === i ? { ...x, quantity: e.target.value } : x) })} /></label>)}
+                        <Button type="button" onClick={() => void (async () => {
+                          const lines = receiptForm.lines.map(l => ({ purchaseOrderLineId: l.id, quantity: Number(l.quantity) || 0 })).filter(l => l.quantity > 0);
+                          if (lines.length === 0) { setError('أدخل كمية استلام أكبر من صفر. / Enter a receipt quantity above zero.'); return; }
+                          try {
+                            const receipt = await api.createReceipt({ legalEntityId: selectedEntityId, purchaseOrderId: order.id, receivedOn: receiptDate, notes: receiptNotes || null, lines });
+                            try { setReceipts(await api.receipts(selectedEntityId)); } catch { /* keep */ }
+                            setReceiptForm(null);
+                            setNotice(`تم الاستلام / Received ${receipt.documentNumber ?? ''} ${receipt.receivedOn}`);
+                          } catch (err) { setError(isHttpError(err) ? `تعذر الاستلام (${err.status}): ${err.message}` : 'تعذر الاستلام.'); }
+                        })()}>تأكيد الاستلام / Confirm receipt</Button>
+                      </span>}
                       {receipts.filter(r => r.purchaseOrderId === order.id && r.status === 'received').map(r => <span key={r.id} className="flex items-center gap-2 text-sm">مستلم · {r.documentNumber ?? 'بدون رقم'} · {r.receivedOn}
                         <Button type="button" variant="outline" onClick={() => void (async () => {
                           const reason = window.prompt('سبب إلغاء الاستلام / Reason') ?? '';

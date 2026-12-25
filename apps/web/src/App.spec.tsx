@@ -18,7 +18,7 @@ vi.mock('./lib/api', () => ({ isHttpError: () => false, configuredLegalEntityId:
   updateProjectParticipant: vi.fn().mockResolvedValue({}),
   supplierInvoices: vi.fn().mockResolvedValue([]),
   payments: vi.fn().mockResolvedValue([]),
-  purchaseOrder: vi.fn().mockResolvedValue({ id: 'po-1', documentNumber: 'PO-001', supplierPartyId: 'party-1', currency: 'EGP', total: 1000, status: 'issued', createdAt: '2026-12-24T10:00:00Z', lines: [{ lineNo: 1, description: 'أسمنت بورتلاندي', quantity: 10, unitPrice: 100, lineTotal: 1000 }] }), purchasesReport: vi.fn().mockResolvedValue({ from: '2026-12-01', to: '2026-12-31', orders: { count: 1, byCurrency: [{ currency: 'EGP', amount: 1000 }], rows: [{ number: 'PO-001', date: '2026-12-01', party: 'party-1', status: 'issued', amount: 1000, currency: 'EGP' }] }, invoices: { count: 0, byCurrency: [], rows: [] }, payments: { count: 0, byCurrency: [], rows: [] }, remaining: { byCurrency: [] } }), receipts: vi.fn().mockResolvedValue([{ id: 'r1', purchaseOrderId: 'po-1', documentNumber: 'GR-1', receivedOn: '2026-12-25', status: 'received' }]), cancelReceipt: vi.fn(), createReceipt: vi.fn().mockResolvedValue({ id: 'r1', documentNumber: 'GR-1', receivedOn: '2026-12-25', status: 'received', lines: [] }), purchaseOrders: vi.fn().mockResolvedValue([{ id: 'po-1', documentNumber: 'PO-001', supplierPartyId: 'party-1', currency: 'EGP', total: 1000, status: 'issued' }]),
+  purchaseOrder: vi.fn().mockResolvedValue({ id: 'po-1', documentNumber: 'PO-001', supplierPartyId: 'party-1', currency: 'EGP', total: 1000, status: 'issued', createdAt: '2026-12-24T10:00:00Z', lines: [{ id: 'l1', lineNo: 1, description: 'أسمنت بورتلاندي', quantity: 10, unitPrice: 100, lineTotal: 1000 }] }), purchasesReport: vi.fn().mockResolvedValue({ from: '2026-12-01', to: '2026-12-31', orders: { count: 1, byCurrency: [{ currency: 'EGP', amount: 1000 }], rows: [{ number: 'PO-001', date: '2026-12-01', party: 'party-1', status: 'issued', amount: 1000, currency: 'EGP' }] }, invoices: { count: 0, byCurrency: [], rows: [] }, payments: { count: 0, byCurrency: [], rows: [] }, remaining: { byCurrency: [] } }), receipts: vi.fn().mockResolvedValue([{ id: 'r1', purchaseOrderId: 'po-1', documentNumber: 'GR-1', receivedOn: '2026-12-25', status: 'received' }]), cancelReceipt: vi.fn(), createReceipt: vi.fn().mockResolvedValue({ id: 'r1', documentNumber: 'GR-1', receivedOn: '2026-12-25', status: 'received', lines: [] }), purchaseOrders: vi.fn().mockResolvedValue([{ id: 'po-1', documentNumber: 'PO-001', supplierPartyId: 'party-1', currency: 'EGP', total: 1000, status: 'issued' }]),
   purchaseRequests: vi.fn().mockResolvedValue([{ id: 'pr1', legalEntityId: 'e1', documentNumber: null, requestedBy: 'manager-1', description: 'أسمنت', amount: 1000, currency: 'EGP', requiredDate: null, status: 'draft', workflowInstanceId: null, createdAt: new Date().toISOString() }]),
   createPurchaseRequest: vi.fn().mockResolvedValue({}),
   submitPurchaseRequest: vi.fn().mockResolvedValue({}),
@@ -158,5 +158,22 @@ describe('goods receipt', () => {
     render(<App />);
     expect(await screen.findByText('استلام / Receive')).toBeInTheDocument();
     expect(await screen.findByText(/مستلم · GR-1/)).toBeInTheDocument();
+  });
+});
+
+
+describe('partial receipt UI', () => {
+  it('opens quantity fields, sends partial lines, shows received value', async () => {
+    const { api } = await import('./lib/api');
+    (api.supplierInvoices as ReturnType<typeof vi.fn>).mockResolvedValueOnce([{ id: 'inv1', documentNumber: null, purchaseOrderId: 'po-1', supplierInvoiceNumber: 'INV-1', invoiceDate: '2026-12-25', dueDate: null, amount: 400, currency: 'EGP', status: 'draft', receivedValue: 400 }]);
+    render(<App />);
+    expect(await screen.findByText(/قيمة المستلم \/ Received value 400/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByText('استلام / Receive'));
+    const qty = await screen.findByLabelText(/كمية استلام/);
+    fireEvent.change(qty, { target: { value: '4' } });
+    fireEvent.click(screen.getByText('تأكيد الاستلام / Confirm receipt'));
+    await waitFor(() => expect(api.createReceipt).toHaveBeenCalledWith(expect.objectContaining({
+      lines: [{ purchaseOrderLineId: 'l1', quantity: 4 }],
+    })));
   });
 });
