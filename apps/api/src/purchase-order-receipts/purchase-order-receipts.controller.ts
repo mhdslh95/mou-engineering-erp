@@ -1,14 +1,17 @@
 import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
-import { IsOptional, IsString, IsUUID } from 'class-validator';
+import { IsArray, IsNumber, IsOptional, IsString, IsUUID, Min, ValidateNested } from 'class-validator';
+import { Type } from 'class-transformer';
 import { CurrentActor, RequirePermission, type Actor } from '../common/actor';
 import { legalEntityId } from '../common/legal-entity-id';
 import { PurchaseOrderReceiptsService } from './purchase-order-receipts.service';
 
+class ReceiptLineDto { @IsUUID() purchaseOrderLineId!: string; @IsNumber() @Min(0.0001) quantity!: number; }
 class CreateDto {
   @IsUUID() legalEntityId!: string;
   @IsUUID() purchaseOrderId!: string;
   @IsString() receivedOn!: string;
   @IsOptional() @IsString() notes?: string | null;
+  @IsOptional() @IsArray() @ValidateNested({ each: true }) @Type(() => ReceiptLineDto) lines?: ReceiptLineDto[];
 }
 class CancelDto { @IsUUID() legalEntityId!: string; @IsString() reason!: string; }
 
