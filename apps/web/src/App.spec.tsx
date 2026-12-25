@@ -219,3 +219,14 @@ describe('receipt form reset', () => {
     expect(screen.getByLabelText(/كمية استلام/)).toBeInTheDocument();
   });
 });
+
+
+describe('print sheet received columns', () => {
+  it('order print shows received columns', async () => {
+    render(<App />);
+    const buttons = await screen.findAllByText('طباعة / Print');
+    fireEvent.click(buttons[buttons.length - 1]);
+    expect(await screen.findByText(/المستلم من الأمر: 400 من 1000/)).toBeInTheDocument();
+    expect(screen.getByText('المستلم / Received')).toBeInTheDocument();
+  });
+});
