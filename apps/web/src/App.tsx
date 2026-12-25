@@ -178,6 +178,7 @@ export default function App() {
   const [purchaseRequests, setPurchaseRequests] = useState<PurchaseRequest[]>([]);
   const [receipts, setReceipts] = useState<{ id: string; purchaseOrderId: string; documentNumber: string | null; receivedOn: string; status: string }[]>([]);
   const [receiptDate, setReceiptDate] = useState(new Date().toISOString().slice(0, 10));
+  const [receiptForm, setReceiptForm] = useState<{ orderId: string; lines: { id: string; description: string; ordered: number; quantity: string }[] } | null>(null);
   const [receiptNotes, setReceiptNotes] = useState('');
   const [purchaseOrders, setPurchaseOrders] = useState<{ id: string; documentNumber: string | null; purchaseRequestId: string; supplierPartyId: string; currency: string; total: number; status: string; createdAt?: string }[]>([]);
   const [orderStatusFilter, setOrderStatusFilter] = useState('');
