@@ -31,6 +31,8 @@ export const MIGRATIONS = [
   '0022_workflow_definitions.sql',
   '0023_operation_confirmations.sql',
   '0025_purchase_requests.sql',
+  '0026_purchase_orders.sql',
+  '0030_purchase_order_lines.sql',
 ];
 
 const migrationsDir = join(__dirname, '../../../../database/migrations');
@@ -52,7 +54,7 @@ export async function createTestPool(): Promise<InstanceType<typeof PgPool>> {
     for (const migration of MIGRATIONS) {
       await pool.query(readFileSync(join(migrationsDir, migration), 'utf8'));
     }
-    for (const migration of ['0033_numbering_period.sql', '0034_numbering_defaults.sql', '0035_workflow_instance_cancelled.sql']) {
+    for (const migration of ['0033_numbering_period.sql', '0034_numbering_defaults.sql', '0035_workflow_instance_cancelled.sql', '0032_purchase_order_receipts.sql', '0036_receipts_allow_multiple.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../src/database/migrations', migration), 'utf8'));
     }
   } else {
@@ -66,7 +68,7 @@ export async function createTestPool(): Promise<InstanceType<typeof PgPool>> {
       // and the permission-key constraint are asserted separately.
       await pool.query(sql.split('CREATE OR REPLACE FUNCTION set_updated_at')[0].replace(/DO \$\$[\s\S]*?END \$\$;/g, '').replace(/DROP TRIGGER[\s\S]*?;/g, '').replace(/CREATE TRIGGER[\s\S]*?;/g, '').replace(/CREATE UNIQUE INDEX IF NOT EXISTS party_contacts_one_primary_idx[\s\S]*?;/g, '').replace(/ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text USING entity_id::text;/g, 'ALTER TABLE audit_events ALTER COLUMN entity_id TYPE text;').replace(/ CHECK \(sha256 ~ '\^\[0-9a-f\]\{64\}\$'\)/g, '').replace(/ AND char_length\(currency\) = 3/g, '').replace(/ CHECK \(char_length\(btrim\(reason\)\) >= 10\)/g, '').replace(/ALTER TABLE role_permissions ADD CONSTRAINT role_permissions_permission_key_check CHECK \(permission_key IN \([\s\S]*?\)\);/g, '').replace(/ CHECK \(permission_key IN \([\s\S]*?\)\)/g, '').replace(/ FOR UPDATE/g, ''));
     }
-    for (const migration of ['0033_numbering_period.sql', '0034_numbering_defaults.sql', '0035_workflow_instance_cancelled.sql']) {
+    for (const migration of ['0033_numbering_period.sql', '0034_numbering_defaults.sql', '0035_workflow_instance_cancelled.sql', '0032_purchase_order_receipts.sql', '0036_receipts_allow_multiple.sql']) {
       await pool.query(readFileSync(join(__dirname, '../../src/database/migrations', migration), 'utf8'));
     }
   }
