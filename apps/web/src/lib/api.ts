@@ -239,6 +239,10 @@ export const api = {
     payments: { count: number; byCurrency: { currency: string; amount: number }[]; rows: { number: string | null; date: string; status: string; amount: number; currency: string }[] };
     remaining: { byCurrency: { currency: string; amount: number }[] } }>(
     `/reports/purchases?legalEntityId=${encodeURIComponent(legalEntityId)}&from=${from}&to=${to}`),
+  receipts: (legalEntityId: string) => request<{ id: string; purchaseOrderId: string; documentNumber: string | null; receivedOn: string; status: string }[]>(`/purchase-order-receipts?legalEntityId=${encodeURIComponent(legalEntityId)}`),
+  cancelReceipt: (id: string, legalEntityId: string, reason: string) => request<{ id: string; status: string }>(`/purchase-order-receipts/${id}/cancel`, { method: 'POST', body: JSON.stringify({ legalEntityId, reason }) }),
+  createReceipt: (body: { legalEntityId: string; purchaseOrderId: string; receivedOn: string; notes?: string | null }) =>
+    request<{ id: string; documentNumber: string | null; receivedOn: string; status: string; lines: { lineNo: number; description: string; quantity: number; unitPrice: number; lineTotal: number }[] }>('/purchase-order-receipts', { method: 'POST', body: JSON.stringify(body) }),
   purchaseOrders: (legalEntityId: string) => request<{ id: string; documentNumber: string | null; purchaseRequestId: string; supplierPartyId: string; currency: string; total: number; status: string }[]>(`/purchase-orders?legalEntityId=${encodeURIComponent(legalEntityId)}`),
   createPurchaseOrder: (body: unknown) => request('/purchase-orders', { method: 'POST', body: JSON.stringify(body) }),
   issuePurchaseOrder: (id: string, legalEntityId: string) => request(`/purchase-orders/${id}/issue`, { method: 'POST', body: JSON.stringify({ legalEntityId }) }),
