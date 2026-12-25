@@ -51,8 +51,17 @@ const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
         AND ($3::date IS NULL OR pay.paid_on >= $3::date)
         AND ($4::date IS NULL OR pay.paid_on <= $4::date)
       ORDER BY pay.paid_on ASC LIMIT 1000`, params);
+    const { rows: receivedRows } = await this.db.query<Row>(`
+      SELECT r.purchase_order_id, COALESCE(SUM(rl.quantity * pol.unit_price),0) AS received_value
+      FROM purchase_order_receipts r
+      JOIN purchase_order_receipt_lines rl ON rl.receipt_id=r.id
+      JOIN purchase_order_lines pol ON pol.id=rl.purchase_order_line_id
+      WHERE r.status='received' AND r.purchase_order_id = ANY($1::uuid[])
+      GROUP BY r.purchase_order_id`, [orderRows.map(r => String(r.id))]);
+    const receivedByOrder = new Map(receivedRows.map(r => [String(r.purchase_order_id), Number(r.received_value)]));
     const orders = orderRows.map(r => ({ id: String(r.id), documentNumber: r.document_number ? String(r.document_number) : null,
-      amount: Number(r.total), currency: String(r.currency), status: String(r.status), date: iso(r.created_at).slice(0, 10) }));
+      amount: Number(r.total), currency: String(r.currency), status: String(r.status), date: iso(r.created_at).slice(0, 10),
+      receivedValue: receivedByOrder.get(String(r.id)) ?? 0 }));
     const invoices = invoiceRows.map(r => ({ id: String(r.id), supplierInvoiceNumber: String(r.supplier_invoice_number),
       amount: Number(r.amount), currency: String(r.currency), status: String(r.status), date: iso(r.invoice_date).slice(0, 10) }));
     const payments = paymentRows.map(r => ({ id: String(r.id), documentNumber: r.document_number ? String(r.document_number) : null,
@@ -62,7 +71,8 @@ const iso = (v: unknown) => (v instanceof Date ? v.toISOString() : String(v));
       rows.filter(r => r.currency === code).reduce((s, r) => s + r.amount, 0);
     const totals = codes.map(code => {
       const ordersTotal = sum(orders, code), invoicesTotal = sum(invoices, code), paymentsTotal = sum(payments, code);
-      return { currency: code, ordersTotal, invoicesTotal, paymentsTotal, balance: invoicesTotal - paymentsTotal };
+      const receivedTotal = orders.filter(o => o.currency === code).reduce((s, o) => s + o.receivedValue, 0);
+      return { currency: code, ordersTotal, invoicesTotal, paymentsTotal, receivedTotal, balance: invoicesTotal - paymentsTotal };
     });
     return { partyId, legalEntityId: entity, restricted: false, orders, invoices, payments, totals };
   }
