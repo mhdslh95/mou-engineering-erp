@@ -19,7 +19,8 @@ describe('partial receipts on real Postgres', () => {
       const input = (quantity: number) => ({ legalEntityId: entity, purchaseOrderId: order, receivedOn: '2026-12-25', lines: [{ purchaseOrderLineId: line, quantity }] });
       await svc.create(input(4), actor);
       await svc.create(input(6), actor);
-      await expect(svc.create(input(1), actor)).rejects.toThrow(/already fully received/);
+      await expect(svc.create(input(1), actor)).rejects.toThrow(/exceeds ordered quantity on line 1: ordered 10, already received 10/);
+      await expect(svc.create({ legalEntityId: entity, purchaseOrderId: order, receivedOn: '2026-12-25' }, actor)).rejects.toThrow(/already fully received/);
     } finally { await pool.end(); }
   });
 });
