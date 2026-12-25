@@ -127,6 +127,19 @@ export interface CreatePurchaseOrderInput { legalEntityId: string; purchaseReque
       if (!from.includes(before.status)) {
         throw new ConflictException(`Cannot move a ${before.status} purchase order to ${to}; allowed from: ${from.join(', ')}`);
       }
+      if (to === 'cancelled') {
+        const reasons: string[] = [];
+        const receipts = await c.query<{ document_number: string | null; id: string }>(
+          `SELECT id, document_number FROM purchase_order_receipts WHERE purchase_order_id=$1::uuid AND status='received' LIMIT 1`, [id]);
+        if (receipts.rows[0]) reasons.push(`This purchase order has an active goods receipt (${receipts.rows[0].document_number ?? receipts.rows[0].id}); cancel the receipt first`);
+        const payments = await c.query<{ document_number: string | null; id: string }>(
+          `SELECT id, document_number FROM payments WHERE purchase_order_id=$1::uuid AND status='recorded' LIMIT 1`, [id]);
+        if (payments.rows[0]) reasons.push(`This purchase order has recorded payments (${payments.rows[0].document_number ?? payments.rows[0].id}); void them first`);
+        const invoices = await c.query<{ document_number: string | null; id: string }>(
+          `SELECT id, document_number FROM supplier_invoices WHERE purchase_order_id=$1::uuid AND status<>'void' LIMIT 1`, [id]);
+        if (invoices.rows[0]) reasons.push(`This purchase order has a supplier invoice (${invoices.rows[0].document_number ?? invoices.rows[0].id}); void it first`);
+        if (reasons.length > 0) throw new ConflictException(reasons.join('; '));
+      }
       const { rows } = await c.query<Row>(
         `UPDATE purchase_orders SET status=$3, version=version+1, updated_at=now()
          WHERE id=$1::uuid AND legal_entity_id=$2::uuid AND status=ANY($4::text[]) RETURNING *`,
