@@ -175,7 +175,7 @@ export class ApprovalWorkflowService {
     };
   }
 
-  async listInstances(entity: string, status?: string) {
+  async listInstances(entity: string, status?: string) { await this.escalateDueTasks(entity);
     const { rows } = await this.db.query<Row>(
       `SELECT * FROM workflow_instances WHERE legal_entity_id=$1::uuid AND ($2::text IS NULL OR status=$2::text)
        ORDER BY created_at DESC LIMIT 200`, [entity, status ?? null]);
@@ -188,7 +188,7 @@ export class ApprovalWorkflowService {
    *  substitute, amount inside the step band, and not started by them
    *  (separation of requester and approver). Read-only; decide() re-checks
    *  every rule, so this list can never grant a decision the engine refuses. */
-  async inbox(entity: string, actor: Actor) {
+  async inbox(entity: string, actor: Actor) { await this.escalateDueTasks(entity);
     const { rows } = await this.db.query<Row>(
       `SELECT i.*, s.name_ar AS step_name_ar, s.name_en AS step_name_en,
               s.assignee_type, s.assignee_id
@@ -286,6 +286,12 @@ export class ApprovalWorkflowService {
     });
   }
 
+  /** Lazy sweep before list reads; never blocks the read. */
+  async escalateDueTasks(legalEntityId: string): Promise<void> {
+    try { await this.escalateOverdue(new Date(), legalEntityId); }
+    catch (error) { this.logger.warn(`escalation sweep failed: ${error instanceof Error ? error.message : String(error)}`); }
+  }
+
   /**
    * Escalation sweep: notify the step's escalation actor once per request
    * per step when the current step has waited longer than
@@ -295,7 +301,7 @@ export class ApprovalWorkflowService {
    * workflow_escalations(instance_id, sequence): only the sweep that inserts
    * the row notifies and audits. No authority rule or decision changes.
    */
-  async escalateOverdue(now = new Date()): Promise<number> {
+  async escalateOverdue(now = new Date(), legalEntityId?: string): Promise<number> {
     const { rows } = await this.db.query<Row>(
       `SELECT i.*, s.escalation_after_hours, s.escalation_actor_id,
               COALESCE((SELECT MAX(a.created_at) FROM workflow_actions a
@@ -303,8 +309,8 @@ export class ApprovalWorkflowService {
                        i.updated_at) AS step_since
        FROM workflow_instances i
        JOIN workflow_steps s ON s.workflow_id=i.workflow_id AND s.sequence=i.current_sequence
-       WHERE i.status='running' AND s.escalation_after_hours IS NOT NULL
-       ORDER BY i.created_at ASC LIMIT 500`);
+       WHERE i.status='running' AND s.escalation_after_hours IS NOT NULL AND ($1::uuid IS NULL OR i.legal_entity_id=$1::uuid)
+       ORDER BY i.created_at ASC LIMIT 100`, [legalEntityId ?? null]);
     let escalated = 0;
     for (const row of rows) {
       const instance = this.mapInstance(row);
