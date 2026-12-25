@@ -1,0 +1,11 @@
+# Numbering defaults
+
+Formats: `PR-YYYY-0001`, `PO-YYYY-0001`, `GR-YYYY-0001` (prefix
+`PR-{YYYY}-` etc., padding 4, yearly reset). The year is the Cairo
+year at generation. `generate()` is a single atomic
+`UPDATE ... RETURNING` on one row (row lock), resetting to 1 when the
+period changes, so concurrent generations never duplicate and a new
+year starts at 0001. Generation runs inside the document transaction,
+so a rollback does not consume a number (no gaps).
+`ensureDefaults` seeds the three rules per entity idempotently;
+migration 0034 seeds existing entities and 0033 adds `last_period`.
