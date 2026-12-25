@@ -27,7 +27,7 @@ function harness(status = 'draft') {
   const db = { query: client.query, transaction: jest.fn(async (fn: (c: unknown) => unknown) => fn(client)) };
   const authority = { evaluate: jest.fn().mockResolvedValue({ level: 'level_1', allowed: true }) };
   const approvals = { start: jest.fn().mockResolvedValue({ id: '55555555-5555-4555-8555-555555555555' }) };
-  const numbering = { generate: jest.fn().mockResolvedValue({ formatted: 'PR-000001' }) };
+  const numbering = { generate: jest.fn().mockResolvedValue({ formatted: 'PR-000001' }), ensureDefaults: jest.fn().mockResolvedValue(undefined) };
   const service = new PurchaseRequestsService(db as never, authority as never, approvals as never, numbering as never);
   return { service, authority, approvals, numbering, audits };
 }
