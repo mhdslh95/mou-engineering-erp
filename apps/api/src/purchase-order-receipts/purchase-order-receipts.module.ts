@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
-import { NumberingModule } from '../numbering/numbering.module';
+import { NumberingRepository } from '../numbering/numbering.repository';
 import { PurchaseOrderReceiptsController } from './purchase-order-receipts.controller';
 import { PurchaseOrderReceiptsService } from './purchase-order-receipts.service';
 
-@Module({ imports: [NumberingModule], controllers: [PurchaseOrderReceiptsController], providers: [PurchaseOrderReceiptsService] })
+@Module({ controllers: [PurchaseOrderReceiptsController], providers: [PurchaseOrderReceiptsService, NumberingRepository] })
 export class PurchaseOrderReceiptsModule {}
