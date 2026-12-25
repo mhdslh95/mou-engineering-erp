@@ -196,7 +196,7 @@ export default function App() {
   const [policyForm, setPolicyForm] = useState({ maxSizeMb: '', mimeTypes: '', retentionDays: '' });
   const [supplierInvoices, setSupplierInvoices] = useState<{ id: string; documentNumber: string | null; purchaseOrderId: string; supplierInvoiceNumber: string; invoiceDate: string; dueDate: string | null; amount: number; currency: string; status: string; receivedValue?: number | null }[]>([]);
   const [invoiceOrderFilter, setInvoiceOrderFilter] = useState('');
-  const [printDoc, setPrintDoc] = useState<{ title: string; number: string; date: string; supplier: string; status: string; description: string; amount: number; currency: string; supplierInvoiceNumber?: string; numberLabel?: string; lines?: { lineNo: number; description: string; quantity: number; unitPrice: number; lineTotal: number }[] } | null>(null);
+  const [printDoc, setPrintDoc] = useState<{ title: string; number: string; date: string; supplier: string; status: string; description: string; amount: number; currency: string; supplierInvoiceNumber?: string; numberLabel?: string; lines?: { lineNo: number; description: string; quantity: number; unitPrice: number; lineTotal: number; receivedQuantity?: number; remainingQuantity?: number }[] } | null>(null);
   const [orderLines, setOrderLines] = useState<{ description: string; quantity: string; unitPrice: string }[]>([]);
   const [invoiceStatusFilter, setInvoiceStatusFilter] = useState('');
   const [invoiceForm, setInvoiceForm] = useState({ purchaseOrderId: '', supplierInvoiceNumber: '', invoiceDate: '', dueDate: '', amount: '', currency: 'EGP', notes: '' });
@@ -1800,11 +1800,15 @@ export default function App() {
             <span>المورد: {printDoc.supplier}</span>
             <span>الحالة: {printDoc.status}</span>
           </div>
-          <table className="mt-6 w-full border text-sm"><thead><tr className="border-b"><th className="p-2 text-right">الوصف</th><th className="p-2 text-right">المبلغ</th><th className="p-2 text-right">العملة</th></tr></thead>
+          {(() => { const showReceived = (printDoc.lines ?? []).some(l => (l.receivedQuantity ?? 0) > 0);
+            const receivedValue = (printDoc.lines ?? []).reduce((s, l) => s + (l.receivedQuantity ?? 0) * l.unitPrice, 0);
+            const fullyReceived = showReceived && (printDoc.lines ?? []).every(l => (l.remainingQuantity ?? 0) === 0);
+            return <><table className="mt-6 w-full border text-sm"><thead><tr className="border-b"><th className="p-2 text-right">الوصف</th><th className="p-2 text-right">المبلغ</th><th className="p-2 text-right">العملة</th>{showReceived && <><th className="p-2 text-right">المستلم / Received</th><th className="p-2 text-right">الباقي / Remaining</th></>}</tr></thead>
           <tbody>{printDoc.lines && printDoc.lines.length > 0
-            ? printDoc.lines.map(line => <tr key={line.lineNo}><td className="p-2">{line.lineNo}. {line.description}</td><td className="p-2">{line.quantity} × {line.unitPrice}</td><td className="p-2">{line.lineTotal}</td></tr>)
+            ? printDoc.lines.map(line => <tr key={line.lineNo}><td className="p-2">{line.lineNo}. {line.description}</td><td className="p-2">{line.quantity} × {line.unitPrice}</td><td className="p-2">{line.lineTotal}</td>{showReceived && <><td className="p-2">{line.receivedQuantity ?? 0}</td><td className="p-2">{line.remainingQuantity ?? 0}</td></>}</tr>)
             : <tr><td className="p-2">{printDoc.description || printDoc.title}</td><td className="p-2">{printDoc.amount}</td><td className="p-2">{printDoc.currency}</td></tr>}</tbody></table>
-          <p className="mt-4 font-bold">الإجمالي: {printDoc.amount} {printDoc.currency}</p>
+          {showReceived && <p className="mt-2 text-sm">المستلم من الأمر: {receivedValue} من {printDoc.amount}{fullyReceived ? ' · مكتمل الاستلام / Fully received' : ''}</p>}
+          <p className="mt-4 font-bold">الإجمالي: {printDoc.amount} {printDoc.currency}</p></>; })()}
           <div className="mt-12 flex justify-between text-sm"><span>التوقيع: ____________</span><span>الاعتماد: ____________</span></div>
           <div className="no-print mt-8 flex gap-2">
             <Button type="button" onClick={() => window.print()}>طباعة / Print</Button>
