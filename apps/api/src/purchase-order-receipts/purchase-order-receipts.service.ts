@@ -41,7 +41,7 @@ type Row = Record<string, unknown>;
   async create(input: { legalEntityId: string; purchaseOrderId: string; receivedOn: string; notes?: string | null; lines?: { purchaseOrderLineId: string; quantity: number }[] }, actor: Actor) {
     return this.db.transaction(async (c) => {
       const { rows: orders } = await c.query<Row>(
-        'SELECT * FROM purchase_orders WHERE id=$1::uuid AND legal_entity_id=$2::uuid', [input.purchaseOrderId, input.legalEntityId]);
+        'SELECT * FROM purchase_orders WHERE id=$1::uuid AND legal_entity_id=$2::uuid FOR UPDATE', [input.purchaseOrderId, input.legalEntityId]);
       if (!orders[0]) throw new NotFoundException('Purchase order not found for legal entity');
       if (String(orders[0].status) !== 'issued') {
         throw new ConflictException(`Only an issued purchase order can be received; this one is ${String(orders[0].status)}`);
